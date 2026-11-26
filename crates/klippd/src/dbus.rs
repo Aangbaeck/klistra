@@ -96,12 +96,13 @@ pub fn global_shortcut(conn: &Connection, trigger: &str, hooks: Arc<dyn Hooks>) 
         Ok(s) => OwnedObjectPath::try_from(s).map_err(|e| e.to_string())?,
         Err(_) => OwnedObjectPath::try_from(handle.try_clone().map_err(|e| e.to_string())?).map_err(|e| e.to_string())?,
     };
+    let trigger = xdg_trigger(trigger);
     let mut details = HashMap::new();
     details.insert("description", Value::from("Open the clipboard history"));
-    details.insert("preferred_trigger", Value::from(trigger));
+    details.insert("preferred_trigger", Value::from(trigger.as_str()));
     let shortcuts = vec![("toggle", details)];
     let bound = portal_request(conn, &gs, "BindShortcuts", "klipp_bind", |o| gs.call_method("BindShortcuts", &(&handle, &shortcuts, "", o)))?;
-    let desc = describe(&bound).unwrap_or_else(|| trigger.to_string());
+    let desc = describe(&bound).unwrap_or_else(|| trigger.clone());
     log::info!("global shortcut bound: {desc}");
     hooks.hotkey_bound(desc);
 
@@ -114,6 +115,32 @@ pub fn global_shortcut(conn: &Connection, trigger: &str, hooks: Arc<dyn Hooks>) 
         }
     }
     Err("the portal session ended".into())
+}
+
+/// Writes a trigger in the XDG shortcut format, whose modifiers are CTRL,
+/// ALT, SHIFT, NUM and LOGO: `SUPER+V` and `Meta+V` become `LOGO+V`.
+pub fn xdg_trigger(t: &str) -> String {
+    t.split('+')
+        .map(|p| match p.trim().to_ascii_uppercase().as_str() {
+            "SUPER" | "META" | "WIN" | "WINDOWS" | "LOGO" | "CMD" => "LOGO".to_string(),
+            "CONTROL" | "CTRL" => "CTRL".to_string(),
+            "ALT" => "ALT".to_string(),
+            "SHIFT" => "SHIFT".to_string(),
+            k if k.chars().count() == 1 => k.to_string(),
+            _ => p.trim().to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join("+")
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn triggers() {
+        assert_eq!(super::xdg_trigger("SUPER+V"), "LOGO+V");
+        assert_eq!(super::xdg_trigger("Ctrl+Alt+v"), "CTRL+ALT+V");
+        assert_eq!(super::xdg_trigger("meta+period"), "LOGO+period");
+    }
 }
 
 /// The trigger the desktop actually assigned, such as `Meta+V`.
