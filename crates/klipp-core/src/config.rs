@@ -237,6 +237,13 @@ pub struct Ui {
     pub high_contrast: bool,
     /// Show relative times ("2 min") on history rows.
     pub show_times: bool,
+    /// Translucent window with rounded corners; on KDE Plasma the desktop
+    /// behind it is blurred. Off: an opaque rectangle.
+    pub window_glass: bool,
+    /// Corner radius of the window in points.
+    pub corner_radius: f32,
+    /// How opaque the window's own background is, 0.3 to 1.
+    pub window_opacity: f32,
 }
 
 impl Default for Ui {
@@ -254,6 +261,9 @@ impl Default for Ui {
             frost: 0.35,
             high_contrast: false,
             show_times: true,
+            window_glass: true,
+            corner_radius: 18.0,
+            window_opacity: 0.72,
         }
     }
 }

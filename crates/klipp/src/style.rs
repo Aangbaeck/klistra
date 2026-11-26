@@ -74,19 +74,57 @@ pub fn is_dark(cfg: &Config) -> bool {
     }
 }
 
-/// The window's own backdrop. Glass only sees what the window draws, so a
-/// soft gradient with two colored glows stands in for the desktop.
-pub fn backdrop(ctx: &mut Context) {
+/// Shape of the window body.
+pub struct Body {
+    pub glass: bool,
+    pub radius: f32,
+    pub opacity: f32,
+}
+
+impl Body {
+    pub fn from(cfg: &Config) -> Body {
+        let glass = cfg.ui.window_glass && cfg.ui.mode == RenderMode::Full;
+        Body { glass, radius: if glass { cfg.ui.corner_radius.clamp(0.0, 40.0) } else { 0.0 }, opacity: cfg.ui.window_opacity.clamp(0.3, 1.0) }
+    }
+}
+
+/// The window's own backdrop: what the glass controls bend. With window
+/// glass on, it is a translucent rounded body over the desktop (blurred by
+/// KWin on Plasma), with two soft glows and a light rim; outside the corners
+/// the window is fully transparent.
+pub fn backdrop(ctx: &mut Context, body: &Body) {
     let dark = ctx.theme.dark;
     let accent = ctx.theme.accent;
-    let s = ctx.screen.expand(64.0);
-    let (top, bottom) = if dark { (Color::hex(0x161A24), Color::hex(0x0C0E14)) } else { (Color::hex(0xF4F6FB), Color::hex(0xE4E8F1)) };
+    let s = ctx.screen;
+    let a = if body.glass { body.opacity } else { 1.0 };
+    ctx.clear = if body.glass { Color::TRANSPARENT } else if dark { Color::hex(0x0C0E14) } else { Color::hex(0xE4E8F1) };
+    let (top, bottom) = if dark { (Color::hex(0x161A24), Color::hex(0x0C0E14)) } else { (Color::hex(0xF6F8FC), Color::hex(0xE2E7F0)) };
+    let shape = if body.glass { s } else { s.expand(64.0) };
+    let corner = Corner::Radius(body.radius);
     let mut p = ctx.background();
-    p.gradient(s, 0.0, top, bottom, vec2(0.0, 1.0));
-    let glow = |c: Color, a: f32| c.alpha(if dark { a } else { a * 0.7 });
-    let w = s.width();
-    p.shadow(Rect::from_center_size(vec2(s.min.x + w * 0.2, s.min.y + 120.0), vec2(w * 0.7, 160.0)), Corner::Capsule, 120.0, glow(accent, 0.45));
-    p.shadow(Rect::from_center_size(vec2(s.max.x - w * 0.15, s.max.y - 140.0), vec2(w * 0.6, 160.0)), Corner::Capsule, 130.0, glow(Color::PURPLE.lerp(accent, 0.3), 0.30));
+    let mask = p.add_mask(s, corner, false, rust_glass::paint::Feather::default());
+    p.with_mask(if body.glass { mask } else { 0 }, |p| {
+        p.gradient(shape, corner, top.alpha(a), bottom.alpha(a), vec2(0.0, 1.0));
+        let glow = |c: Color, k: f32| c.alpha(k * if dark { 1.0 } else { 0.7 } * a.max(0.6));
+        let w = s.width();
+        p.shadow(Rect::from_center_size(vec2(s.min.x + w * 0.2, s.min.y + 120.0), vec2(w * 0.7, 160.0)), Corner::Capsule, 120.0, glow(accent, 0.45));
+        p.shadow(Rect::from_center_size(vec2(s.max.x - w * 0.15, s.max.y - 140.0), vec2(w * 0.6, 160.0)), Corner::Capsule, 130.0, glow(Color::PURPLE.lerp(accent, 0.3), 0.30));
+        if body.glass {
+            // Light along the top edge and a thin rim, like a pane of glass.
+            let sheen = Rect::from_min_size(s.min, vec2(s.width(), 90.0));
+            p.gradient(sheen, corner, Color::white(if dark { 0.06 } else { 0.35 }), Color::white(0.0), vec2(0.0, 1.0));
+        }
+    });
+    if body.glass {
+        p.stroke(s.shrink(0.5), Corner::Radius((body.radius - 0.5).max(0.0)), 1.0, Color::white(if dark { 0.16 } else { 0.7 }));
+    }
+}
+
+/// Small capsule at the top center that shows the window can be dragged.
+pub fn grabber(ui: &mut Ui, r: Rect, hovered: bool) {
+    let c = ui.surface.tertiary().fade(if hovered { 1.0 } else { 0.55 });
+    let h = Rect::from_center_size(r.center(), vec2(if hovered { 44.0 } else { 36.0 }, 5.0));
+    ui.painter().fill(h, Corner::Capsule, c);
 }
 
 /// Background of a list row: accent tint when selected, faint when hovered.

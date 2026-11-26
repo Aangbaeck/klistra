@@ -145,6 +145,8 @@ pub enum HostCmd {
     Copy(String),
     OpenUrl(String),
     Close,
+    /// Move the window with the pointer, from a press on the app's own title area. (klipp fork)
+    DragWindow,
 }
 
 pub struct ImageUpload {
@@ -860,6 +862,12 @@ impl Context {
 
     pub fn measure(&mut self, text: &str, size: f32, w: Weight) -> Vec2 {
         self.text.layout(text, &TextStyle::new(size).weight(w)).size
+    }
+
+    /// Starts moving the window with the pointer. Call in the frame the button
+    /// went down. (klipp fork)
+    pub fn drag_window(&mut self) {
+        self.host.push(HostCmd::DragWindow);
     }
 
     pub fn toast(&mut self, icon: Option<crate::icons::Icon>, text: impl Into<String>) {

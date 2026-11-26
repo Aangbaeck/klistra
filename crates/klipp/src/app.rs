@@ -109,6 +109,8 @@ pub fn run(page: Page) -> Result<(), String> {
         always_on_top: true,
         resizable: false,
         app_id: Some("klipp".into()),
+        transparent: style::Body::from(&cfg).glass,
+        blur_behind: Some(style::Body::from(&cfg).radius).filter(|_| style::Body::from(&cfg).glass),
         position: None,
     };
     let app = KlippApp::new(page, cfg, clips, status, data_dir, daemon_ok);
@@ -419,7 +421,8 @@ impl App for KlippApp {
             images.poll(ctx);
         }
         style::apply(ctx, &self.cfg, self.dark);
-        style::backdrop(ctx);
+        let body = style::Body::from(&self.cfg);
+        style::backdrop(ctx, &body);
 
         if ctx.input.focused {
             self.had_focus = true;
@@ -430,11 +433,30 @@ impl App for KlippApp {
 
         let nav = self.take_keys(ctx);
         let s = ctx.screen;
-        let pad = 12.0;
+        let pad = 12.0 + body.radius * 0.15;
         let w = s.width() - 2.0 * pad;
-        let header = Rect::from_min_size(vec2(pad, pad), vec2(w, 38.0));
+        // A strip at the top moves the window; the handle shows where.
+        let grab_h = 16.0;
+        let grab = Rect::from_min_size(s.min, vec2(s.width(), grab_h));
+        let header = Rect::from_min_size(vec2(pad, grab_h), vec2(w, 38.0));
         let footer_h = 22.0;
-        let footer = Rect::from_min_size(vec2(pad + 4.0, s.max.y - footer_h - 6.0), vec2(w - 8.0, footer_h));
+        let footer = Rect::from_min_size(vec2(pad + 4.0, s.max.y - footer_h - 6.0 - body.radius * 0.2), vec2(w - 8.0, footer_h));
+        let mut drag = false;
+        region(ctx, "grab", grab, |ui| {
+            let r = ui.interact(ui.make_id("grab"), grab, Sense::Drag);
+            if r.hovered {
+                ui.ctx.cursor = rust_glass::context::Cursor::Grab;
+            }
+            style::grabber(ui, grab.translate(vec2(0.0, 1.0)), r.hovered || r.held);
+            drag = r.pressed;
+        });
+        region(ctx, "footer-grab", footer.expand2(vec2(pad, 6.0)), |ui| {
+            let r = ui.interact(ui.make_id("footer-grab"), footer.expand2(vec2(pad, 6.0)), Sense::Drag);
+            drag |= r.pressed;
+        });
+        if drag {
+            ctx.drag_window();
+        }
 
         let hint = self.plugins.iter().find(|p| p.id() == self.tab).map_or("Search", |p| p.hint());
         self.header(ctx, header, hint);

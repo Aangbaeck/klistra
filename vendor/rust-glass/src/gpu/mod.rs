@@ -15,7 +15,8 @@ use bytemuck::{Pod, Zeroable};
 use crate::paint::{Cmd, DrawData, GShapeInst, GlassInst, ImageId, MaskInst, ShapeInst};
 use crate::text::{ATLAS_SIZE, AtlasUpload, SPRITE_ATLAS_SIZE};
 
-const SCENE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgb10a2Unorm;
+// klipp fork: float scene keeps a real alpha channel for transparent windows.
+const SCENE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 const MIPS: u32 = 6;
 const PAD: u32 = 32;
 const MAX_PROBES: u64 = 512;
@@ -430,7 +431,7 @@ impl Renderer {
                     targets: &[Some(wgpu::ColorTargetState {
                         format,
                         blend,
-                        write_mask: wgpu::ColorWrites::COLOR,
+                        write_mask: wgpu::ColorWrites::ALL, // klipp fork: alpha too, for transparent windows
                     })],
                 }),
                 multiview_mask: None,
@@ -1059,7 +1060,7 @@ impl Renderer {
             }
             let load = if pi == 0 {
                 let c = data.clear;
-                wgpu::LoadOp::Clear(wgpu::Color { r: c[0] as f64, g: c[1] as f64, b: c[2] as f64, a: 1.0 })
+                wgpu::LoadOp::Clear(wgpu::Color { r: c[0] as f64, g: c[1] as f64, b: c[2] as f64, a: c[3] as f64 })
             } else {
                 wgpu::LoadOp::Load
             };

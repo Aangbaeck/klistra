@@ -53,6 +53,11 @@ pub struct Options {
     pub resizable: bool,
     /// Application id on Wayland and WM_CLASS on X11, used by window rules. (klipp fork)
     pub app_id: Option<String>,
+    /// Transparent window: pixels outside what the app draws show the desktop. (klipp fork)
+    pub transparent: bool,
+    /// On KDE Plasma (Wayland), blur the desktop behind the window inside a
+    /// rounded rectangle with this corner radius in points. (klipp fork)
+    pub blur_behind: Option<f32>,
     /// Top left corner in logical points on the virtual desktop. `None` centers
     /// the window on its monitor. Wayland compositors ignore it. (klipp fork)
     pub position: Option<(f32, f32)>,
@@ -70,6 +75,8 @@ impl Default for Options {
             always_on_top: false,
             resizable: true,
             app_id: None,
+            transparent: false,
+            blur_behind: None,
             position: None,
         }
     }
@@ -139,6 +146,8 @@ struct Live {
     access: accesskit_winit::Adapter,
     /// Caret rectangle given to the input method, `None` while no field has focus.
     ime: Option<Rect>,
+    #[cfg(target_os = "linux")]
+    _blur: Option<crate::kwin_blur::Blur>,
 }
 
 struct Host<A: App> {
@@ -195,6 +204,7 @@ impl<A: App> Host<A> {
             // Shown after the first frame, so there is no flash.
             .with_visible(false)
             .with_decorations(o.decorations)
+            .with_transparent(o.transparent)
             .with_resizable(o.resizable)
             .with_window_level(if o.always_on_top {
                 winit::window::WindowLevel::AlwaysOnTop
@@ -239,10 +249,32 @@ impl<A: App> Host<A> {
         config.present_mode =
             if o.vsync { wgpu::PresentMode::AutoVsync } else { wgpu::PresentMode::AutoNoVsync };
         config.desired_maximum_frame_latency = 1;
+        if o.transparent {
+            use wgpu::CompositeAlphaMode as M;
+            let modes = &caps.alpha_modes;
+            if let Some(m) = [M::PreMultiplied, M::Inherit].into_iter().find(|m| modes.contains(m)) {
+                config.alpha_mode = m;
+            } else {
+                log::warn!("the surface cannot be transparent (alpha modes {modes:?})");
+            }
+        }
         surface.configure(&gpu.device, &config);
         let renderer = Renderer::new(&gpu, format);
         log::info!("rendering on {}", gpu.describe());
-        Ok(Live { window, gpu, surface, config, renderer, cursor: Cursor::Default, access, ime: None })
+        #[cfg(target_os = "linux")]
+        let _blur = o.blur_behind.and_then(|r| crate::kwin_blur::apply(&window, r));
+        Ok(Live {
+            window,
+            gpu,
+            surface,
+            config,
+            renderer,
+            cursor: Cursor::Default,
+            access,
+            ime: None,
+            #[cfg(target_os = "linux")]
+            _blur,
+        })
     }
 
     fn frame(&mut self) {
@@ -513,6 +545,11 @@ impl<A: App> ApplicationHandler<UserEvent> for Host<A> {
                 }
                 HostCmd::OpenUrl(u) => open_url(&u),
                 HostCmd::Close => el.exit(),
+                HostCmd::DragWindow => {
+                    if let Some(l) = &self.live {
+                        let _ = l.window.drag_window();
+                    }
+                }
             }
         }
     }
@@ -533,6 +570,11 @@ impl<A: App> ApplicationHandler<UserEvent> for Host<A> {
                 HostCmd::Close => {
                     el.exit();
                     return;
+                }
+                HostCmd::DragWindow => {
+                    if let Some(l) = &self.live {
+                        let _ = l.window.drag_window();
+                    }
                 }
             }
         }

@@ -12,3 +12,5 @@ Changes, all marked `(klipp fork)` in the source:
   `about_to_wait`, so `HostCmd::Close` works from a woken frame.
 - `Context::tab_moves_focus`: when false, Tab and Shift+Tab are left in the input for the app.
 - `TextStyle::emoji()` and `TextEngine::emoji`: shape with a color emoji font first (Noto Color Emoji, Twemoji, ...).
+- `Options::transparent` and `Options::blur_behind`: a transparent surface (premultiplied alpha) and, on KDE Plasma Wayland, KWin blur behind a rounded region (`kwin_blur.rs`). The scene texture is `Rgba16Float` instead of `Rgb10a2Unorm` so alpha survives to the present pass, which now writes the scene's alpha.
+- `HostCmd::DragWindow` / `Context::drag_window()`: move an undecorated window with the pointer.

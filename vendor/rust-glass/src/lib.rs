@@ -33,6 +33,8 @@ pub mod gpu;
 pub mod headless;
 pub mod icons;
 pub mod input;
+#[cfg(target_os = "linux")]
+pub mod kwin_blur;
 pub mod material;
 pub mod paint;
 pub mod text;

@@ -88,3 +88,15 @@ version = "0.30.13"
 
 [dependencies.zeno]
 version = "0.3.3"
+
+# klipp fork: KWin blur behind a rounded region.
+[target.'cfg(target_os = "linux")'.dependencies.wayland-client]
+version = "0.31"
+
+[target.'cfg(target_os = "linux")'.dependencies.wayland-backend]
+version = "0.3"
+features = ["client_system"]
+
+[target.'cfg(target_os = "linux")'.dependencies.wayland-protocols-plasma]
+version = "0.3"
+features = ["client"]

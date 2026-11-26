@@ -334,6 +334,12 @@ pub fn show(ui: &mut Ui, cfg: &mut Config, plugins: &mut [Box<dyn Plugin>], st: 
             Row { icon: None, title: "Text size" }.show(ui, |ui| *c |= ui.add(Slider::new(&mut u.font_size, 11.0..=20.0).step(1.0).width(150.0)).changed());
             Row { icon: None, title: "Glass tint" }.show(ui, |ui| *c |= ui.add(Slider::new(&mut u.frost, 0.0..=1.0).width(150.0)).changed());
             toggle_row(ui, "Increased contrast", &mut u.high_contrast, c);
+            toggle_row(ui, "Glass window with rounded corners", &mut u.window_glass, c);
+            ui.add_enabled(u.window_glass, |ui| {
+                Row { icon: None, title: "Corner radius" }.show(ui, |ui| *c |= ui.add(Slider::new(&mut u.corner_radius, 0.0..=32.0).step(1.0).width(150.0)).changed());
+                Row { icon: None, title: "Window opacity" }.show(ui, |ui| *c |= ui.add(Slider::new(&mut u.window_opacity, 0.3..=1.0).width(150.0)).changed());
+            });
+            ui.caption("On KDE Plasma the desktop behind the window is blurred. Drag the window by the handle at the top or by the bottom line.");
             Row { icon: None, title: "Width" }.show(ui, |ui| *c |= ui.add(DragValue::new(&mut u.width).range(320.0..=1200.0).speed(2.0).suffix(" pt")).changed());
             Row { icon: None, title: "Height" }.show(ui, |ui| *c |= ui.add(DragValue::new(&mut u.height).range(360.0..=1400.0).speed(2.0).suffix(" pt")).changed());
             toggle_row(ui, "Open at the mouse pointer", &mut u.follow_mouse, c);
