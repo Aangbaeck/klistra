@@ -44,6 +44,9 @@ pub struct Daemon {
     hotkey: Mutex<String>,
     backend: Mutex<String>,
     problems: Mutex<Vec<String>>,
+    /// Keys and tokens kept for a while, in memory only. Newest first.
+    secrets: Mutex<Vec<klipp_core::Clip>>,
+    next_secret: std::sync::atomic::AtomicU64,
     /// Images waiting for text recognition.
     ocr: OnceLock<std::sync::mpsc::Sender<u64>>,
     ocr_state: Mutex<ocr::State>,
@@ -68,7 +71,52 @@ impl Daemon {
             problems: Mutex::new(Vec::new()),
             ocr: OnceLock::new(),
             ocr_state: Mutex::new(ocr_state),
+            secrets: Mutex::new(Vec::new()),
+            // Far above the history's ids, so the two never collide.
+            next_secret: std::sync::atomic::AtomicU64::new(1 << 60),
         }
+    }
+
+    /// Keeps a secret in memory until it expires. Copying it again renews it.
+    fn keep_secret(&self, text: String, why: String, source: Option<String>, minutes: u32) {
+        let now = klipp_core::now_ms();
+        let expires = now + minutes as i64 * 60_000;
+        let mut v = self.secrets.lock().unwrap();
+        v.retain(|c| c.expires.is_some_and(|e| e > now));
+        if let Some(c) = v.iter_mut().find(|c| c.text() == Some(text.as_str())) {
+            c.last_used = now;
+            c.expires = Some(expires);
+        } else {
+            let id = self.next_secret.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            v.push(klipp_core::Clip {
+                id,
+                data: ClipData::Text { text },
+                hash: id,
+                created: now,
+                last_used: now,
+                uses: 0,
+                pinned: false,
+                pin_order: 0,
+                source,
+                truncated: false,
+                ocr: None,
+                secret: Some(why),
+                expires: Some(expires),
+            });
+        }
+        v.sort_by(|a, b| b.last_used.cmp(&a.last_used));
+    }
+
+    /// Secrets that have not expired yet, newest first.
+    fn live_secrets(&self) -> Vec<klipp_core::Clip> {
+        let now = klipp_core::now_ms();
+        let mut v = self.secrets.lock().unwrap();
+        v.retain(|c| c.expires.is_some_and(|e| e > now));
+        v.clone()
+    }
+
+    fn secret(&self, id: u64) -> Option<klipp_core::Clip> {
+        self.live_secrets().into_iter().find(|c| c.id == id)
     }
 
     /// Queues an image for text recognition, if OCR is on.
@@ -126,7 +174,14 @@ impl Daemon {
                 if inner.cfg.privacy.filter_patterns
                     && let Some(why) = inner.filter.check(&text)
                 {
-                    log::info!("clip looks like a secret ({why}), not saved");
+                    let minutes = inner.cfg.privacy.keep_secrets_minutes;
+                    drop(g);
+                    if minutes == 0 {
+                        log::info!("clip looks like a secret ({why}), not saved");
+                    } else {
+                        log::info!("clip looks like a secret ({why}), kept in memory for {minutes} min");
+                        self.keep_secret(text, why, source, minutes);
+                    }
                     return;
                 }
                 inner.store.add_text(text, source, &inner.cfg.history);
@@ -168,6 +223,7 @@ impl Daemon {
     fn offers_for(&self, content: &Content) -> Result<Vec<Offer>, String> {
         Ok(match content {
             Content::Text { text } => clipboard::text_offers(text),
+            Content::Clip { id } if self.secret(*id).is_some() => clipboard::text_offers(self.secret(*id).unwrap().text().unwrap_or("")),
             Content::Clip { id } => {
                 let g = self.inner.lock().unwrap();
                 let clip = g.store.get(*id).ok_or("no such clip")?;
@@ -283,16 +339,26 @@ impl Daemon {
         match req {
             Request::List => {
                 let g = self.inner.lock().unwrap();
-                let clips = g.store.list(500);
+                let mut clips = self.live_secrets();
+                clips.extend(g.store.list(500));
                 let latest_text = g.store.latest_text().map(|t| t.chars().take(64 * 1024).collect());
                 drop(g);
                 Reply::List { clips, status: self.status(), data_dir: paths::data_dir().to_string_lossy().into_owned(), latest_text }
             }
             Request::Search { query, limit, fuzzy } => {
-                let clips = self.inner.lock().unwrap().store.search(&query, limit.clamp(1, 5000), fuzzy);
+                let words = klipp_core::search::words(&query);
+                let mut clips: Vec<_> = self
+                    .live_secrets()
+                    .into_iter()
+                    .filter(|c| {
+                        let hay = format!("{} {} {}", c.text().unwrap_or(""), c.secret.as_deref().unwrap_or(""), c.source.as_deref().unwrap_or("")).to_lowercase();
+                        klipp_core::search::score(&hay, &words, false).is_some()
+                    })
+                    .collect();
+                clips.extend(self.inner.lock().unwrap().store.search(&query, limit.clamp(1, 5000), fuzzy));
                 Reply::Clips { clips }
             }
-            Request::Get { id } => Reply::Clip { clip: self.inner.lock().unwrap().store.get(id) },
+            Request::Get { id } => Reply::Clip { clip: self.secret(id).or_else(|| self.inner.lock().unwrap().store.get(id)) },
             Request::Ocr { id } => {
                 if self.ocr.get().is_none() || !self.ocr_state.lock().unwrap().available {
                     return Reply::Error { message: "OCR needs Tesseract (sudo apt install tesseract-ocr)".into() };
@@ -306,6 +372,9 @@ impl Daemon {
                 Ok(()) => Reply::Ok,
                 Err(message) => Reply::Error { message },
             },
+            Request::Pin { id, .. } if self.secret(id).is_some() => {
+                Reply::Error { message: "Keys and tokens are kept only for a while and cannot be favorites.".into() }
+            }
             Request::Pin { id, pinned } => {
                 self.inner.lock().unwrap().store.set_pinned(id, pinned);
                 Reply::Ok
@@ -318,11 +387,16 @@ impl Daemon {
                 self.inner.lock().unwrap().store.edit_text(id, text);
                 Reply::Ok
             }
+            Request::Delete { id } if id >= 1 << 60 => {
+                self.secrets.lock().unwrap().retain(|c| c.id != id);
+                Reply::Ok
+            }
             Request::Delete { id } => {
                 self.inner.lock().unwrap().store.delete(id);
                 Reply::Ok
             }
             Request::Clear { keep_pinned } => {
+                self.secrets.lock().unwrap().clear();
                 self.inner.lock().unwrap().store.clear(keep_pinned);
                 Reply::Ok
             }
@@ -362,6 +436,9 @@ impl Daemon {
                 let mut g = self.inner.lock().unwrap();
                 g.filter = SecretFilter::new(&cfg.privacy.patterns, cfg.privacy.entropy_check);
                 g.store.set_memory_items(cfg.history.memory_items);
+                if cfg.privacy.keep_secrets_minutes == 0 {
+                    self.secrets.lock().unwrap().clear();
+                }
                 g.store.prune(&cfg.history);
                 let fast = cfg.ui.performance.resident();
                 g.cfg = cfg;
@@ -528,6 +605,19 @@ fn main() {
         let d2 = d.clone();
         std::thread::Builder::new().name("ocr".into()).spawn(move || ocr::worker(d2, rx)).unwrap();
         d.backfill_ocr();
+    }
+
+    {
+        // Expired keys leave memory within half a minute, whether or not
+        // anyone looks at the list.
+        let d = d.clone();
+        std::thread::Builder::new()
+            .name("secrets".into())
+            .spawn(move || loop {
+                std::thread::sleep(Duration::from_secs(30));
+                d.live_secrets();
+            })
+            .unwrap();
     }
 
     let (handle, cmds) = clipboard::channel();

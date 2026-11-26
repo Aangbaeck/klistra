@@ -20,3 +20,4 @@ Changes, all marked `(klipp fork)` in the source:
 - Emoji inside ordinary text are shaped with the color emoji font (`emoji_runs` in text.rs).
 - `Icon::Smile` and `Icon::Reset`.
 - Window chrome for undecorated windows: `Context::pointer_on_background()`, `Cursor::Move` and `Cursor::Resize(ResizeEdge)`, `HostCmd::DragResize(ResizeEdge)`; `Cursor::Grab` now shows the grab pointer.
+- arboard is built with `wayland-data-control`, so Ctrl+V in text fields works on Wayland.

@@ -40,6 +40,13 @@ pub struct Clip {
     /// Text read from an image clip by OCR.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ocr: Option<String>,
+    /// Why this clip looks like a secret (such as "GitHub token"). Secrets are
+    /// kept only in the daemon's memory, never on disk, until `expires`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secret: Option<String>,
+    /// When a secret disappears, in milliseconds since the epoch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires: Option<i64>,
 }
 
 impl Clip {
@@ -48,6 +55,13 @@ impl Clip {
             ClipData::Text { text } => Some(text),
             ClipData::Image { .. } => None,
         }
+    }
+
+    /// The text with all but its first few characters hidden, for secrets.
+    pub fn masked(&self) -> String {
+        let t = self.text().unwrap_or("").trim();
+        let shown: String = t.chars().take(4).collect();
+        format!("{shown}••••••••")
     }
 
     pub fn is_image(&self) -> bool {

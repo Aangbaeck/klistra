@@ -175,7 +175,7 @@ impl Plugin for History {
             if nav.delete {
                 cx.actions.push(Action::Delete(c.id));
             }
-            if nav.pin {
+            if nav.pin && c.secret.is_none() {
                 cx.actions.push(Action::Pin(c.id, !c.pinned));
             }
             if nav.edit && c.text().is_some() && let Some(t) = super::full_text(c, cx.offline) {
@@ -275,11 +275,11 @@ impl Plugin for History {
                     close = true;
                 }
                 let pin_label = if clip.pinned { "Remove from favorites" } else { "Add to favorites" };
-                if ui.add(MenuItem::new(pin_label).icon(Icon::Star).shortcut("Ctrl+P")).clicked() {
+                if clip.secret.is_none() && ui.add(MenuItem::new(pin_label).icon(Icon::Star).shortcut("Ctrl+P")).clicked() {
                     cx.actions.push(Action::Pin(clip.id, !clip.pinned));
                     close = true;
                 }
-                if clip.text().is_some() && ui.add(MenuItem::new("Edit").icon(Icon::Pencil).shortcut("Ctrl+E")).clicked() {
+                if clip.text().is_some() && clip.secret.is_none() && ui.add(MenuItem::new("Edit").icon(Icon::Pencil).shortcut("Ctrl+E")).clicked() {
                     if let Some(t) = super::full_text(clip, cx.offline) {
                         cx.actions.push(Action::Edit(clip.id, t));
                     }

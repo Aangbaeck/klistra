@@ -442,6 +442,11 @@ impl SettingsApp {
         card(ui, "Patterns", |ui| {
             toggle(ui, "Skip text that looks like keys and tokens", &mut p.filter_patterns, c);
             toggle(ui, "Skip single random-looking tokens", &mut p.entropy_check, c);
+            let mut mins = p.keep_secrets_minutes as f32;
+            style::row(ui, "Keep keys and tokens for", |ui| {
+                *c |= ui.add(DragValue::new(&mut mins).range(0.0..=1440.0).speed(0.5).decimals(0).suffix(" min")).changed();
+            });
+            p.keep_secrets_minutes = mins.round() as u32;
             let mut remove = None;
             for (i, pat) in p.patterns.iter_mut().enumerate() {
                 ui.scope_id(Id::new(("pat", i)), |ui| {
@@ -771,6 +776,7 @@ fn describe(title: &str, debug: String) -> String {
         "Longest text" => return format!("{} KB", v.parse::<usize>().unwrap_or(0) / 1024),
         "Largest image" => return format!("{} MB", v.parse::<usize>().unwrap_or(0) / (1024 * 1024)),
         "Wait before pasting" => return format!("{v} ms"),
+        "Keep keys and tokens for" => return format!("{v} min"),
         "Width" | "Height" | "Corner radius" | "Text size" | "Cell size" => return format!("{} pt", v.trim_end_matches(".0")),
         _ => {}
     }
@@ -836,6 +842,7 @@ fields! {
     "Skip clips flagged by password managers" => privacy.respect_password_hints;
     "Skip text that looks like keys and tokens" => privacy.filter_patterns;
     "Skip single random-looking tokens" => privacy.entropy_check;
+    "Keep keys and tokens for" => privacy.keep_secrets_minutes;
     "Preferred" => hotkey.trigger;
     "Fallback (X11)" => hotkey.fallback;
     "Register through the desktop portal (Wayland)" => hotkey.use_portal;

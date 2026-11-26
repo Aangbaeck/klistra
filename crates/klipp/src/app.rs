@@ -746,6 +746,8 @@ pub fn capture(dir: &std::path::Path, dark: bool) -> Result<(), String> {
         source: Some(src.into()),
         truncated: false,
         ocr: None,
+        secret: None,
+        expires: None,
     };
     let sample_png = dir.join("sample.png");
     let img = image::RgbaImage::from_fn(320, 200, |x, y| image::Rgba([(x * 255 / 320) as u8, (y * 255 / 200) as u8, 180, 255]));
@@ -756,7 +758,8 @@ pub fn capture(dir: &std::path::Path, dark: bool) -> Result<(), String> {
     let clips = vec![
         text(9, "Meeting moved to Thursday 14:00, room Älvsjö", "org.kde.kmail2", 40, true),
         text(8, "https://github.com/MasterKPG/rust-glass", "firefox", 90, false),
-        Clip { id: 7, data: ClipData::Image { file: "sample.png".into(), width: 320, height: 200, bytes: 1000 }, hash: 7, created: now - 300_000, last_used: now - 300_000, uses: 0, pinned: false, pin_order: 0, source: Some("spectacle".into()), truncated: false, ocr: Some("Quarterly report draft, invoice 4711 due Thursday".into()) },
+        Clip { id: 7, data: ClipData::Image { file: "sample.png".into(), width: 320, height: 200, bytes: 1000 }, hash: 7, created: now - 300_000, last_used: now - 300_000, uses: 0, pinned: false, pin_order: 0, source: Some("spectacle".into()), truncated: false, ocr: Some("Quarterly report draft, invoice 4711 due Thursday".into()), secret: None, expires: None },
+        Clip { id: 1 << 60, data: ClipData::Text { text: "ghp_aBcDeFgHiJkLmNoPqRsTuVwXyZ0123456789".into() }, hash: 11, created: now - 20_000, last_used: now - 20_000, uses: 0, pinned: false, pin_order: 0, source: Some("firefox".into()), truncated: false, ocr: None, secret: Some("GitHub token".into()), expires: Some(now + 9 * 60_000) },
         text(6, "fn main() {\n    println!(\"Hello, världen\");\n}", "code", 600, false),
         text(5, "hello world", "konsole", 4000, false),
         text(4, "Björn Ångbäck\nStorgatan 1\n123 45 Stockholm", "thunderbird", 9000, true),

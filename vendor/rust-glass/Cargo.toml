@@ -54,6 +54,9 @@ version = "0.34.2"
 [dependencies.arboard]
 version = "3"
 default-features = false
+# klipp fork: read the clipboard through Wayland data control. Without it,
+# paste goes through XWayland, which KWin only serves to focused X11 windows.
+features = ["wayland-data-control"]
 
 [dependencies.bytemuck]
 version = "1.25"

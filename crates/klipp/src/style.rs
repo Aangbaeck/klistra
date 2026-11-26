@@ -353,6 +353,7 @@ pub fn meta(title: &str) -> (Icon, Color, &'static str) {
         "Show how long ago" => (I::Calendar, gray, "Show the age of each clip (now, 5 min, 2 d). Default: on."),
         "Skip clips flagged by password managers" => (I::Eye, r, "Password managers mark copied passwords; such clips are never even read. Default: on."),
         "Skip text that looks like keys and tokens" => (I::Warning, r, "Patterns for API keys, tokens, private keys and URLs with passwords. Default: on."),
+        "Keep keys and tokens for" => (I::Eye, o, "Keys and tokens you copy stay in klipp for this long, so you can paste them again. They are kept in memory only, never written to disk, shown masked, and gone after a restart. 0: never kept. Default: 10 min."),
         "Skip single random-looking tokens" => (I::Warning, o, "Skip one-word texts that look like generated passwords (mixed characters, high randomness). Default: on."),
         "Preferred" | "Shortcut" => (I::Keyboard, i, "Key that opens klipp, such as SUPER+V. Applies when klippd restarts. Default: SUPER+V."),
         "Fallback (X11)" => (I::Keyboard, gray, "Used on X11 when the preferred key is taken. Default: CTRL+ALT+V."),

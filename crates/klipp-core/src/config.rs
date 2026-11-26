@@ -117,6 +117,9 @@ pub struct Privacy {
     pub ignored_apps: Vec<String>,
     /// Run the secret patterns on every text clip.
     pub filter_patterns: bool,
+    /// Keys and tokens found by the patterns are kept this many minutes, in
+    /// memory only and never on disk. 0: not kept at all.
+    pub keep_secrets_minutes: u32,
     /// Also skip single tokens that look random (long, mixed, high entropy).
     pub entropy_check: bool,
     pub patterns: Vec<SecretPattern>,
@@ -130,6 +133,7 @@ impl Default for Privacy {
                 .map(String::from)
                 .to_vec(),
             filter_patterns: true,
+            keep_secrets_minutes: 10,
             entropy_check: true,
             patterns: crate::secrets::default_patterns(),
         }

@@ -47,6 +47,10 @@ pub fn clip_row(ui: &mut Ui, cfg: &Config, images: &mut Images, data_dir: &std::
     if clip.uses > 0 {
         meta.push(format!("pasted {}×", clip.uses));
     }
+    if let (Some(why), Some(exp)) = (&clip.secret, clip.expires) {
+        let mins = ((exp - klipp_core::now_ms()).max(0) as f64 / 60_000.0).ceil() as i64;
+        meta = vec![format!("{why} · gone in {mins} min")];
+    }
     let meta = (!meta.is_empty()).then(|| ui.layout_text(&meta.join(" · "), &TextStyle::new(ui.ctx.theme.caption)));
 
     // Text and its meta line are centered together, so a one-line clip does
@@ -72,8 +76,23 @@ pub fn clip_row(ui: &mut Ui, cfg: &Config, images: &mut Images, data_dir: &std::
     let icon_rect = |i: usize| Rect::from_center_size(vec2(r.max.x - 20.0 - i as f32 * 28.0, first), vec2(26.0, 26.0));
     let mut ev = RowEvents { resp, clicked: resp.clicked, secondary: resp.secondary_clicked, hovered, pin: false, delete: false };
     let show_icons = hovered || selected;
-    let right = if show_icons { 64.0 } else if clip.pinned { 36.0 } else { 12.0 };
-    if show_icons || clip.pinned {
+    let secret = clip.secret.is_some();
+    let right = if show_icons { 64.0 } else if clip.pinned || secret { 36.0 } else { 12.0 };
+    if secret {
+        // Kept for a while only: a lock instead of the star, delete on hover.
+        let lock = icon_rect(1);
+        ui.painter().icon(if show_icons { lock.center() } else { icon_rect(0).center() }, 15.0, Icon::Eye, Color::ORANGE);
+        if show_icons {
+            let del_r = icon_rect(0);
+            let del = ui.interact(id.with("del"), del_r, Sense::Click);
+            if del.clicked {
+                ev.delete = true;
+                ev.clicked = false;
+            }
+            let dc = if del.hovered { Color::RED } else { ui.surface.tertiary() };
+            ui.painter().icon(del_r.center(), 15.0, Icon::Trash, dc);
+        }
+    } else if show_icons || clip.pinned {
         let pin_r = icon_rect(if show_icons { 1 } else { 0 });
         let pin = ui.interact(id.with("pin"), pin_r, Sense::Click);
         if pin.clicked {
@@ -108,7 +127,7 @@ pub fn clip_row(ui: &mut Ui, cfg: &Config, images: &mut Images, data_dir: &std::
     match &clip.data {
         ClipData::Text { text } => {
             let chars = (text_w / (body * 0.56)).max(8.0) as usize;
-            let preview = style::clamp_text(text, lines, chars);
+            let preview = if clip.secret.is_some() { clip.masked() } else { style::clamp_text(text, lines, chars) };
             let l = ui.layout_text(&preview, &TextStyle::new(body));
             ui.painter().text(vec2(x, y0), &l, fg);
             if let Some(m) = &meta {

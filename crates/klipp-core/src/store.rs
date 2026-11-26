@@ -76,6 +76,8 @@ fn row(r: &Row, preview: bool) -> rusqlite::Result<Clip> {
         source: r.get(13)?,
         ocr: r.get(14)?,
         truncated: if preview { r.get::<_, Option<i64>>(15)?.unwrap_or(0) != 0 } else { false },
+        secret: None,
+        expires: None,
     })
 }
 
@@ -393,7 +395,7 @@ impl Store {
         let id = self.next_id;
         self.next_id += 1;
         self.unpinned += 1;
-        let clip = Clip { id: id as u64, data, hash, created: now, last_used: now, uses: 0, pinned: false, pin_order: 0, source, truncated: false, ocr: None };
+        let clip = Clip { id: id as u64, data, hash, created: now, last_used: now, uses: 0, pinned: false, pin_order: 0, source, truncated: false, ocr: None, secret: None, expires: None };
         if let Err(e) = self.insert(&clip) {
             log::error!("saving a clip: {e}");
             return Added::New(clip.id);
