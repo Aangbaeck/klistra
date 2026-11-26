@@ -1,0 +1,5 @@
+/target
+/assets/emoji/annotations-*.json
+/assets/emoji/derived-*.json
+/assets/emoji/emoji-test.txt
+*.swp

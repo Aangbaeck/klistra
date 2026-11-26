@@ -1,0 +1,33 @@
+[workspace]
+resolver = "3"
+members = ["crates/klipp-core", "crates/klippd", "crates/klipp"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+klipp-core = { path = "crates/klipp-core" }
+rust-glass = { path = "vendor/rust-glass" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.9"
+regex = "1"
+log = "0.4"
+env_logger = { version = "0.11", default-features = false, features = ["auto-color", "humantime"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+base64 = "0.22"
+png = "0.18"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+panic = "abort"
+opt-level = 3
+
+# Font loading and text shaping are slow unoptimized.
+[profile.dev.package."*"]
+opt-level = 3

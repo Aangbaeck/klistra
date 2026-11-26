@@ -1,0 +1,101 @@
+//! One entry of the clipboard history.
+
+use serde::{Deserialize, Serialize};
+use std::hash::{Hash, Hasher};
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ClipData {
+    Text { text: String },
+    /// A PNG file in the data directory, named by `file`.
+    Image { file: String, width: u32, height: u32, bytes: usize },
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Clip {
+    pub id: u64,
+    #[serde(flatten)]
+    pub data: ClipData,
+    /// Content hash, used to fold duplicates.
+    pub hash: u64,
+    /// Milliseconds since the epoch.
+    pub created: i64,
+    /// Milliseconds since the epoch; strictly increasing, so it also orders the history.
+    pub last_used: i64,
+    #[serde(default)]
+    pub uses: u32,
+    /// Pinned clips are never pruned and sort first.
+    #[serde(default)]
+    pub pinned: bool,
+    /// Order among pinned clips, lowest first.
+    #[serde(default)]
+    pub pin_order: i64,
+    /// Application the clip came from, when the platform tells.
+    #[serde(default)]
+    pub source: Option<String>,
+}
+
+impl Clip {
+    pub fn text(&self) -> Option<&str> {
+        match &self.data {
+            ClipData::Text { text } => Some(text),
+            ClipData::Image { .. } => None,
+        }
+    }
+
+    pub fn is_image(&self) -> bool {
+        matches!(self.data, ClipData::Image { .. })
+    }
+
+    /// A short single line for list rows.
+    pub fn preview(&self, max_chars: usize) -> String {
+        match &self.data {
+            ClipData::Text { text } => {
+                let mut out = String::new();
+                let mut last_space = false;
+                for c in text.trim().chars() {
+                    let c = if c.is_whitespace() { ' ' } else { c };
+                    if c == ' ' && last_space {
+                        continue;
+                    }
+                    last_space = c == ' ';
+                    out.push(c);
+                    if out.chars().count() >= max_chars {
+                        out.push('…');
+                        break;
+                    }
+                }
+                out
+            }
+            ClipData::Image { width, height, .. } => format!("Image {width} × {height}"),
+        }
+    }
+
+    /// Text used by search: the text itself, or a description of an image.
+    pub fn search_text(&self) -> String {
+        match &self.data {
+            ClipData::Text { text } => text.clone(),
+            ClipData::Image { width, height, .. } => format!("image bild {width}x{height}"),
+        }
+    }
+}
+
+/// Stable 64 bit hash (FNV-1a), so stored hashes survive restarts and Rust upgrades.
+pub fn content_hash(bytes: &[u8]) -> u64 {
+    let mut h = Fnv(0xcbf29ce484222325);
+    bytes.hash(&mut h);
+    h.0
+}
+
+struct Fnv(u64);
+impl Hasher for Fnv {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+    fn write(&mut self, bytes: &[u8]) {
+        for b in bytes {
+            self.0 ^= *b as u64;
+            self.0 = self.0.wrapping_mul(0x100000001b3);
+        }
+    }
+}

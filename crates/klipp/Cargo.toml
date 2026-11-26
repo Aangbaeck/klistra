@@ -1,0 +1,5 @@
+[package]
+name="klipp"
+version.workspace=true
+edition.workspace=true
+[dependencies]
