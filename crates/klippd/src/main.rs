@@ -1,1 +1,445 @@
-fn main(){}
+//! klippd: the part of klipp that always runs.
+//!
+//! It watches the clipboard, filters secrets, keeps the history, listens for
+//! the hotkey and pastes. It has no window and uses no GPU; the popup (`klipp`)
+//! is started when the hotkey is pressed and exits after pasting.
+
+mod clipboard;
+mod dbus;
+mod paste;
+mod wayland;
+mod x11;
+
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+use klipp_core::clip::content_hash;
+use klipp_core::config::{Config, PasteKey};
+use klipp_core::ipc::{self, Content, Reply, Request, Status};
+use klipp_core::secrets::SecretFilter;
+use klipp_core::store::Store;
+use klipp_core::{ClipData, paths};
+
+use clipboard::{Capture, Data, Offer};
+
+struct Inner {
+    cfg: Config,
+    store: Store,
+    filter: SecretFilter,
+    paused: bool,
+}
+
+pub struct Daemon {
+    inner: Mutex<Inner>,
+    clip: OnceLock<clipboard::Handle>,
+    keyboard: Mutex<Option<paste::Keyboard>>,
+    /// Window class of the active window, from KWin or X11.
+    active: Mutex<Option<String>>,
+    ui: Mutex<Option<(u32, Instant)>>,
+    hotkey: Mutex<String>,
+    backend: Mutex<String>,
+    problems: Mutex<Vec<String>>,
+}
+
+impl Daemon {
+    fn new() -> Daemon {
+        let cfg = Config::load();
+        let filter = SecretFilter::new(&cfg.privacy.patterns, cfg.privacy.entropy_check);
+        let mut store = Store::open(&paths::data_dir());
+        store.prune(&cfg.history);
+        Daemon {
+            inner: Mutex::new(Inner { cfg, store, filter, paused: false }),
+            clip: OnceLock::new(),
+            keyboard: Mutex::new(None),
+            active: Mutex::new(None),
+            ui: Mutex::new(None),
+            hotkey: Mutex::new(String::new()),
+            backend: Mutex::new("none".into()),
+            problems: Mutex::new(Vec::new()),
+        }
+    }
+
+    fn problem(&self, p: impl Into<String>) {
+        let p = p.into();
+        log::warn!("{p}");
+        self.problems.lock().unwrap().push(p);
+    }
+
+    fn capture(&self, c: Capture) {
+        let mut g = self.inner.lock().unwrap();
+        let inner = &mut *g;
+        if inner.paused {
+            log::debug!("paused, clip ignored");
+            return;
+        }
+        let source = c.source.or_else(|| self.active.lock().unwrap().clone());
+        if let Some(s) = &source
+            && inner.cfg.is_ignored_app(s)
+        {
+            log::info!("clip from ignored app {s} skipped");
+            return;
+        }
+        match c.data {
+            Data::Text(text) => {
+                if inner.cfg.history.ignore_blank && text.trim().is_empty() {
+                    return;
+                }
+                if text.len() > inner.cfg.history.max_text_bytes {
+                    return;
+                }
+                if inner.cfg.privacy.filter_patterns
+                    && let Some(why) = inner.filter.check(&text)
+                {
+                    log::info!("clip looks like a secret ({why}), not saved");
+                    return;
+                }
+                inner.store.add_text(text, source, &inner.cfg.history);
+            }
+            Data::Png(png) => {
+                if !inner.cfg.history.save_images || png.len() > inner.cfg.history.max_image_bytes {
+                    return;
+                }
+                let Some((w, h)) = clipboard::png_size(&png) else { return };
+                if let Err(e) = inner.store.add_image(&png, w, h, content_hash(&png), source, &inner.cfg.history) {
+                    log::error!("saving image: {e}");
+                }
+            }
+        }
+    }
+
+    fn status(&self) -> Status {
+        let g = self.inner.lock().unwrap();
+        Status {
+            paused: g.paused,
+            backend: self.backend.lock().unwrap().clone(),
+            items: g.store.len(),
+            hotkey: self.hotkey.lock().unwrap().clone(),
+            paste_ready: self.keyboard.lock().unwrap().is_some(),
+            version: env!("CARGO_PKG_VERSION").into(),
+            problems: self.problems.lock().unwrap().clone(),
+        }
+    }
+
+    fn offers_for(&self, content: &Content) -> Result<Vec<Offer>, String> {
+        Ok(match content {
+            Content::Text { text } => clipboard::text_offers(text),
+            Content::Clip { id } => {
+                let g = self.inner.lock().unwrap();
+                let clip = g.store.get(*id).ok_or("no such clip")?;
+                match &clip.data {
+                    ClipData::Text { text } => clipboard::text_offers(text),
+                    ClipData::Image { file, .. } => {
+                        let png = std::fs::read(g.store.image_path(file)).map_err(|e| e.to_string())?;
+                        vec![Offer { mime: "image/png".into(), data: Arc::new(png) }]
+                    }
+                }
+            }
+            Content::File { path, mime, text } => {
+                let bytes = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
+                let mut v = vec![
+                    Offer { mime: mime.clone(), data: Arc::new(bytes) },
+                    Offer { mime: "text/uri-list".into(), data: Arc::new(format!("file://{path}\r\n").into_bytes()) },
+                ];
+                if let Some(t) = text {
+                    v.extend(clipboard::text_offers(t));
+                }
+                v
+            }
+        })
+    }
+
+    fn paste(self: &Arc<Self>, content: Content, clip: Option<u64>, paste: bool, cursor_back: usize) -> Result<(), String> {
+        let offers = self.offers_for(&content)?;
+        let (primary, auto, key, delay, move_top) = {
+            let g = self.inner.lock().unwrap();
+            let c = &g.cfg;
+            (c.paste.set_primary, c.paste.auto_paste, c.paste.key, c.paste.delay_ms, c.history.move_to_top_on_paste)
+        };
+        let handle = self.clip.get().ok_or("no clipboard backend")?;
+        handle.set(offers, primary);
+        if let Some(id) = clip {
+            self.inner.lock().unwrap().store.mark_used(id, move_top);
+        }
+        if !(paste && auto) {
+            return Ok(());
+        }
+        let me = self.clone();
+        std::thread::spawn(move || {
+            // The popup closes after asking; wait until its window is gone and
+            // focus is back on the window the user came from.
+            let ui = me.ui.lock().unwrap().map(|(pid, _)| pid);
+            if let Some(pid) = ui {
+                let until = Instant::now() + Duration::from_millis(800);
+                while alive(pid) && Instant::now() < until {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+            }
+            std::thread::sleep(Duration::from_millis(delay));
+            let terminal = me.active.lock().unwrap().as_deref().is_some_and(|a| me.inner.lock().unwrap().cfg.is_terminal(a));
+            let key = if terminal && key == PasteKey::CtrlV { PasteKey::CtrlShiftV } else { key };
+            let mut kb = me.keyboard.lock().unwrap();
+            if let Some(kb) = kb.as_mut() {
+                if let Err(e) = kb.paste(key) {
+                    log::error!("paste key: {e}");
+                }
+                if cursor_back > 0 {
+                    std::thread::sleep(Duration::from_millis(30));
+                    let _ = kb.left(cursor_back);
+                }
+            }
+        });
+        Ok(())
+    }
+
+    /// Opens the popup, or closes it when it is open.
+    fn toggle(&self) {
+        let mut ui = self.ui.lock().unwrap();
+        if let Some((pid, started)) = *ui {
+            if alive(pid) {
+                // A second press while it starts up is a bounce, not a close.
+                if started.elapsed() > Duration::from_millis(400) {
+                    unsafe { libc::kill(pid as i32, libc::SIGTERM) };
+                    *ui = None;
+                }
+                return;
+            }
+        }
+        let exe = ui_binary();
+        match std::process::Command::new(&exe).spawn() {
+            Ok(mut child) => {
+                *ui = Some((child.id(), Instant::now()));
+                std::thread::spawn(move || {
+                    let _ = child.wait();
+                });
+            }
+            Err(e) => log::error!("starting {}: {e}", exe.display()),
+        }
+    }
+
+    fn handle(self: &Arc<Self>, req: Request) -> Reply {
+        match req {
+            Request::List => {
+                let g = self.inner.lock().unwrap();
+                let clips = g.store.sorted();
+                drop(g);
+                Reply::List { clips, status: self.status(), data_dir: paths::data_dir().to_string_lossy().into_owned() }
+            }
+            Request::Paste { content, clip, paste, cursor_back } => match self.paste(content, clip, paste, cursor_back) {
+                Ok(()) => Reply::Ok,
+                Err(message) => Reply::Error { message },
+            },
+            Request::Pin { id, pinned } => {
+                self.inner.lock().unwrap().store.set_pinned(id, pinned);
+                Reply::Ok
+            }
+            Request::ReorderPinned { ids } => {
+                self.inner.lock().unwrap().store.reorder_pinned(&ids);
+                Reply::Ok
+            }
+            Request::Edit { id, text } => {
+                self.inner.lock().unwrap().store.edit_text(id, text);
+                Reply::Ok
+            }
+            Request::Delete { id } => {
+                self.inner.lock().unwrap().store.delete(id);
+                Reply::Ok
+            }
+            Request::Clear { keep_pinned } => {
+                self.inner.lock().unwrap().store.clear(keep_pinned);
+                Reply::Ok
+            }
+            Request::SetPaused { paused } => {
+                self.inner.lock().unwrap().paused = paused;
+                log::info!("recording {}", if paused { "paused" } else { "resumed" });
+                Reply::Ok
+            }
+            Request::Toggle => {
+                self.toggle();
+                Reply::Ok
+            }
+            Request::UiOpened { pid } => {
+                let mut ui = self.ui.lock().unwrap();
+                if let Some((other, _)) = *ui
+                    && other != pid
+                    && alive(other)
+                {
+                    // Started again while open: treat as a toggle and close both.
+                    unsafe { libc::kill(other as i32, libc::SIGTERM) };
+                    *ui = None;
+                    return Reply::Error { message: "already_open".into() };
+                }
+                *ui = Some((pid, Instant::now()));
+                Reply::Ok
+            }
+            Request::UiClosed { pid } => {
+                let mut ui = self.ui.lock().unwrap();
+                if ui.is_some_and(|(p, _)| p == pid) {
+                    *ui = None;
+                }
+                Reply::Ok
+            }
+            Request::Reload => {
+                let cfg = Config::load();
+                let mut g = self.inner.lock().unwrap();
+                g.filter = SecretFilter::new(&cfg.privacy.patterns, cfg.privacy.entropy_check);
+                g.store.prune(&cfg.history);
+                g.cfg = cfg;
+                log::info!("configuration reloaded");
+                Reply::Ok
+            }
+            Request::Status => Reply::Status(self.status()),
+            Request::Quit => {
+                let _ = std::fs::remove_file(paths::socket());
+                std::process::exit(0);
+            }
+        }
+    }
+}
+
+struct DbusHooks(Arc<Daemon>);
+
+impl dbus::Hooks for DbusHooks {
+    fn active_window(&self, class: String, _caption: String) {
+        *self.0.active.lock().unwrap() = Some(class);
+    }
+    fn toggle(&self) {
+        self.0.toggle();
+    }
+    fn set_paused(&self, paused: bool) {
+        self.0.inner.lock().unwrap().paused = paused;
+    }
+    fn paused(&self) -> bool {
+        self.0.inner.lock().unwrap().paused
+    }
+    fn hotkey_bound(&self, description: String) {
+        *self.0.hotkey.lock().unwrap() = description;
+    }
+}
+
+fn alive(pid: u32) -> bool {
+    std::path::Path::new(&format!("/proc/{pid}")).exists()
+        && std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|s| !s.contains(") Z "))
+}
+
+/// The popup binary: next to this one, else on the PATH.
+fn ui_binary() -> PathBuf {
+    if let Ok(p) = std::env::var("KLIPP_UI") {
+        return p.into();
+    }
+    std::env::current_exe()
+        .ok()
+        .and_then(|e| e.parent().map(|d| d.join("klipp")))
+        .filter(|p| p.exists())
+        .unwrap_or_else(|| "klipp".into())
+}
+
+fn serve(d: Arc<Daemon>, s: UnixStream) {
+    let _ = s.set_read_timeout(Some(Duration::from_secs(5)));
+    let reply = match ipc::read_request(&s) {
+        Ok(req) => d.handle(req),
+        Err(e) => Reply::Error { message: e.to_string() },
+    };
+    let _ = ipc::write_reply(&s, &reply);
+}
+
+fn main() {
+    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.iter().any(|a| a == "--help" || a == "-h") {
+        println!("klippd {}: clipboard history daemon\n\nUsage: klippd [--replace]\n\nControl it with `klipp <command>`; see `klipp --help`.", env!("CARGO_PKG_VERSION"));
+        return;
+    }
+    let sock = paths::socket();
+    if UnixStream::connect(&sock).is_ok() {
+        if args.iter().any(|a| a == "--replace") {
+            let _ = ipc::send(&Request::Quit);
+            std::thread::sleep(Duration::from_millis(200));
+        } else {
+            eprintln!("klippd is already running");
+            std::process::exit(1);
+        }
+    }
+    let _ = std::fs::remove_file(&sock);
+    let listener = match UnixListener::bind(&sock) {
+        Ok(l) => l,
+        Err(e) => {
+            eprintln!("cannot listen on {}: {e}", sock.display());
+            std::process::exit(1);
+        }
+    };
+    use std::os::unix::fs::PermissionsExt;
+    let _ = std::fs::set_permissions(&sock, std::fs::Permissions::from_mode(0o600));
+
+    let d = Arc::new(Daemon::new());
+    match paste::Keyboard::new() {
+        Ok(k) => *d.keyboard.lock().unwrap() = Some(k),
+        Err(e) => d.problem(format!("uinput: {e}. Pasting needs write access to /dev/uinput; klipp will only copy.")),
+    }
+
+    let (handle, cmds) = clipboard::channel();
+    let _ = d.clip.set(handle);
+    let (cap_tx, cap_rx) = std::sync::mpsc::channel::<Capture>();
+    {
+        let d = d.clone();
+        std::thread::Builder::new().name("capture".into()).spawn(move || {
+            for c in cap_rx {
+                d.capture(c);
+            }
+        }).unwrap();
+    }
+
+    let cfg = d.inner.lock().unwrap().cfg.clone();
+    let limits = wayland::Limits { max_text: cfg.history.max_text_bytes, max_image: cfg.history.max_image_bytes, images: cfg.history.save_images };
+    let wayland = std::env::var_os("WAYLAND_DISPLAY").is_some();
+    let kde = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default().to_uppercase().contains("KDE");
+
+    // Session bus: service, KWin script, portal shortcut.
+    match dbus::connect(Arc::new(DbusHooks(d.clone()))) {
+        Ok(conn) => {
+            if wayland && kde && let Err(e) = dbus::load_kwin_script(&conn, cfg.ui.follow_mouse) {
+                d.problem(format!("KWin script: {e}"));
+            }
+            if wayland && cfg.hotkey.use_portal {
+                let d2 = d.clone();
+                let trigger = cfg.hotkey.trigger.clone();
+                std::thread::Builder::new().name("portal".into()).spawn(move || {
+                    if let Err(e) = dbus::global_shortcut(&conn, &trigger, Arc::new(DbusHooks(d2.clone()))) {
+                        d2.problem(format!("global shortcut: {e}. Bind `klipp toggle` to a key in the system settings."));
+                    }
+                }).unwrap();
+            } else {
+                // Keep the connection, and with it the service, alive.
+                std::mem::forget(conn);
+            }
+        }
+        Err(e) => d.problem(format!("session bus: {e}")),
+    }
+
+    {
+        let d = d.clone();
+        std::thread::Builder::new().name("clipboard".into()).spawn(move || {
+            let active: wayland::ActiveApp = { Arc::new(|| None) };
+            let result = if wayland {
+                *d.backend.lock().unwrap() = "wayland".into();
+                wayland::run(cap_tx.clone(), cmds, limits, active)
+            } else {
+                *d.backend.lock().unwrap() = "x11".into();
+                let d2 = d.clone();
+                let d3 = d.clone();
+                x11::run(cap_tx, cmds, limits, vec![cfg.hotkey.trigger.clone(), cfg.hotkey.fallback.clone()], Arc::new(move || d2.toggle()), Arc::new(move |h| *d3.hotkey.lock().unwrap() = h))
+            };
+            if let Err(e) = result {
+                *d.backend.lock().unwrap() = "none".into();
+                d.problem(format!("clipboard watcher stopped: {e}"));
+            }
+        }).unwrap();
+    }
+
+    log::info!("klippd {} listening on {}", env!("CARGO_PKG_VERSION"), sock.display());
+    for s in listener.incoming().flatten() {
+        let d = d.clone();
+        std::thread::spawn(move || serve(d, s));
+    }
+}
