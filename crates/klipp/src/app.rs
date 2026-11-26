@@ -25,7 +25,6 @@ use crate::{settings, style};
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Page {
     Main,
-    Settings,
     Onboarding,
 }
 
@@ -50,7 +49,6 @@ pub struct KlippApp {
     edit: Option<(u64, String)>,
     edit_open: bool,
     actions: Vec<Action>,
-    settings: settings::State,
     onboarding: Onboarding,
     had_focus: bool,
     closing: bool,
@@ -221,7 +219,6 @@ impl KlippApp {
             edit: None,
             edit_open: false,
             actions: Vec::new(),
-            settings: settings::State::default(),
             onboarding: Onboarding::default(),
             had_focus: false,
             closing: false,
@@ -326,7 +323,7 @@ impl KlippApp {
             return nav;
         }
         if m.command && inp.take_key(Key::Char(',')) {
-            self.page = if self.page == Page::Settings { Page::Main } else { Page::Settings };
+            self.open_settings(ctx);
             return nav;
         }
         if self.page != Page::Main {
@@ -397,25 +394,15 @@ impl KlippApp {
 
     fn header(&mut self, ctx: &mut Context, r: Rect, plugin_hint: &str) {
         let page = self.page;
-        let paused = self.status.paused;
         let picker_open = self.picker.as_ref().is_some_and(|p| p.open) || self.edit_open;
-        let mut toggle_pause = false;
         let mut to_settings = false;
         region(ctx, "header", r, |ui| {
             ui.horizontal(|ui| {
                 if page == Page::Main {
-                    let w = ui.available_width() - 2.0 * 42.0;
+                    let w = ui.available_width() - 42.0;
                     let resp = ui.add(TextEdit::new(&mut self.query).hint(plugin_hint).search().icon(Icon::Search).width(w));
                     if !picker_open {
                         ui.ctx.set_focus(Some(resp.id));
-                    }
-                    let (icon, tip) = if paused { (Icon::Play, "Resume recording") } else { (Icon::Pause, "Pause recording") };
-                    let mut b = Button::icon_only(icon);
-                    if paused {
-                        b = b.tinted(Color::ORANGE);
-                    }
-                    if ui.add(b).tip(ui, tip).clicked() {
-                        toggle_pause = true;
                     }
                     if ui.icon_button(Icon::Gear).tip(ui, "Settings (Ctrl+,)").clicked() {
                         to_settings = true;
@@ -427,18 +414,23 @@ impl KlippApp {
                 }
             });
         });
-        if toggle_pause {
-            let paused = !self.status.paused;
-            let _ = ipc::send(&Request::SetPaused { paused });
-            self.status.paused = paused;
-            ctx.toast(Some(if paused { Icon::Pause } else { Icon::Play }), if paused { "Recording paused" } else { "Recording" });
-        }
         if to_settings {
-            self.page = match self.page {
-                Page::Main => Page::Settings,
-                _ => Page::Main,
-            };
+            match self.page {
+                Page::Main => self.open_settings(ctx),
+                Page::Onboarding => self.page = Page::Main,
+            }
         }
+    }
+
+    /// Opens the settings window and closes the popup.
+    fn open_settings(&mut self, ctx: &mut Context) {
+        if self.offline {
+            return;
+        }
+        if let Ok(exe) = std::env::current_exe() {
+            let _ = std::process::Command::new(exe).arg("settings").spawn();
+        }
+        self.close(ctx);
     }
 
     fn handle_actions(&mut self, ctx: &mut Context) {
@@ -498,10 +490,8 @@ impl KlippApp {
     fn footer(&mut self, ctx: &mut Context, r: Rect) {
         let hints = match self.page {
             Page::Main => "↵ paste   ⇧↵ format   Ctrl+↵ copy   Tab next tab",
-            Page::Settings => "Esc back   Changes save on their own",
             Page::Onboarding => "Enter next   Esc skip",
         };
-        let paused = self.status.paused;
         let problems = self.status.problems.len();
         let ok = self.daemon_ok;
         region(ctx, "footer", r, |ui| {
@@ -510,8 +500,6 @@ impl KlippApp {
             ui.painter().text(vec2(r.min.x, r.center().y - l.size.y * 0.5), &l, c);
             let (txt, col) = if !ok {
                 ("klippd not running", Color::RED)
-            } else if paused {
-                ("paused", Color::ORANGE)
             } else if problems > 0 {
                 ("see settings", Color::ORANGE)
             } else {
@@ -653,23 +641,6 @@ impl App for KlippApp {
                     if !p.open && !ctx.wants_repaint() {
                         self.picker = None;
                     }
-                }
-            }
-            Page::Settings => {
-                let content = Rect { min: vec2(pad, header.max.y + 8.0), max: vec2(s.max.x - pad, footer.min.y - 6.0) };
-                let (cfg, plugins, st, status) = (&mut self.cfg, &mut self.plugins, &mut self.settings, &self.status);
-                let out = region(ctx, "settings", content, |ui| settings::show(ui, cfg, plugins, st, status));
-                if out.changed {
-                    self.dirty = true;
-                }
-                if out.clear_history {
-                    let _ = ipc::send(&Request::Clear { keep_pinned: true });
-                    self.refresh();
-                    ctx.toast(Some(Icon::Trash), "History cleared");
-                }
-                if out.onboarding {
-                    self.onboarding.step = 0;
-                    self.page = Page::Onboarding;
                 }
             }
             Page::Onboarding => {
@@ -837,7 +808,18 @@ pub fn capture(dir: &std::path::Path, dark: bool) -> Result<(), String> {
     shot("emoji", &|a| a.tab = "emoji", &[])?;
     shot("emoji-search", &|a| a.tab = "emoji", &[vec![Event::Text("hjärta".into())]])?;
     shot("gifs", &|a| a.tab = "gifs", &[])?;
-    shot("settings", &|a| a.page = Page::Settings, &[])?;
+    // The settings window, a few pages.
+    for (name, page) in [("settings-general", settings::Page::General), ("settings-clipboard", settings::Page::Plugin("history")), ("settings-emoji", settings::Page::Plugin("emoji"))] {
+        let mut app = settings::SettingsApp::new(cfg.clone(), status.clone(), page).offline();
+        let (sw, sh) = (920u32, 660u32);
+        let mut hl = Headless::new((sw as f32 * ppp) as u32, (sh as f32 * ppp) as u32, ppp)?;
+        app.setup(&mut hl.ctx);
+        hl.settle(&mut app, 1.0);
+        let px = hl.pixels();
+        let out = dir.join(format!("{name}-{suffix}.png"));
+        image::RgbaImage::from_raw((sw as f32 * ppp) as u32, (sh as f32 * ppp) as u32, px).ok_or("bad pixel buffer")?.save(&out).map_err(|e| e.to_string())?;
+        println!("{}", out.display());
+    }
     shot("onboarding", &|a| a.page = Page::Onboarding, &[])?;
     Ok(())
 }

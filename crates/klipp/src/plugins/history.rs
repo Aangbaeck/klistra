@@ -308,7 +308,7 @@ impl Plugin for History {
         Row { icon: None, title: "Templates in search results" }.show(ui, |ui| changed |= ui.add(Toggle::new(&mut h.include_templates)).changed());
         let mut lines = h.preview_lines as i32;
         Row { icon: None, title: "Preview lines" }.show(ui, |ui| {
-            if ui.add(Stepper { value: &mut lines, range: 1..=4 }).changed() {
+            if style::stepper(ui, &mut lines, 1..=4).changed() {
                 changed = true;
             }
         });

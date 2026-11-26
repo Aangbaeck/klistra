@@ -6,7 +6,9 @@
 
 mod clipboard;
 mod dbus;
+mod kde;
 mod ocr;
+mod tray;
 mod paste;
 mod wayland;
 mod x11;
@@ -374,6 +376,38 @@ impl Daemon {
     }
 }
 
+struct TrayActions(Arc<Daemon>);
+
+/// Starts the popup binary with arguments, detached.
+fn spawn_ui(args: &[&str]) {
+    match std::process::Command::new(ui_binary()).args(args).spawn() {
+        Ok(mut child) => {
+            std::thread::spawn(move || {
+                let _ = child.wait();
+            });
+        }
+        Err(e) => log::error!("starting the popup: {e}"),
+    }
+}
+
+impl tray::Actions for TrayActions {
+    fn toggle(&self) {
+        self.0.toggle();
+    }
+    fn settings(&self) {
+        spawn_ui(&["settings"]);
+    }
+    fn setup(&self) {
+        spawn_ui(&["setup"]);
+    }
+    fn quit(&self) {
+        poke_resident("quit");
+        let _ = std::fs::remove_file(paths::socket());
+        log::info!("quit from the tray");
+        std::process::exit(0);
+    }
+}
+
 struct DbusHooks(Arc<Daemon>);
 
 impl dbus::Hooks for DbusHooks {
@@ -520,6 +554,12 @@ fn main() {
         Ok(conn) => {
             if wayland && kde && let Err(e) = dbus::load_kwin_script(&conn, cfg.ui.follow_mouse) {
                 d.problem(format!("KWin script: {e}"));
+            }
+            if kde && let Err(e) = kde::ensure_window_rule(&conn) {
+                log::warn!("KWin window rule: {e}");
+            }
+            if cfg.ui.tray_icon && let Err(e) = tray::start(&conn, Arc::new(TrayActions(d.clone()))) {
+                log::warn!("tray icon: {e}");
             }
             if wayland && cfg.hotkey.use_portal {
                 let d2 = d.clone();

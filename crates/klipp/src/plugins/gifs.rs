@@ -268,22 +268,22 @@ impl Plugin for Gifs {
         });
         let ratings = ["g", "pg", "pg-13", "r"];
         let mut r = ratings.iter().position(|x| *x == g.rating).unwrap_or(2);
-        Row { icon: None, title: "Content rating" }.show(ui, |ui| {
-            if ui.add(Segmented::new(&mut r, &["G", "PG", "PG-13", "R"]).fit()).changed() {
+        style::segmented_row(ui, "Content rating", 260.0, |ui| {
+            if ui.add(Segmented::new(&mut r, &["G", "PG", "PG-13", "R"]).width(260.0)).changed() {
                 g.rating = ratings[r].into();
                 changed = true;
             }
         });
         Row { icon: None, title: "Locale" }.show(ui, |ui| changed |= ui.add(TextEdit::new(&mut g.locale).width(90.0)).changed());
         let mut how = if g.paste_as == GifPaste::Url { 0 } else { 1 };
-        Row { icon: None, title: "Paste as" }.show(ui, |ui| {
-            if ui.add(Segmented::new(&mut how, &["Link", "GIF file"]).fit()).changed() {
+        style::segmented_row(ui, "Paste as", 200.0, |ui| {
+            if ui.add(Segmented::new(&mut how, &["Link", "GIF file"]).width(200.0)).changed() {
                 g.paste_as = if how == 0 { GifPaste::Url } else { GifPaste::File };
                 changed = true;
             }
         });
         let mut limit = g.limit as i32;
-        Row { icon: None, title: "Results per page" }.show(ui, |ui| changed |= ui.add(Stepper { value: &mut limit, range: 8..=50 }).changed());
+        Row { icon: None, title: "Results per page" }.show(ui, |ui| changed |= style::stepper(ui, &mut limit, 8..=50).changed());
         g.limit = limit as u32;
         Row { icon: None, title: "Play the selected GIF" }.show(ui, |ui| changed |= ui.add(Toggle::new(&mut g.autoplay)).changed());
         if changed {

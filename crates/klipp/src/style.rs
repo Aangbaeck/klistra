@@ -208,3 +208,29 @@ pub fn empty(ui: &mut Ui, title: &str, detail: &str) {
         ui.secondary(detail);
     });
 }
+
+/// A stepper with its value shown beside it. Returns a response that says
+/// whether the value changed.
+pub fn stepper(ui: &mut Ui, value: &mut i32, range: std::ops::RangeInclusive<i32>) -> Response {
+    let st = TextStyle::new(ui.ctx.theme.body).weight(Weight::Medium);
+    let l = ui.layout_text(&value.to_string(), &st);
+    let r = ui.alloc(vec2(l.size.x.max(28.0), ui.ctx.theme.control_height));
+    let c = ui.surface.text();
+    ui.painter().text_centered(r, &l, c, 1.0);
+    ui.add(Stepper { value, range })
+}
+
+/// A settings row whose control is a segmented picker: the title on the
+/// left and the picker at its own width on the right. (A `Row` sizes its end
+/// from the previous frame, which squeezes a picker that has no width yet.)
+pub fn segmented_row(ui: &mut Ui, title: &str, width: f32, f: impl FnOnce(&mut Ui)) {
+    let w = ui.available_width();
+    let r = ui.alloc(vec2(w, 40.0));
+    let l = ui.layout_text(title, &TextStyle::new(ui.ctx.theme.body));
+    let c = ui.surface.text();
+    ui.painter().text(vec2(r.min.x, r.center().y - l.size.y * 0.5), &l, c);
+    let width = width.min(w - l.size.x - 16.0).max(80.0);
+    let h = ui.ctx.theme.control_height;
+    let at = Rect::from_min_size(vec2(r.max.x - width, r.center().y - h * 0.5), vec2(width, h));
+    ui.in_rect(("segmented-row", title), at, f);
+}

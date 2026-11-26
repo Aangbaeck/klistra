@@ -26,7 +26,8 @@ fi
 if [ "$1" = "--uninstall" ]; then
     systemctl --user disable --now klipp.service 2>/dev/null || true
     rm -f "$BIN/klipp" "$BIN/klippd" "$HOME/.config/systemd/user/klipp.service" \
-          "$SHARE/applications/se.klipp.Klipp.desktop"
+          "$SHARE/applications/se.klipp.Klipp.desktop" \
+          "$SHARE/icons/hicolor/scalable/apps/se.klipp.Klipp.svg" "$SHARE/icons/hicolor/symbolic/apps/se.klipp.Klipp-symbolic.svg"
     rm -rf "$SHARE/klipp/assets"
     echo "Removed. History and settings are kept in ~/.local/share/klipp and ~/.config/klipp."
     exit 0
@@ -39,6 +40,9 @@ install -Dm755 target/release/klippd "$BIN/klippd"
 mkdir -p "$SHARE/klipp/assets/emoji/kw"
 cp assets/emoji/kw/*.tsv "$SHARE/klipp/assets/emoji/kw/"
 install -Dm644 packaging/se.klipp.Klipp.desktop "$SHARE/applications/se.klipp.Klipp.desktop"
+install -Dm644 packaging/icons/se.klipp.Klipp.svg "$SHARE/icons/hicolor/scalable/apps/se.klipp.Klipp.svg"
+install -Dm644 packaging/icons/se.klipp.Klipp-symbolic.svg "$SHARE/icons/hicolor/symbolic/apps/se.klipp.Klipp-symbolic.svg"
+gtk-update-icon-cache -q "$SHARE/icons/hicolor" 2>/dev/null || true
 install -Dm644 packaging/klipp.service "$HOME/.config/systemd/user/klipp.service"
 systemctl --user daemon-reload
 systemctl --user enable --now klipp.service

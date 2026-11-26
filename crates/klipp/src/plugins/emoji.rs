@@ -260,8 +260,8 @@ impl Plugin for EmojiPlugin {
         ui.space(8.0);
         let labels = ["None", "🏻", "🏼", "🏽", "🏾", "🏿"];
         let mut tone = SkinTone::ALL.iter().position(|t| *t == e.skin_tone).unwrap_or(0);
-        Row { icon: None, title: "Skin tone" }.show(ui, |ui| {
-            if ui.add(Segmented::new(&mut tone, &labels).fit()).changed() {
+        style::segmented_row(ui, "Skin tone", 300.0, |ui| {
+            if ui.add(Segmented::new(&mut tone, &labels).width(300.0)).changed() {
                 e.skin_tone = SkinTone::ALL[tone];
                 changed = true;
             }
@@ -271,7 +271,7 @@ impl Plugin for EmojiPlugin {
         });
         Row { icon: None, title: "Show recently used first" }.show(ui, |ui| changed |= ui.add(Toggle::new(&mut e.recents)).changed());
         let mut max = e.recent_max as i32;
-        Row { icon: None, title: "Recent emoji kept" }.show(ui, |ui| changed |= ui.add(Stepper { value: &mut max, range: 4..=64 }).changed());
+        Row { icon: None, title: "Recent emoji kept" }.show(ui, |ui| changed |= style::stepper(ui, &mut max, 4..=64).changed());
         e.recent_max = max as usize;
         if !e.recent.is_empty() && ui.add(Button::new("Forget recent emoji").plain()).clicked() {
             e.recent.clear();

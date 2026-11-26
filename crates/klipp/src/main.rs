@@ -66,7 +66,13 @@ fn main() {
             hidden = true;
             app::Page::Main
         }
-        Some("settings") => app::Page::Settings,
+        Some("settings") => {
+            if let Err(e) = settings::run(settings::Page::General) {
+                eprintln!("klipp: {e}");
+                std::process::exit(1);
+            }
+            return;
+        }
         Some("setup" | "onboarding") => app::Page::Onboarding,
         Some("-h" | "--help" | "help") => {
             print!("{HELP}");
