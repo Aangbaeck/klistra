@@ -201,6 +201,19 @@ impl Picker {
             ui.space(4.0);
             ui.spacing = 4.0;
             let list_h = ui.ctx.screen.height() - 170.0;
+            let total = ui.available_width();
+            let list_w = (total * 0.55).max(220.0).min(total - 140.0);
+            let preview_w = total - list_w - 12.0;
+            // The full result of the selected format, beside the list.
+            let selected_text: String = order
+                .get(sel)
+                .map(|&i| match &items[i].result {
+                    Ok(t) => t.chars().take(20_000).collect(),
+                    Err(e) => format!("({e})"),
+                })
+                .unwrap_or_default();
+            ui.horizontal(|ui| {
+            ui.vertical(list_w, |ui| {
             ScrollArea::new().id("formats").height(list_h).show(ui, |ui| {
                 // The visible formats; drag a row to move it.
                 let mut ids: Vec<String> = shown.iter().map(|&i| items[i].id.clone()).collect();
@@ -244,13 +257,29 @@ impl Picker {
                     }
                 }
             });
+            });
+            ui.vertical(preview_w, |ui| {
+                let r = Rect::from_min_size(ui.next_pos(), vec2(preview_w, list_h));
+                let dark = ui.ctx.theme.dark;
+                ui.painter().fill(r, Corner::Radius(14.0), if dark { Color::black(0.28) } else { Color::white(0.7) });
+                ui.in_rect("fmt-preview-box", r.shrink(12.0), |ui| {
+                    ui.caption("PREVIEW");
+                    ScrollArea::new().id("fmt-preview").height(list_h - 44.0).show(ui, |ui| {
+                        let w = ui.available_width();
+                        let c = ui.surface.text();
+                        ui.text_with(&selected_text, TextStyle::new(ui.ctx.theme.caption + 1.0).mono().wrap(w), c);
+                    });
+                });
+                ui.alloc(vec2(preview_w, list_h));
+            });
+            });
             ui.space(4.0);
             if !hidden.is_empty() {
                 ui.horizontal(|ui| {
                     ui.toggle(show_hidden, &format!("Show hidden ({})", hidden.len()));
                 });
             }
-            ui.caption("Enter pastes · drag a row to move it · the eye hides it · Esc closes");
+            ui.caption("Enter pastes · drag a row to move it · the eye hides it · ⓘ explains · Esc closes");
         });
         if let Some(h) = hover_sel {
             self.sel = h;
@@ -294,7 +323,7 @@ struct RowEvents {
 /// One format: icon, name with its explanation below, the preview, and the
 /// eye that hides or shows it.
 fn row(ui: &mut Ui, it: &Fmt, selected: bool, visible: bool) -> RowEvents {
-    let h = if it.about.is_empty() { 40.0 } else { 50.0 };
+    let h = 40.0;
     let w = ui.available_width();
     let r = ui.alloc(vec2(w, h));
     let resp = ui.interact(ui.make_id(("fmt", &it.id)), r, Sense::Click);
@@ -315,29 +344,22 @@ fn row(ui: &mut Ui, it: &Fmt, selected: bool, visible: bool) -> RowEvents {
     let body = ui.ctx.theme.body;
     let ok = it.result.is_ok();
     let name = ui.layout_text(&it.name, &TextStyle::new(body).weight(Weight::Medium));
-    let about = (!it.about.is_empty()).then(|| ui.layout_text(&it.about, &TextStyle::new(ui.ctx.theme.caption)));
-    // The preview takes what is left on the right.
-    let name_w = name.size.x.max(about.as_ref().map_or(0.0, |a| a.size.x)).min(w * 0.55);
-    let prev_x = x + name_w + 16.0;
-    let chars = ((eye_r.min.x - 8.0 - prev_x) / (ui.ctx.theme.caption * 0.6)).max(0.0) as usize;
-    let prev = match &it.result {
-        Ok(s) if chars > 3 => style::clamp_text(s, 1, chars),
-        Ok(_) => String::new(),
-        Err(e) => e.clone(),
-    };
-    let prev = ui.layout_text(&prev, &TextStyle::new(ui.ctx.theme.caption).mono());
+    // What the format does, on hover of a small info mark after the name.
+    let _ = w;
+    if !it.about.is_empty() {
+        let at = Rect::from_center_size(vec2(x + name.size.x + 14.0, r.center().y), vec2(18.0, 18.0));
+        let id = ui.make_id(("fmt-info", &it.id));
+        let info = ui.interact(id, at, Sense::Hover);
+        let c = if info.hovered { ui.ctx.theme.accent } else { ui.surface.tertiary() };
+        ui.painter().icon(at.center(), 13.0, Icon::Info, c);
+        if info.hovered {
+            tooltip(ui.ctx, id, at, &it.about);
+        }
+    }
     let fg = if ok { ui.surface.text() } else { ui.surface.tertiary() };
-    let (sec, ter) = (ui.surface.secondary(), ui.surface.tertiary());
-    let block = name.size.y + about.as_ref().map_or(0.0, |a| a.size.y + 1.0);
-    let y0 = r.center().y - block * 0.5;
+    let ter = ui.surface.tertiary();
     let mut p = ui.painter();
-    p.text(vec2(x, y0), &name, fg);
-    if let Some(a) = &about {
-        p.text(vec2(x, y0 + name.size.y + 1.0), a, ter);
-    }
-    if prev_x < eye_r.min.x - 40.0 {
-        p.text(vec2(prev_x, r.center().y - prev.size.y * 0.5), &prev, if ok { sec } else { ter });
-    }
+    p.text(vec2(x, r.center().y - name.size.y * 0.5), &name, fg);
     p.icon(eye_r.center(), 14.0, Icon::Eye, if visible { ter } else { Color::RED.alpha(0.75) });
     ev
 }

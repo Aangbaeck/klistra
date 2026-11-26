@@ -61,6 +61,8 @@ pub struct KlippApp {
     remote: Option<Receiver<Remote>>,
     /// Time of the first frame after opening, for the opening animation.
     opened_at: Option<f64>,
+    /// The window is widened for the format list's preview.
+    widened: bool,
 }
 
 fn fetch() -> Option<(Vec<Clip>, Status, PathBuf, String)> {
@@ -228,6 +230,7 @@ impl KlippApp {
             visible: Arc::new(AtomicBool::new(true)),
             remote: None,
             opened_at: None,
+            widened: false,
         }
     }
 
@@ -278,6 +281,12 @@ impl KlippApp {
         if !(self.resident && self.cfg.ui.performance.resident()) {
             ctx.host.push(HostCmd::Close);
         }
+    }
+
+    /// Just after the format list closed the window is still wide until the
+    /// compositor applies the size asked for; that width is not the user's.
+    fn resizing_back(&self, s: Rect) -> bool {
+        s.width() >= 779.5 && self.cfg.ui.width < 779.5
     }
 
     /// Back to a fresh popup, for each show of a resident one.
@@ -331,11 +340,21 @@ impl KlippApp {
         if self.page != Page::Main {
             return nav;
         }
-        if inp.take_key(Key::Tab) {
+        // Tab and Shift+Tab, or Shift+Right and Shift+Left, flip between tabs.
+        let step = if inp.take_key(Key::Tab) {
+            Some(if m.shift { -1 } else { 1 })
+        } else if m.shift && inp.take_key(Key::Right) {
+            Some(1)
+        } else if m.shift && inp.take_key(Key::Left) {
+            Some(-1)
+        } else {
+            None
+        };
+        if let Some(step) = step {
             let tabs = self.tabs();
-            let i = tabs.iter().position(|t| *t == self.tab).unwrap_or(0);
-            let n = tabs.len();
-            self.tab = tabs[if m.shift { (i + n - 1) % n } else { (i + 1) % n }];
+            let i = tabs.iter().position(|t| *t == self.tab).unwrap_or(0) as i32;
+            let n = tabs.len() as i32;
+            self.tab = tabs[((i + step).rem_euclid(n)) as usize];
             self.last_query.push('\u{0}');
         }
         let grid = self.plugins.iter().find(|p| p.id() == self.tab).is_some_and(|p| p.grid());
@@ -508,7 +527,7 @@ impl KlippApp {
 
     fn footer(&mut self, ctx: &mut Context, r: Rect) {
         let hints = match self.page {
-            Page::Main => "↵ paste   ⇧↵ format   Ctrl+↵ copy   Tab next tab",
+            Page::Main => "↵ paste   ⇧↵ format   Ctrl+↵ copy   ⇧← ⇧→ tabs",
             Page::Onboarding => "Enter next   Esc skip",
         };
         let problems = self.status.problems.len();
@@ -600,8 +619,18 @@ impl App for KlippApp {
         let footer = Rect::from_min_size(vec2(pad + inset * 0.6, s.max.y - footer_h - inset), vec2(w - inset * 1.2, footer_h));
         let _ = grab;
         style::chrome(ctx, true);
+        // While the format list is open the window is widened for its
+        // preview; back to the user's size when it closes.
+        let wide = self.picker.as_ref().is_some_and(|p| p.open);
+        if !self.offline {
+            let want = if wide { self.cfg.ui.width.max(780.0) } else { self.cfg.ui.width };
+            if wide != self.widened && (want - s.width()).abs() > 0.5 {
+                ctx.host.push(HostCmd::Resize(want, self.cfg.ui.height));
+            }
+            self.widened = wide;
+        }
         // The popup can be resized; it remembers its size.
-        if !self.offline && ((s.width() - self.cfg.ui.width).abs() > 0.5 || (s.height() - self.cfg.ui.height).abs() > 0.5) {
+        if !self.offline && !wide && !self.resizing_back(s) && ((s.width() - self.cfg.ui.width).abs() > 0.5 || (s.height() - self.cfg.ui.height).abs() > 0.5) {
             self.cfg.ui.width = s.width().round();
             self.cfg.ui.height = s.height().round();
             self.dirty = true;
