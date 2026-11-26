@@ -1,0 +1,84 @@
+# klipp
+
+A lean clipboard history for Linux in the spirit of Windows 11's Win+V, written in Rust with a
+[rust-glass](https://github.com/MasterKPG/rust-glass) (Liquid Glass style) popup. The history is the
+fixed core; favorites, templates, emoji and GIFs are plugins you turn on and off.
+
+## How it is built
+
+Two processes keep what always runs small:
+
+| Process | Runs | Does |
+| --- | --- | --- |
+| `klippd` | always | Watches the clipboard, filters secrets, stores the history, listens for the shortcut, pastes. No window, no GPU. Idles at about 8 MB RSS and 0 % CPU. |
+| `klipp` | on demand | The popup. Started by the shortcut, pastes, then exits so the GPU memory is released. Also the command line for the daemon. |
+
+```
+crates/klipp-core   history store, secret filter, formats, rules, templates, config, IPC protocol
+crates/klippd       Wayland (ext/wlr data control) and X11 watchers, uinput paste, portal shortcut, KWin script
+crates/klipp        the popup: one plugin per tab, format picker, settings, onboarding
+vendor/rust-glass   fork of rust-glass 0.2.0, see vendor/rust-glass/FORK.md
+assets/emoji        emoji list and CLDR keywords in 22 languages (tools/gen_emoji.py)
+packaging           install script, systemd user unit, desktop file, udev rule
+```
+
+## Install
+
+```sh
+./packaging/install.sh                    # release build, installs to ~/.local, starts the user service
+sudo ./packaging/install.sh --permissions # once: lets klippd type the paste key via /dev/uinput
+```
+
+On first start the popup shows a short setup guide: plugins, shortcut, permissions.
+
+### Shortcut
+
+On Wayland klippd registers `SUPER+V` through the XDG GlobalShortcuts portal; the desktop asks you to
+confirm it once. KDE's Klipper also uses Meta+V, so remove its binding first (the guide links to
+the right settings page). On X11 the key is grabbed directly, with `CTRL+ALT+V` as fallback.
+Binding the command `klipp toggle` to any key always works.
+
+## Use
+
+| Key | Does |
+| --- | --- |
+| Enter | paste the selected item into the app you came from |
+| Shift+Enter | choose a format (UPPERCASE, snake_case, JSON, your own regex rules, …) |
+| Ctrl+Enter | copy only |
+| 1–9 | paste one of the first nine (when the search is empty, or with Alt) |
+| Tab / Shift+Tab | next / previous tab |
+| Ctrl+P | add to or remove from favorites |
+| Shift+Del | delete |
+| Ctrl+E | edit a text clip |
+| `/` in search | search templates only |
+| Ctrl+, | settings |
+| Esc | clear the search, then close |
+
+Command line: `klipp toggle | settings | setup | pause | resume | status | list [N] | clear | reload | quit`.
+
+## Secrets stay out
+
+1. Clips flagged by password managers (`x-kde-passwordManagerHint`, `org.nspasteboard.ConcealedType`,
+   `ExcludeClipboardContentFromMonitorProcessing`) are never even read.
+2. Ignored apps: matched against the active window (X11, or KWin's script on Plasma Wayland).
+3. Patterns for keys and tokens (AWS, GitHub, Slack, OpenAI/Anthropic, JWT, private keys, URLs with
+   passwords, …) plus a check for single random-looking tokens. Editable and testable in the settings.
+4. The pause button.
+
+## Settings
+
+Everything in `~/.config/klipp/config.toml` can be changed in the popup's settings page. Each plugin
+has its own section: emoji search languages and their order, skin tone and grid size; GIF provider
+(Klipy, GIPHY or any Tenor-compatible URL), key, rating and paste mode; template list and prefix; and so on.
+
+## Development
+
+```sh
+cargo test --workspace
+cargo run -p klippd                      # daemon in the foreground
+cargo run -p klipp                       # popup
+cargo run -p klipp -- --capture shots    # render every page to PNG without a window or daemon
+```
+
+Status: Linux only so far (Wayland and X11). The code keeps platform parts in klippd so macOS and
+Windows backends can be added later.

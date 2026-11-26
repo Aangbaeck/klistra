@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=klipp
+GenericName=Clipboard history
+Comment=Clipboard history with emoji, GIFs and templates
+Exec=klipp
+Icon=edit-paste
+Terminal=false
+Categories=Utility;
+Keywords=clipboard;history;paste;emoji;urklipp;
+StartupNotify=false
+NoDisplay=false
+X-KDE-Wayland-Interfaces=ext_data_control_manager_v1,zwlr_data_control_manager_v1

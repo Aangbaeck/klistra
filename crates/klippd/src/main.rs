@@ -290,10 +290,7 @@ impl Daemon {
                 Reply::Ok
             }
             Request::Status => Reply::Status(self.status()),
-            Request::Quit => {
-                let _ = std::fs::remove_file(paths::socket());
-                std::process::exit(0);
-            }
+            Request::Quit => Reply::Ok,
         }
     }
 }
@@ -338,6 +335,12 @@ fn ui_binary() -> PathBuf {
 fn serve(d: Arc<Daemon>, s: UnixStream) {
     let _ = s.set_read_timeout(Some(Duration::from_secs(5)));
     let reply = match ipc::read_request(&s) {
+        Ok(Request::Quit) => {
+            let _ = ipc::write_reply(&s, &Reply::Ok);
+            log::info!("quitting");
+            let _ = std::fs::remove_file(paths::socket());
+            std::process::exit(0);
+        }
         Ok(req) => d.handle(req),
         Err(e) => Reply::Error { message: e.to_string() },
     };
