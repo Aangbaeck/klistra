@@ -44,7 +44,7 @@ impl Plugin for Favorites {
         let n = pinned.len();
         let nav = cx.nav;
         move_selection(&mut self.sel, n, &nav, 6, 1);
-        let pick = nav.digit.filter(|d| *d < n).or((nav.enter || nav.formats || nav.copy_only).then_some(self.sel).filter(|_| n > 0));
+        let pick = (nav.enter || nav.formats || nav.copy_only).then_some(self.sel).filter(|_| n > 0);
         if let Some(i) = pick {
             let c = &cx.clips[pinned[i]];
             match super::full_text(c, cx.offline) {
@@ -62,7 +62,6 @@ impl Plugin for Favorites {
             style::empty(ui, "No favorites", "Star a clip with Ctrl+P or the star on its row.");
             return;
         }
-        let quick = cx.cfg.plugins.history.quick_keys && cx.query.is_empty();
         let mut ids: Vec<u64> = pinned.iter().map(|i| cx.clips[*i].id).collect();
         let before = ids.clone();
         let mut clicked = None;
@@ -74,7 +73,7 @@ impl Plugin for Favorites {
             let reordered = ui.reorder("fav-order", &mut ids, |ui, id| {
                 let Some(clip) = clips.iter().find(|c| c.id == *id) else { return };
                 let pos = before.iter().position(|b| b == id).unwrap_or(0);
-                let ev = clip_row(ui, cfg, images, data_dir, clip, (quick && pos < 9).then_some(pos + 1), None, pos == sel);
+                let ev = clip_row(ui, cfg, images, data_dir, clip, None, pos == sel);
                 if ev.clicked {
                     clicked = Some(pos);
                 }

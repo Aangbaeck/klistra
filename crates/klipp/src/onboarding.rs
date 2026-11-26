@@ -116,7 +116,7 @@ impl Onboarding {
                     ui.space(6.0);
                     for line in [
                         "Enter pastes · Shift+Enter picks a format · Ctrl+Enter only copies",
-                        "1–9 paste the first nine · Tab switches tabs",
+                        "Tab or Shift+←/→ switches tabs · Ctrl+click or Shift+↑/↓ picks several",
                         "Ctrl+P adds to favorites · Shift+Del deletes · Ctrl+E edits",
                         "Type / to search templates · Ctrl+, opens the settings",
                     ] {

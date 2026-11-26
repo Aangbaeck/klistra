@@ -404,15 +404,6 @@ impl KlippApp {
                 nav.enter = true;
             }
         }
-        for d in 1..=9u8 {
-            let ch = (b'0' + d) as char;
-            if (self.query.is_empty() || m.alt) && inp.key(Key::Char(ch)) {
-                inp.take_key(Key::Char(ch));
-                inp.text.retain(|c| c != ch);
-                nav.digit = Some(d as usize - 1);
-                nav.formats = m.shift;
-            }
-        }
         if (m.shift || self.query.is_empty()) && inp.take_key(Key::Delete) {
             nav.delete = true;
         }

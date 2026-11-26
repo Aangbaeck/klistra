@@ -72,8 +72,6 @@ pub struct Nav {
     pub formats: bool,
     /// Ctrl+Enter: copy without pasting.
     pub copy_only: bool,
-    /// Number key 1 to 9, as index 0 to 8.
-    pub digit: Option<usize>,
     pub delete: bool,
     pub pin: bool,
     pub edit: bool,

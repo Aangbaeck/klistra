@@ -426,8 +426,6 @@ impl Plugins {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct HistoryPlugin {
-    /// Rows with these many first clips get number keys 1 to 9.
-    pub quick_keys: bool,
     /// Show image clips as thumbnails.
     pub thumbnails: bool,
     /// Lines of text shown per row (1 to 3).
@@ -440,7 +438,7 @@ pub struct HistoryPlugin {
 
 impl Default for HistoryPlugin {
     fn default() -> Self {
-        Self { quick_keys: true, thumbnails: true, preview_lines: 2, fuzzy_search: true, include_templates: true }
+        Self { thumbnails: true, preview_lines: 2, fuzzy_search: true, include_templates: true }
     }
 }
 

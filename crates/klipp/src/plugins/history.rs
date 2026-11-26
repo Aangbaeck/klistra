@@ -271,13 +271,7 @@ impl Plugin for History {
                 }
             }
         }
-        if let Some(d) = nav.digit
-            && cx.cfg.plugins.history.quick_keys
-            && self.marked.is_empty()
-            && d < n
-        {
-            self.activate(cx, pool, items[d], nav.formats);
-        } else if (nav.enter || nav.formats || nav.copy_only) && !self.marked.is_empty() {
+        if (nav.enter || nav.formats || nav.copy_only) && !self.marked.is_empty() {
             self.activate_marked(cx, pool, nav.formats);
         } else if (nav.enter || nav.formats || nav.copy_only) && n > 0 {
             self.activate(cx, pool, items[self.sel], nav.formats);
@@ -305,9 +299,6 @@ impl Plugin for History {
             return;
         }
 
-        // Number keys type into the search field once it has text (unless
-        // Alt is held), so the badges only show while it is empty.
-        let quick = cx.cfg.plugins.history.quick_keys && cx.query.is_empty() && self.marked.is_empty();
         let mut clicked = None;
         let mut menu: Option<(u64, Response)> = None;
         let m = ui.ctx.input.modifiers;
@@ -315,12 +306,11 @@ impl Plugin for History {
         ScrollArea::new().id("history").gutter(12.0).height(view).fade(8.0, 12.0).show_rows(ui, row_h, n, |ui, range| {
             for i in range {
                 let selected = i == self.sel;
-                let number = (quick && i < 9).then_some(i + 1);
                 match items[i] {
                     Item::Clip(ci) => {
                         let clip = &pool[ci];
                         let mark = self.marked.iter().position(|m| *m == clip.id).map(|k| k + 1);
-                        let ev = clip_row(ui, cx.cfg, cx.images, cx.data_dir, clip, number, mark, selected);
+                        let ev = clip_row(ui, cx.cfg, cx.images, cx.data_dir, clip, mark, selected);
                         if ev.hovered && ui.ctx.input.delta != Vec2::ZERO {
                             self.sel = i;
                         }
@@ -345,7 +335,7 @@ impl Plugin for History {
                     }
                     Item::Template(ti) => {
                         let t = &cx.cfg.plugins.templates.items[ti];
-                        if template_row(ui, &t.name, &t.body, number, selected, row_h) {
+                        if template_row(ui, &t.name, &t.body, selected, row_h) {
                             clicked = Some(i);
                         }
                     }
@@ -432,7 +422,6 @@ impl Plugin for History {
     fn settings(&mut self, ui: &mut Ui, cfg: &mut Config) -> bool {
         let h = &mut cfg.plugins.history;
         let mut changed = false;
-        style::row(ui, "Number keys for the first nine", |ui| changed |= ui.add(Toggle::new(&mut h.quick_keys)).changed());
         style::row(ui, "Image thumbnails", |ui| changed |= ui.add(Toggle::new(&mut h.thumbnails)).changed());
         style::row(ui, "Fuzzy search", |ui| changed |= ui.add(Toggle::new(&mut h.fuzzy_search)).changed());
         style::row(ui, "Templates in search results", |ui| changed |= ui.add(Toggle::new(&mut h.include_templates)).changed());
@@ -448,17 +437,13 @@ impl Plugin for History {
 }
 
 /// A template shown among the clips.
-fn template_row(ui: &mut Ui, name: &str, body: &str, number: Option<usize>, selected: bool, h: f32) -> bool {
+fn template_row(ui: &mut Ui, name: &str, body: &str, selected: bool, h: f32) -> bool {
     let w = ui.available_width();
     let r = ui.alloc(vec2(w, h));
     let id = ui.make_id(("tpl-row", name));
     let resp = ui.interact(id, r, Sense::Click);
     style::row_fill(ui, r, selected, resp.hovered);
-    let mut x = r.min.x + 12.0;
-    if let Some(n) = number {
-        style::badge(ui, vec2(x + 9.0, r.min.y + 20.0), &n.to_string());
-        x += 26.0;
-    }
+    let x = r.min.x + 12.0;
     let body_size = ui.ctx.theme.body;
     let title = ui.layout_text(name, &TextStyle::new(body_size).weight(Weight::Semibold));
     let chars = ((r.max.x - x - 12.0) / (body_size * 0.56)).max(8.0) as usize;

@@ -81,7 +81,6 @@ Binding the command `klipp toggle` to any key always works.
 | Enter | paste the selected item into the app you came from |
 | Shift+Enter | choose a format (UPPERCASE, snake_case, JSON, your own regex rules, …) |
 | Ctrl+Enter | copy only |
-| 1–9 | paste one of the first nine (when the search is empty, or with Alt) |
 | Tab / Shift+Tab | next / previous tab |
 | Ctrl+P | add to or remove from favorites |
 | Shift+Del | delete |

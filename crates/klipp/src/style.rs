@@ -269,18 +269,6 @@ pub fn row_fill(ui: &mut Ui, r: Rect, selected: bool, hovered: bool) {
     }
 }
 
-/// Small rounded number for quick keys.
-pub fn badge(ui: &mut Ui, center: Vec2, text: &str) {
-    let st = TextStyle::new(11.0).weight(Weight::Semibold);
-    let l = ui.layout_text(text, &st);
-    let r = Rect::from_center_size(center, vec2(18.0, 18.0));
-    let dark = ui.ctx.theme.dark;
-    let (bg, fg) = if dark { (Color::white(0.14), Color::white(0.85)) } else { (Color::black(0.07), Color::black(0.65)) };
-    let mut p = ui.painter();
-    p.fill(r, Corner::Radius(5.0), bg);
-    p.text_centered(r, &l, fg, 1.0);
-}
-
 /// A clip picked among several: its place in the order, on the accent color.
 pub fn mark_badge(ui: &mut Ui, center: Vec2, n: usize) {
     let st = TextStyle::new(11.0).weight(Weight::Bold);
@@ -421,7 +409,6 @@ pub fn meta(title: &str) -> (Icon, Color, &'static str) {
         "Ignore whitespace-only text" => (I::Minus, gray, "Do not save clips that are only spaces and line breaks. Default: on."),
         "Read text in copied images" => (I::Search, t, "Run OCR (Tesseract) on copied images so their text is searchable and can be pasted. Default: off."),
         "Remove an image whose text looks like a secret" => (I::Warning, r, "If OCR finds a key or password in a screenshot, the image is removed. Default: on."),
-        "Number keys for the first nine" => (I::Grid, b, "Keys 1 to 9 paste the first nine clips while the search is empty (Alt+1 to 9 always). Default: on."),
         "Image thumbnails" => (I::Photo, g, "Show small previews of image clips. Default: on."),
         "Fuzzy search" => (I::Search, p, "If nothing matches, also match letters in order with gaps (hlwd finds hello world). Default: on."),
         "Templates in search results" => (I::Layers, i, "Templates show up when you search the clipboard tab. Default: on."),

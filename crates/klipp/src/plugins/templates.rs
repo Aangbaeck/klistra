@@ -54,13 +54,12 @@ impl Plugin for Templates {
         if move_selection(&mut self.sel, n, &nav, (view / stride) as usize, 1) {
             keep_visible(ui, "templates", self.sel, stride, view);
         }
-        let mut pick = nav.digit.filter(|d| *d < n).or((nav.enter || nav.formats || nav.copy_only).then_some(self.sel).filter(|_| n > 0));
+        let mut pick = (nav.enter || nav.formats || nav.copy_only).then_some(self.sel).filter(|_| n > 0);
         if n == 0 {
             style::empty(ui, "No templates", "Add templates in Settings → Plugins → Templates.");
             return;
         }
         let clip = cx.latest_text();
-        let quick = cx.cfg.plugins.history.quick_keys && cx.query.is_empty();
         let items = &cx.cfg.plugins.templates.items;
         ScrollArea::new().id("templates").gutter(12.0).fade(8.0, 12.0).show_rows(ui, h, n, |ui, range| {
             for i in range {
@@ -72,11 +71,7 @@ impl Plugin for Templates {
                 if resp.clicked {
                     pick = Some(i);
                 }
-                let mut x = r.min.x + 12.0;
-                if quick && i < 9 {
-                    style::badge(ui, vec2(x + 9.0, r.min.y + 20.0), &(i + 1).to_string());
-                    x += 26.0;
-                }
+                let x = r.min.x + 12.0;
                 let body = ui.ctx.theme.body;
                 let name = ui.layout_text(&t.name, &TextStyle::new(body).weight(Weight::Semibold));
                 let chars = ((r.max.x - x - 16.0) / (body * 0.56)).max(8.0) as usize;

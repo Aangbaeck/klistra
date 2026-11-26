@@ -892,7 +892,6 @@ fields! {
     "Read text in copied images" => ocr.enabled;
     "Remove an image whose text looks like a secret" => ocr.filter_secrets;
     "Largest image for OCR" => ocr.max_megapixels;
-    "Number keys for the first nine" => plugins.history.quick_keys;
     "Image thumbnails" => plugins.history.thumbnails;
     "Fuzzy search" => plugins.history.fuzzy_search;
     "Templates in search results" => plugins.history.include_templates;
