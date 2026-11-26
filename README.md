@@ -40,6 +40,24 @@ Rounded corners and a translucent body; on KDE Plasma the desktop behind it is b
 behind, limited to the rounded shape). Drag it by the handle at the top or by the bottom line. Glass,
 corner radius and opacity are settings.
 
+## Storage and search
+
+Every clip is written to an SQLite database with an FTS5 (trigram) index; images are PNG files next
+to it. Only the newest clips (10 by default, a setting) are kept whole in the daemon's memory, and the
+popup gets previews. Measured on a desktop: a search takes about 2 ms at 100 000 clips, listing the
+newest 500 takes 0.6 ms. Run the benchmark with
+`cargo test --release -p klipp-core --features store -- --ignored bench`.
+
+Text in images (OCR) is a setting: Tesseract reads copied images in the background, and the text
+becomes searchable and can be pasted (right click an image row). Install more languages with
+`sudo apt install tesseract-ocr-swe` and so on.
+
+## Tray and settings
+
+klippd shows a tray icon (Open, Settings, Setup guide, Quit). On Plasma a KWin rule keeps the popup out
+of the taskbar and task switcher. Settings open in their own window (`klipp settings`, the gear in the
+popup or Ctrl+,): General, Appearance, Privacy, Shortcut & pasting and About, plus one page per plugin.
+
 ## Install
 
 ```sh
