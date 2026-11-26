@@ -21,6 +21,8 @@ pub struct Limits {
     pub max_text: usize,
     pub max_image: usize,
     pub images: bool,
+    /// Skip clips flagged by password managers (config `respect_password_hints`).
+    pub respect_hints: bool,
 }
 
 pub type ActiveApp = Arc<dyn Fn() -> Option<String> + Send + Sync>;
@@ -60,7 +62,7 @@ fn handle_selection<O: Proxy + Send + 'static>(
         return;
     };
     // A secret marked by a password manager is never read at all.
-    if klipp_core::secrets::concealed(&mimes) {
+    if limits.respect_hints && klipp_core::secrets::concealed(&mimes) {
         log::info!("skipped a clip marked secret by its owner");
         destroy(&offer);
         return;
@@ -95,11 +97,11 @@ fn handle_selection<O: Proxy + Send + 'static>(
 }
 
 macro_rules! impl_protocol {
-    ($name:ident, $proto:literal, $mgr:ty, $dev:ty, $off:ty, $src:ty, $devmod:ident, $offmod:ident, $srcmod:ident) => {
+    ($name:ident, $proto:literal, $maxv:literal, $primary_since:literal, $mgr:ty, $dev:ty, $off:ty, $src:ty, $devmod:ident, $offmod:ident, $srcmod:ident) => {
         pub fn $name(conn: Connection, captures: Sender<Capture>, cmds: Commands, limits: Limits, active: ActiveApp) -> Result<(), String> {
             let (globals, mut queue): (_, EventQueue<St<$off, $src>>) = registry_queue_init(&conn).map_err(|e| e.to_string())?;
             let qh = queue.handle();
-            let mgr: $mgr = globals.bind(&qh, 1..=1, ()).map_err(|_| concat!($proto, " is not offered by the compositor").to_string())?;
+            let mgr: $mgr = globals.bind(&qh, 1..=$maxv, ()).map_err(|_| concat!($proto, " is not offered by the compositor").to_string())?;
             let seat: wl_seat::WlSeat = globals.bind(&qh, 1..=9, ()).map_err(|_| "no seat".to_string())?;
             let _device = mgr.get_data_device(&seat, &qh, ());
             log::info!("watching the clipboard through {}", $proto);
@@ -148,7 +150,7 @@ macro_rules! impl_protocol {
                             if let Some(old) = st.current.replace(s) {
                                 old.destroy();
                             }
-                            if primary {
+                            if primary && mgr.version() >= $primary_since {
                                 let p = make();
                                 _device.set_primary_selection(Some(&p));
                                 if let Some(old) = st.current_primary.replace(p) {
@@ -250,7 +252,7 @@ mod ext {
         ext_data_control_device_v1 as dev, ext_data_control_manager_v1 as mgr, ext_data_control_offer_v1 as off,
         ext_data_control_source_v1 as src,
     };
-    impl_protocol!(run, "ext-data-control-v1", mgr::ExtDataControlManagerV1, dev::ExtDataControlDeviceV1, off::ExtDataControlOfferV1, src::ExtDataControlSourceV1, dev, off, src);
+    impl_protocol!(run, "ext-data-control-v1", 1, 1, mgr::ExtDataControlManagerV1, dev::ExtDataControlDeviceV1, off::ExtDataControlOfferV1, src::ExtDataControlSourceV1, dev, off, src);
 }
 
 mod wlr {
@@ -259,7 +261,7 @@ mod wlr {
         zwlr_data_control_device_v1 as dev, zwlr_data_control_manager_v1 as mgr, zwlr_data_control_offer_v1 as off,
         zwlr_data_control_source_v1 as src,
     };
-    impl_protocol!(run, "wlr-data-control-unstable-v1", mgr::ZwlrDataControlManagerV1, dev::ZwlrDataControlDeviceV1, off::ZwlrDataControlOfferV1, src::ZwlrDataControlSourceV1, dev, off, src);
+    impl_protocol!(run, "wlr-data-control-unstable-v1", 2, 2, mgr::ZwlrDataControlManagerV1, dev::ZwlrDataControlDeviceV1, off::ZwlrDataControlOfferV1, src::ZwlrDataControlSourceV1, dev, off, src);
 }
 
 /// Name of the protocol that will be used, or `None` if neither is offered.

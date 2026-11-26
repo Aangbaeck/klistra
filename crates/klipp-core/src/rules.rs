@@ -57,7 +57,7 @@ pub fn apply(rule: &Rule, text: &str, timeout: Duration) -> Result<String, RuleE
         .multi_line(true)
         .build()
         .map_err(|e| RuleError::Invalid(e.to_string()))?;
-    if !re.is_match(&text[..text.len().min(1 << 20)]) && text.len() <= 1 << 20 {
+    if text.len() <= 1 << 20 && !re.is_match(text) {
         return Err(RuleError::NoMatch);
     }
     let (tx, rx) = mpsc::channel();
@@ -106,5 +106,12 @@ mod tests {
         assert_eq!(apply(&rule("zzz", ""), "abc", DEFAULT_TIMEOUT), Err(RuleError::NoMatch));
         // A pattern whose compiled form is too large is refused instead of hanging.
         assert!(matches!(apply(&rule(r"\w{1000}{1000}", ""), "abc", DEFAULT_TIMEOUT), Err(RuleError::Invalid(_))));
+    }
+
+    #[test]
+    fn large_multibyte_text() {
+        // A character across the 1 MiB mark must not panic.
+        let text = format!("{}åäö", "a".repeat((1 << 20) - 1));
+        assert!(apply(&rule("ö", "o"), &text, std::time::Duration::from_secs(5)).unwrap().ends_with("åäo"));
     }
 }

@@ -3,7 +3,7 @@
 //! klipp serves its own selections from SelectionRequest events. The same
 //! connection grabs the hotkey and reads the active window's class.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::os::fd::AsRawFd;
 use std::sync::Arc;
 use std::sync::mpsc::Sender;
@@ -64,7 +64,11 @@ struct X {
     root: Window,
     a: Atoms,
     names: HashMap<Atom, String>,
+    /// Formats klipp serves, for CLIPBOARD and PRIMARY separately.
     owned: Option<Vec<Offer>>,
+    owned_primary: Option<Vec<Offer>>,
+    /// Events that arrived while waiting for a conversion, handled afterwards.
+    pending: VecDeque<Event>,
 }
 
 impl X {
@@ -98,7 +102,11 @@ impl X {
         let deadline = Instant::now() + Duration::from_secs(3);
         loop {
             let ev = self.wait_event(deadline)?;
-            if let Event::SelectionNotify(n) = ev {
+            if let Event::SelectionNotify(n) = ev
+                && n.requestor == self.win
+                && n.selection == self.a.clipboard
+                && n.target == target
+            {
                 if n.property == NONE {
                     return None;
                 }
@@ -111,7 +119,7 @@ impl X {
                 self.c.flush().ok()?;
                 loop {
                     let ev = self.wait_event(Instant::now() + Duration::from_secs(3))?;
-                    if let Event::PropertyNotify(p) = ev
+                    if let Event::PropertyNotify(p) = &ev
                         && p.atom == self.a.prop
                         && p.state == Property::NEW_VALUE
                     {
@@ -124,11 +132,23 @@ impl X {
                         if out.len() > max {
                             return None;
                         }
+                    } else {
+                        self.defer(ev);
                     }
                 }
             } else {
-                self.other_event(ev);
+                self.defer(ev);
             }
+        }
+    }
+
+    /// While a conversion runs, requests for klipp's own selection are served
+    /// right away; owner changes and hotkey presses wait for the main loop.
+    fn defer(&mut self, ev: Event) {
+        match ev {
+            Event::SelectionRequest(_) | Event::SelectionClear(_) => self.other_event(ev),
+            Event::SelectionNotify(_) | Event::PropertyNotify(_) => {}
+            ev => self.pending.push_back(ev),
         }
     }
 
@@ -147,7 +167,7 @@ impl X {
         match ev {
             Event::SelectionRequest(req) => {
                 let mut prop = if req.property == NONE { req.target } else { req.property };
-                let offers = self.owned.clone().unwrap_or_default();
+                let offers = if req.selection == self.a.primary { self.owned_primary.clone() } else { self.owned.clone() }.unwrap_or_default();
                 if req.target == self.a.targets {
                     let mut atoms = vec![self.a.targets];
                     for o in &offers {
@@ -158,7 +178,13 @@ impl X {
                     let _ = self.c.change_property32(PropMode::REPLACE, req.requestor, prop, self.a.atom, &atoms);
                 } else {
                     let name = self.name(req.target);
+                    // Without INCR, a reply must fit in one request.
+                    let limit = x11rb::connection::RequestConnection::maximum_request_bytes(&self.c).saturating_sub(4096);
                     match offers.iter().find(|o| o.mime == name) {
+                        Some(o) if o.data.len() > limit => {
+                            log::warn!("{} bytes is too large to serve without INCR", o.data.len());
+                            prop = NONE;
+                        }
                         Some(o) => {
                             let _ = self.c.change_property8(PropMode::REPLACE, req.requestor, prop, req.target, &o.data);
                         }
@@ -177,7 +203,13 @@ impl X {
                 let _ = self.c.send_event(false, req.requestor, EventMask::NO_EVENT, notify);
                 let _ = self.c.flush();
             }
-            Event::SelectionClear(_) => self.owned = None,
+            Event::SelectionClear(e) => {
+                if e.selection == self.a.primary {
+                    self.owned_primary = None;
+                } else if e.selection == self.a.clipboard {
+                    self.owned = None;
+                }
+            }
             _ => {}
         }
     }
@@ -235,7 +267,7 @@ pub fn run(
     let _ = a.utf8;
     c.xfixes_select_selection_input(win, a.clipboard, SelectionEventMask::SET_SELECTION_OWNER).map_err(|e| e.to_string())?;
     c.flush().map_err(|e| e.to_string())?;
-    let mut x = X { c, win, root, a, names: HashMap::new(), owned: None };
+    let mut x = X { c, win, root, a, names: HashMap::new(), owned: None, owned_primary: None, pending: VecDeque::new() };
     log::info!("watching the clipboard through X11 XFixes");
 
     let mut hotkey_code = None;
@@ -254,16 +286,21 @@ pub fn run(
     }
 
     loop {
-        let ev = match x.c.poll_for_event().map_err(|e| e.to_string())? {
+        let next = match x.pending.pop_front() {
+            Some(ev) => Some(ev),
+            None => x.c.poll_for_event().map_err(|e| e.to_string())?,
+        };
+        let ev = match next {
             Some(ev) => ev,
             None => {
                 let ready = clipboard::poll(&[x.c.stream().as_raw_fd(), cmds.wake.as_raw_fd()], -1);
                 if ready[1] {
                     cmds.drain_wake();
                     while let Ok(Cmd::Set { offers, primary }) = cmds.rx.try_recv() {
-                        x.owned = Some(offers);
+                        x.owned = Some(offers.clone());
                         let _ = x.c.set_selection_owner(x.win, x.a.clipboard, CURRENT_TIME);
                         if primary {
+                            x.owned_primary = Some(offers);
                             let _ = x.c.set_selection_owner(x.win, x.a.primary, CURRENT_TIME);
                         }
                         let _ = x.c.flush();
@@ -280,7 +317,7 @@ pub fn run(
                 if mimes.iter().any(|m| m == OWN_MIME) {
                     continue;
                 }
-                if klipp_core::secrets::concealed(&mimes) {
+                if limits.respect_hints && klipp_core::secrets::concealed(&mimes) {
                     log::info!("skipped a clip marked secret by its owner");
                     continue;
                 }

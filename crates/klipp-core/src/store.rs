@@ -37,6 +37,10 @@ pub enum Added {
 impl Store {
     pub fn open(dir: &Path) -> Store {
         let _ = fs::create_dir_all(dir.join("images"));
+        // The history is private: only the owner may read it.
+        private(dir, 0o700);
+        private(&dir.join("images"), 0o700);
+        private(&dir.join("history.json"), 0o600);
         let file: File = fs::read(dir.join("history.json"))
             .ok()
             .and_then(|b| match serde_json::from_slice(&b) {
@@ -100,7 +104,7 @@ impl Store {
         let file = format!("{hash:016x}.png");
         let path = self.image_path(&file);
         let tmp = path.with_extension("tmp");
-        fs::write(&tmp, png)?;
+        write_private(&tmp, png)?;
         fs::rename(&tmp, &path)?;
         Ok(self.add(ClipData::Image { file, width, height, bytes: png.len() }, hash, source, cfg))
     }
@@ -157,8 +161,14 @@ impl Store {
 
     /// Sets the order of pinned clips; ids not listed keep their place after these.
     pub fn reorder_pinned(&mut self, ids: &[u64]) {
+        // Listed ids first in their order, the rest after them in their old order.
+        let mut rest: Vec<(i64, u64)> = self.clips.iter().filter(|c| c.pinned && !ids.contains(&c.id)).map(|c| (c.pin_order, c.id)).collect();
+        rest.sort_unstable();
         for c in self.clips.iter_mut().filter(|c| c.pinned) {
-            c.pin_order = ids.iter().position(|i| *i == c.id).map_or(i64::MAX / 2 + c.pin_order, |p| p as i64);
+            c.pin_order = match ids.iter().position(|i| *i == c.id) {
+                Some(p) => p as i64,
+                None => (ids.len() + rest.iter().position(|r| r.1 == c.id).unwrap_or(0)) as i64,
+            };
         }
         self.save();
     }
@@ -225,13 +235,28 @@ impl Store {
         let path = self.dir.join("history.json");
         let tmp = self.dir.join("history.json.tmp");
         let r = serde_json::to_vec(&file).map_err(std::io::Error::other).and_then(|b| {
-            fs::write(&tmp, b)?;
+            write_private(&tmp, &b)?;
             fs::rename(&tmp, &path)
         });
         if let Err(e) = r {
             log::error!("saving history: {e}");
         }
     }
+}
+
+fn private(path: &Path, mode: u32) {
+    use std::os::unix::fs::PermissionsExt;
+    if path.exists() {
+        let _ = fs::set_permissions(path, fs::Permissions::from_mode(mode));
+    }
+}
+
+/// Writes a file readable only by its owner.
+fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    let mut f = fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(path)?;
+    f.write_all(bytes)
 }
 
 /// Pinned first by their order, then the rest by last use, newest first.

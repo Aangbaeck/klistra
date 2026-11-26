@@ -68,13 +68,15 @@ impl Daemon {
     }
 
     fn capture(&self, c: Capture) {
+        // Lock order: `active` is never held while taking `inner`.
+        let active = self.active.lock().unwrap().clone();
+        let source = c.source.or(active);
         let mut g = self.inner.lock().unwrap();
         let inner = &mut *g;
         if inner.paused {
             log::debug!("paused, clip ignored");
             return;
         }
-        let source = c.source.or_else(|| self.active.lock().unwrap().clone());
         if let Some(s) = &source
             && inner.cfg.is_ignored_app(s)
         {
@@ -177,7 +179,8 @@ impl Daemon {
                 }
             }
             std::thread::sleep(Duration::from_millis(delay));
-            let terminal = me.active.lock().unwrap().as_deref().is_some_and(|a| me.inner.lock().unwrap().cfg.is_terminal(a));
+            let active = me.active.lock().unwrap().clone();
+            let terminal = active.is_some_and(|a| me.inner.lock().unwrap().cfg.is_terminal(&a));
             let key = if terminal && key == PasteKey::CtrlV { PasteKey::CtrlShiftV } else { key };
             let mut kb = me.keyboard.lock().unwrap();
             if let Some(kb) = kb.as_mut() {
@@ -194,7 +197,7 @@ impl Daemon {
     }
 
     /// Opens the popup, or closes it when it is open.
-    fn toggle(&self) {
+    fn toggle(self: &Arc<Self>) {
         let mut ui = self.ui.lock().unwrap();
         if let Some((pid, started)) = *ui {
             if alive(pid) {
@@ -209,9 +212,17 @@ impl Daemon {
         let exe = ui_binary();
         match std::process::Command::new(&exe).spawn() {
             Ok(mut child) => {
-                *ui = Some((child.id(), Instant::now()));
+                let pid = child.id();
+                *ui = Some((pid, Instant::now()));
+                let me = self.clone();
                 std::thread::spawn(move || {
                     let _ = child.wait();
+                    // Forget the pid once the process is gone, so a reused pid
+                    // is never signalled.
+                    let mut ui = me.ui.lock().unwrap();
+                    if ui.is_some_and(|(p, _)| p == pid) {
+                        *ui = None;
+                    }
                 });
             }
             Err(e) => log::error!("starting {}: {e}", exe.display()),
@@ -394,7 +405,12 @@ fn main() {
     }
 
     let cfg = d.inner.lock().unwrap().cfg.clone();
-    let limits = wayland::Limits { max_text: cfg.history.max_text_bytes, max_image: cfg.history.max_image_bytes, images: cfg.history.save_images };
+    let limits = wayland::Limits {
+        max_text: cfg.history.max_text_bytes,
+        max_image: cfg.history.max_image_bytes,
+        images: cfg.history.save_images,
+        respect_hints: cfg.privacy.respect_password_hints,
+    };
     let wayland = std::env::var_os("WAYLAND_DISPLAY").is_some();
     let kde = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default().to_uppercase().contains("KDE");
 
@@ -407,15 +423,16 @@ fn main() {
             if wayland && cfg.hotkey.use_portal {
                 let d2 = d.clone();
                 let trigger = cfg.hotkey.trigger.clone();
+                let portal_conn = conn.clone();
                 std::thread::Builder::new().name("portal".into()).spawn(move || {
-                    if let Err(e) = dbus::global_shortcut(&conn, &trigger, Arc::new(DbusHooks(d2.clone()))) {
+                    if let Err(e) = dbus::global_shortcut(&portal_conn, &trigger, Arc::new(DbusHooks(d2.clone()))) {
                         d2.problem(format!("global shortcut: {e}. Bind `klipp toggle` to a key in the system settings."));
                     }
                 }).unwrap();
-            } else {
-                // Keep the connection, and with it the service, alive.
-                std::mem::forget(conn);
             }
+            // Keep the connection, and with it the service, alive for the
+            // whole run, whatever happens to the portal session.
+            std::mem::forget(conn);
         }
         Err(e) => d.problem(format!("session bus: {e}")),
     }

@@ -136,19 +136,30 @@ pub fn read_all(fd: OwnedFd, max: usize, timeout_ms: i32) -> Option<Vec<u8>> {
     }
 }
 
-/// Writes all bytes to a pipe, then closes it. Used to serve requests.
+/// Writes all bytes to a pipe, then closes it. Used to serve requests. Gives
+/// up when the reader takes no data for 5 seconds, so a client that never
+/// reads cannot keep a thread forever.
 pub fn write_all(fd: OwnedFd, data: &[u8]) {
+    set_nonblocking(&fd);
     let mut off = 0;
     while off < data.len() {
         let n = unsafe { libc::write(fd.as_raw_fd(), data[off..].as_ptr().cast(), data.len() - off) };
-        if n <= 0 {
-            let e = std::io::Error::last_os_error();
-            if e.kind() == std::io::ErrorKind::Interrupted {
-                continue;
-            }
-            return;
+        if n > 0 {
+            off += n as usize;
+            continue;
         }
-        off += n as usize;
+        let e = std::io::Error::last_os_error();
+        match e.kind() {
+            std::io::ErrorKind::Interrupted => continue,
+            std::io::ErrorKind::WouldBlock => {
+                let mut p = libc::pollfd { fd: fd.as_raw_fd(), events: libc::POLLOUT, revents: 0 };
+                if unsafe { libc::poll(&mut p, 1, 5000) } <= 0 {
+                    log::debug!("clipboard reader stalled, giving up");
+                    return;
+                }
+            }
+            _ => return,
+        }
     }
 }
 

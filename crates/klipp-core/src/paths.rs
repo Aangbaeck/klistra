@@ -37,10 +37,14 @@ pub fn cache_dir() -> PathBuf {
 pub fn socket() -> PathBuf {
     match std::env::var_os("XDG_RUNTIME_DIR") {
         Some(v) if !v.is_empty() => PathBuf::from(v).join("klipp.sock"),
-        _ => std::env::temp_dir().join(format!("klipp-{}.sock", uid())),
+        // No runtime dir: use a private directory under the cache instead of
+        // a guessable name in /tmp that another user could take first.
+        _ => {
+            let dir = cache_dir();
+            let _ = std::fs::create_dir_all(&dir);
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
+            dir.join("klipp.sock")
+        }
     }
-}
-
-fn uid() -> String {
-    std::env::var("UID").or_else(|_| std::env::var("USER")).unwrap_or_else(|_| "user".into())
 }

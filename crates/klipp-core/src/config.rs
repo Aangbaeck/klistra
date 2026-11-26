@@ -72,7 +72,7 @@ impl Default for History {
             max_age_days: 0,
             save_images: true,
             max_image_bytes: 25 * 1024 * 1024,
-            max_text_bytes: 2 * 1024 * 1024,
+            max_text_bytes: 512 * 1024,
             move_to_top_on_paste: true,
             ignore_blank: true,
         }

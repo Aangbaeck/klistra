@@ -99,7 +99,10 @@ pub fn send_with_timeout(req: &Request, timeout: Duration) -> std::io::Result<Re
 
 /// Reads one request from a connection, for the daemon.
 pub fn read_request(s: &UnixStream) -> std::io::Result<Request> {
-    let mut r = BufReader::new(s);
+    use std::io::Read;
+    // Requests carry at most a clip's text; cap them so a stuck client
+    // cannot make the daemon buffer without end.
+    let mut r = BufReader::new(s.take(64 << 20));
     let mut buf = String::new();
     r.read_line(&mut buf)?;
     serde_json::from_str(&buf).map_err(std::io::Error::other)

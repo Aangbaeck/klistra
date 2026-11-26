@@ -9,6 +9,7 @@
 //!
 //! `{{` and `}}` give literal braces. Unknown variables are left as written.
 
+use chrono::format::{Item, StrftimeItems};
 use chrono::{Datelike, Local};
 use serde::{Deserialize, Serialize};
 
@@ -76,10 +77,23 @@ where
             Some((n, a)) => (n.trim(), Some(a)),
             None => (var.trim(), None),
         };
+        // A malformed format (`{date:%Q}`) is left as written instead of panicking.
+        let fmt = |default: &str| {
+            let f = arg.unwrap_or(default);
+            if StrftimeItems::new(f).any(|i| matches!(i, Item::Error)) { None } else { Some(now.format(f).to_string()) }
+        };
         match name {
-            "date" => out.push_str(&now.format(arg.unwrap_or("%Y-%m-%d")).to_string()),
-            "time" => out.push_str(&now.format(arg.unwrap_or("%H:%M")).to_string()),
-            "datetime" => out.push_str(&now.format(arg.unwrap_or("%Y-%m-%d %H:%M")).to_string()),
+            "date" | "time" | "datetime" => {
+                let default = match name {
+                    "date" => "%Y-%m-%d",
+                    "time" => "%H:%M",
+                    _ => "%Y-%m-%d %H:%M",
+                };
+                match fmt(default) {
+                    Some(s) => out.push_str(&s),
+                    None => out.push_str(&tail[..=end]),
+                }
+            }
             "weekday" => out.push_str(&now.format("%A").to_string()),
             "week" => out.push_str(&now.iso_week().week().to_string()),
             "year" => out.push_str(&now.year().to_string()),
@@ -112,6 +126,8 @@ mod tests {
         assert_eq!(at("v{week}").text, "v48");
         assert_eq!(at("{clipboard}").text, "https://klipp.se");
         assert_eq!(at("{{date}} {nope}").text, "{date} {nope}");
+        assert_eq!(at("{date:%Q}").text, "{date:%Q}");
+        assert_eq!(at("{date:%}").text, "{date:%}");
     }
 
     #[test]

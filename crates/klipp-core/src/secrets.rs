@@ -65,7 +65,10 @@ pub fn default_patterns() -> Vec<SecretPattern> {
         p("Confluent or Kafka secret", r#"(?i)sasl\.jaas\.config.*password=['"][^'"]{8,}"#),
         p("Connection URL with password", r"\b[a-z][a-z0-9+.-]*://[^/\s:@]+:[^/\s@]{3,}@"),
         p("npm token", r"\bnpm_[A-Za-z0-9]{36}\b"),
-        p("Assigned secret", r#"(?i)\b(password|passwd|pwd|secret|api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret)\b\s*[:=]\s*['"]?[^\s'"]{8,}"#),
+        p("DigitalOcean token", r"\bdo[opr]_v1_[a-f0-9]{64}\b"),
+        p("Hugging Face token", r"\bhf_[A-Za-z0-9]{34,}\b"),
+        // The value must not look like code (an env lookup, a call, a template).
+        p("Assigned secret", r#"(?i)\b(password|passwd|pwd|secret|api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret)\b\s*[:=]\s*['"]?(?P<value>[^\s'"]{8,})"#),
     ]
 }
 
@@ -73,6 +76,8 @@ pub fn default_patterns() -> Vec<SecretPattern> {
 pub struct SecretFilter {
     set: RegexSet,
     names: Vec<String>,
+    /// Patterns with a `value` group are checked again: the value must not look like code.
+    regexes: Vec<Regex>,
     entropy: bool,
 }
 
@@ -81,24 +86,33 @@ impl SecretFilter {
     pub fn new(patterns: &[SecretPattern], entropy: bool) -> Self {
         let mut ok = Vec::new();
         let mut names = Vec::new();
+        let mut regexes = Vec::new();
         for pat in patterns.iter().filter(|p| p.enabled) {
             match Regex::new(&pat.pattern) {
-                Ok(_) => {
+                Ok(re) => {
                     ok.push(pat.pattern.clone());
                     names.push(pat.name.clone());
+                    regexes.push(re);
                 }
                 Err(e) => log::warn!("secret pattern {:?} is invalid: {e}", pat.name),
             }
         }
         let set = RegexSetBuilder::new(&ok).size_limit(32 << 20).build().unwrap_or_else(|_| RegexSet::empty());
-        Self { set, names, entropy }
+        Self { set, names, regexes, entropy }
     }
 
     /// Name of the first pattern that matches, or `None` for clean text.
     pub fn check(&self, text: &str) -> Option<String> {
         // Patterns run on the first 64 KiB: secrets are short, documents are not.
         let head = truncate(text, 64 * 1024);
-        if let Some(i) = self.set.matches(head).iter().next() {
+        for i in self.set.matches(head).iter() {
+            let re = &self.regexes[i];
+            if re.capture_names().any(|n| n == Some("value")) {
+                let real = re.captures_iter(head).any(|c| c.name("value").is_some_and(|v| !looks_like_code(v.as_str())));
+                if !real {
+                    continue;
+                }
+            }
             return Some(self.names[i].clone());
         }
         if self.entropy && looks_random(head) {
@@ -119,16 +133,55 @@ fn truncate(s: &str, max: usize) -> &str {
     &s[..end]
 }
 
-/// A single token of 20 to 200 characters with at least three character
-/// classes and high Shannon entropy, such as a generated password or key.
-/// URLs, paths, emails and hex hashes (commit ids) are let through.
+/// A value that is an expression rather than a literal secret:
+/// `${DB_PASSWORD}`, `process.env.X`, `getSecret()`, `<your-key>`, `os.environ[...]`.
+fn looks_like_code(v: &str) -> bool {
+    let v = v.trim_end_matches([';', ',']);
+    v.starts_with('$')
+        || v.starts_with('{')
+        || v.starts_with('<')
+        || v.starts_with('%')
+        || v.contains("env.")
+        || v.contains("environ")
+        || v.contains("getenv")
+        || v.ends_with(')')
+        || v.ends_with('(')
+        || v.chars().all(|c| c.is_ascii_uppercase() || c == '_' || c.is_ascii_digit())
+        || v.chars().all(|c| c == '*' || c == 'x' || c == '•')
+}
+
+/// A single token with three or more character classes and high Shannon
+/// entropy, such as a generated password or key: 12 characters or more when
+/// it mixes all four classes, 20 or more otherwise. Links, paths, branch names,
+/// emails, digests and hex hashes (commit ids) are let through.
 pub fn looks_random(text: &str) -> bool {
     let t = text.trim();
     let n = t.chars().count();
-    if !(20..=200).contains(&n) || t.chars().any(char::is_whitespace) {
+    if !(12..=200).contains(&n) || t.chars().any(char::is_whitespace) {
         return false;
     }
     if t.contains("://") || t.starts_with('/') || t.starts_with('~') || t.contains('@') || t.contains('\\') {
+        return false;
+    }
+    // Code: env lookups, templates and calls.
+    if t.contains("${") || t.contains("env.") || t.ends_with(')') || t.ends_with(");") {
+        return false;
+    }
+    // Paths and branch names: segments of word characters joined by '/'.
+    if t.contains('/') && t.chars().all(|c| c.is_alphanumeric() || matches!(c, '/' | '-' | '_' | '.')) {
+        return false;
+    }
+    // Links without a scheme and query strings.
+    if t.contains('?') && t.contains('=') || t.contains(".com/") || t.contains(".se/") || t.contains(".org/") {
+        return false;
+    }
+    // Digests such as sha256:… and short base64 with padding.
+    if let Some((algo, _)) = t.split_once(':')
+        && matches!(algo.to_ascii_lowercase().as_str(), "sha1" | "sha256" | "sha384" | "sha512" | "md5" | "blake2b" | "blake3")
+    {
+        return false;
+    }
+    if n < 40 && t.ends_with('=') && t.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '/' | '=')) {
         return false;
     }
     if t.chars().all(|c| c.is_ascii_hexdigit()) || t.chars().all(|c| c.is_ascii_digit() || c == '-') {
@@ -141,7 +194,7 @@ pub fn looks_random(text: &str) -> bool {
     let digit = t.chars().any(|c| c.is_ascii_digit());
     let symbol = t.chars().any(|c| !c.is_alphanumeric());
     let classes = [lower, upper, digit, symbol].iter().filter(|b| **b).count();
-    if classes < 3 || separators * 6 > n {
+    if classes < 3 || (n < 20 && classes < 4) || separators * 6 > n {
         return false;
     }
     // Words made of letters with an occasional capital are not random.
@@ -153,7 +206,8 @@ pub fn looks_random(text: &str) -> bool {
     if transitions * 5 < n {
         return false;
     }
-    entropy(t) >= 3.8
+    // Short strings cannot reach high per-character entropy; scale the bar.
+    entropy(t) >= if n < 20 { 3.3 } else { 3.8 }
 }
 
 /// Shannon entropy in bits per character.
@@ -186,6 +240,8 @@ mod tests {
             "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U",
             "postgres://admin:hunter22@db.example.com:5432/app",
             "password = Sup3rS3cret!",
+            "dop_v1_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            "x7#Kp9$mQ2vL!nR4",
             "DefaultEndpointsProtocol=https;AccountName=x;AccountKey=abcdefghijklmnopqrstuvwxyzABCDEF0123456789==",
         ] {
             assert!(f.check(s).is_some(), "missed: {s}");
@@ -211,6 +267,16 @@ mod tests {
             "user@example.com",
             "550e8400-e29b-41d4-a716-446655440000",
             "Utklippshanteraren sparar inte lösenord.",
+            "feature/ABC-1234-fix-login",
+            "example.com/watch?v=dQw4w9WgXcQ",
+            "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            "aGVsbG8gd29ybGQ=",
+            "secret: process.env.CLIENT_SECRET",
+            "password=${DB_PASSWORD}",
+            "const secret = getSecretFromVault();",
+            "api_key: <your-api-key>",
+            "password: ********",
+            "Hello2World!",
         ] {
             assert_eq!(f.check(s), None, "false positive: {s}");
         }
