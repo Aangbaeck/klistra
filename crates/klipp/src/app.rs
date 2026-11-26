@@ -859,7 +859,13 @@ pub fn capture(dir: &std::path::Path, dark: bool) -> Result<(), String> {
     let status = Status { backend: "wayland".into(), items: clips.len(), hotkey: "Meta+V".into(), paste_ready: true, version: env!("CARGO_PKG_VERSION").into(), ..Default::default() };
     let (w, h, ppp) = (cfg.ui.width as u32, cfg.ui.height as u32, 2.0);
     let suffix = if dark { "dark" } else { "light" };
+    // KLIPP_CAPTURE_ONLY=text renders only the shots whose name has `text`.
+    let only = std::env::var("KLIPP_CAPTURE_ONLY").unwrap_or_default();
+    let wanted = |name: &str| only.is_empty() || name.contains(only.as_str());
     let shot = |name: &str, setup: &dyn Fn(&mut KlippApp), events: &[Vec<Event>]| -> Result<(), String> {
+        if !wanted(name) {
+            return Ok(());
+        }
         // The format list widens the popup to 780 pt.
         let w = if name.starts_with("formats-many") { 780 } else { w };
         let mut app = KlippApp::new(Page::Main, cfg.clone(), clips.clone(), status.clone(), data_dir.clone(), true);
@@ -908,15 +914,28 @@ pub fn capture(dir: &std::path::Path, dark: bool) -> Result<(), String> {
     shot("emoji", &|a| a.tab = "emoji", &[])?;
     shot("emoji-search", &|a| a.tab = "emoji", &[vec![Event::Text("hjärta".into())]])?;
     shot("gifs", &|a| a.tab = "gifs", &[])?;
+    // Each theme, on the history.
+    for t in crate::themes::THEMES {
+        let id = t.id;
+        let accent = t.accent;
+        shot(&format!("theme-{id}"), &move |a: &mut KlippApp| {
+            a.cfg.ui.look = id.into();
+            a.cfg.ui.accent = accent.into();
+        }, &[key(Key::Down)])?;
+    }
     // The settings window, a few pages.
-    for (name, page) in [("settings-general", settings::Page::General), ("settings-clipboard", settings::Page::Plugin("history")), ("settings-emoji", settings::Page::Plugin("emoji"))] {
+    for (name, page) in [("settings-general", settings::Page::General), ("settings-appearance", settings::Page::Appearance), ("settings-clipboard", settings::Page::Plugin("history")), ("settings-emoji", settings::Page::Plugin("emoji"))] {
+        if !wanted(name) {
+            continue;
+        }
         let mut app = settings::SettingsApp::new(cfg.clone(), status.clone(), page).offline();
         let (sw, sh) = (920u32, 660u32);
         let mut hl = Headless::new((sw as f32 * ppp) as u32, (sh as f32 * ppp) as u32, ppp)?;
         app.setup(&mut hl.ctx);
         hl.settle(&mut app, 1.0);
         // Scroll a little, so the scroll bar shows in the picture.
-        hl.step(&mut app, 1.0 / 60.0, &[Event::PointerMoved(vec2(600.0, 400.0)), Event::Scroll(vec2(0.0, -160.0))]);
+        let scroll = if name == "settings-appearance" { 0.0 } else { -160.0 };
+        hl.step(&mut app, 1.0 / 60.0, &[Event::PointerMoved(vec2(600.0, 400.0)), Event::Scroll(vec2(0.0, scroll))]);
         for _ in 0..20 {
             hl.step(&mut app, 1.0 / 60.0, &[]);
         }

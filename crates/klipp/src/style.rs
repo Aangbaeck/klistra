@@ -87,18 +87,19 @@ pub struct Body {
     pub glass: bool,
     pub radius: f32,
     pub opacity: f32,
+    pub look: String,
 }
 
 impl Body {
     pub fn from(cfg: &Config) -> Body {
         let glass = cfg.ui.window_glass;
-        Body { glass, radius: if glass { cfg.ui.corner_radius.clamp(0.0, 40.0) } else { 0.0 }, opacity: cfg.ui.window_opacity.clamp(0.3, 1.0) }
+        Body { glass, radius: if glass { cfg.ui.corner_radius.clamp(0.0, 40.0) } else { 0.0 }, opacity: cfg.ui.window_opacity.clamp(0.3, 1.0), look: cfg.ui.look.clone() }
     }
 }
 
 /// The window's own backdrop: what the glass controls bend. With window
 /// glass on, it is a translucent rounded body over the desktop (blurred by
-/// KWin on Plasma), with two soft glows and a light rim; outside the corners
+/// KWin on Plasma), painted with the chosen theme and a light rim; outside the corners
 /// the window is fully transparent.
 pub fn backdrop(ctx: &mut Context, body: &Body) {
     let dark = ctx.theme.dark;
@@ -106,63 +107,25 @@ pub fn backdrop(ctx: &mut Context, body: &Body) {
     let s = ctx.screen;
     let a = if body.glass { body.opacity } else { 1.0 };
     ctx.window_corner = body.radius;
-    ctx.clear = if body.glass { Color::TRANSPARENT } else if dark { Color::hex(0x070A14) } else { Color::hex(0xE9ECF5) };
+    let bottom = crate::themes::get(&body.look).scene(dark).bottom;
+    ctx.clear = if body.glass { Color::TRANSPARENT } else { Color::hex(bottom) };
     let shape = if body.glass { s } else { s.expand(64.0) };
     let corner = Corner::Radius(body.radius);
-    let (w, h) = (s.width(), s.height());
-    let at = |x: f32, y: f32| vec2(s.min.x + w * x, s.min.y + h * y);
+    let w = s.width();
+    let card = crate::themes::get(&body.look).scene(dark).card;
+    ctx.set(card_id(), Color::hex(card.0).alpha(card.1));
     let mut p = ctx.background();
     let mask = p.add_mask(s, corner, false, rust_glass::paint::Feather::default());
+    let scene = crate::themes::get(&body.look).scene(dark);
     p.with_mask(if body.glass { mask } else { 0 }, |p| {
         if body.glass && a < 0.78 {
             // Behind the tabs and search the window is at least 78% opaque,
             // so their glass has something to bend; it fades into the body.
-            let top = if dark { Color::hex(0x10142A) } else { Color::hex(0xF2EEFF) };
+            let top = Color::hex(scene.band);
             let extra = 0.78 - a;
             p.gradient(Rect::from_min_size(s.min, vec2(w, 150.0)), corner, top.alpha(extra), top.alpha(0.0), vec2(0.0, 1.0));
         }
-        if dark {
-            // Night sky with an aurora, after the rust-glass showcase.
-            p.gradient(shape, corner, Color::hex(0x0B1026).alpha(a), Color::hex(0x05060D).alpha(a), vec2(0.0, 1.0));
-            let k = a.max(0.65);
-            let band = |p: &mut rust_glass::Painter<'_>, x: f32, y: f32, bw: f32, bh: f32, soft: f32, c: Color, alpha: f32| {
-                p.shadow(Rect::from_center_size(at(x, y), vec2(w * bw, h * bh)), Corner::Capsule, soft, c.alpha(alpha * k));
-            };
-            // Color behind the tabs and search field, for their glass to bend.
-            band(p, 0.25, 0.06, 0.9, 0.06, 60.0, Color::hex(0x2EE6A6), 0.50);
-            band(p, 0.80, 0.12, 0.8, 0.06, 70.0, Color::hex(0x7A5CFF), 0.55);
-            band(p, 0.50, 0.20, 1.0, 0.05, 60.0, accent, 0.35);
-            band(p, 0.30, 0.42, 0.9, 0.08, 70.0, Color::hex(0x2EE6A6), 0.55);
-            band(p, 0.65, 0.36, 0.8, 0.07, 80.0, Color::TEAL, 0.50);
-            band(p, 0.55, 0.52, 1.1, 0.10, 90.0, Color::hex(0x7A5CFF), 0.55);
-            band(p, 0.20, 0.60, 0.7, 0.08, 90.0, Color::PINK, 0.35);
-            band(p, 0.85, 0.58, 0.6, 0.08, 80.0, accent, 0.40);
-            // Stars: a fixed pattern, denser at the top.
-            let mut seed = 0x9E3779B9u32;
-            let mut next = || {
-                seed ^= seed << 13;
-                seed ^= seed >> 17;
-                seed ^= seed << 5;
-                (seed % 10_000) as f32 / 10_000.0
-            };
-            for _ in 0..70 {
-                let (x, y, r, l) = (next(), next() * next() * 0.6, 0.5 + next() * 0.9, 0.25 + next() * 0.6);
-                p.fill(Rect::from_center_size(at(x, y), Vec2::splat(r * 2.0)), Corner::Round(r), Color::white(l * a));
-            }
-            // A dark hill along the bottom.
-            let hill = Rect::from_center_size(at(0.35, 1.26), vec2(w * 1.9, h * 0.5));
-            p.shadow(hill, Corner::Capsule, 40.0, Color::hex(0x03040A).alpha(0.75 * a));
-        } else {
-            // Soft daylight with pastel glows.
-            p.gradient(shape, corner, Color::hex(0xF7F4FF).alpha(a), Color::hex(0xE3ECF8).alpha(a), vec2(0.0, 1.0));
-            let k = a.max(0.6);
-            p.shadow(Rect::from_center_size(at(0.15, 0.06), vec2(w * 0.8, h * 0.12)), Corner::Capsule, 80.0, Color::hex(0xFFB38A).alpha(0.55 * k));
-            p.shadow(Rect::from_center_size(at(0.80, 0.10), vec2(w * 0.7, h * 0.12)), Corner::Capsule, 80.0, Color::hex(0x9DB8FF).alpha(0.55 * k));
-            p.shadow(Rect::from_center_size(at(0.15, 0.20), vec2(w * 0.8, h * 0.25)), Corner::Capsule, 110.0, Color::hex(0xFFB38A).alpha(0.45 * k));
-            p.shadow(Rect::from_center_size(at(0.85, 0.35), vec2(w * 0.7, h * 0.25)), Corner::Capsule, 120.0, accent.alpha(0.35 * k));
-            p.shadow(Rect::from_center_size(at(0.40, 0.80), vec2(w * 0.9, h * 0.25)), Corner::Capsule, 120.0, Color::hex(0x8EE3C8).alpha(0.40 * k));
-            p.shadow(Rect::from_center_size(at(0.90, 0.95), vec2(w * 0.6, h * 0.2)), Corner::Capsule, 110.0, Color::PURPLE.alpha(0.25 * k));
-        }
+        crate::themes::paint(p, shape, corner, scene, dark, accent, a, 1.0);
         if body.glass {
             let sheen = Rect::from_min_size(s.min, vec2(w, 90.0));
             p.gradient(sheen, corner, Color::white(if dark { 0.05 } else { 0.30 }), Color::white(0.0), vec2(0.0, 1.0));
@@ -250,11 +213,16 @@ pub fn pointer_hover(ui: &mut Ui, hovered: bool) -> bool {
     hovered && !ui.ctx.get::<bool>(keyboard_id())
 }
 
+/// The theme's fill for rows, set by `backdrop` each frame.
+fn card_id() -> Id {
+    Id::new("klipp-card-fill")
+}
+
 pub fn row_fill(ui: &mut Ui, r: Rect, selected: bool, hovered: bool) {
     let hovered = pointer_hover(ui, hovered);
     let accent = ui.ctx.theme.accent;
     let dark = ui.ctx.theme.dark;
-    let base = if dark { Color::white(0.05) } else { Color::white(0.55) };
+    let base = ui.ctx.try_get::<Color>(card_id()).unwrap_or(if dark { Color::white(0.05) } else { Color::white(0.55) });
     let c = if selected {
         accent.alpha(if dark { 0.30 } else { 0.22 })
     } else if hovered {
@@ -373,7 +341,7 @@ pub fn meta(title: &str) -> (Icon, Color, &'static str) {
         "Close when focus moves away" => (I::Close, gray, "Close the popup when you click another window. Default: on."),
         "Icon in the system tray" => (I::Bell, t, "Show klipp in the system tray, with Open, Settings, Setup guide and Quit. Takes effect when klippd restarts. Default: on."),
         "Tab shown first" => (I::Home, b, "The tab the popup opens on. Default: Clipboard."),
-        "Theme" => (I::Moon, i, "Follow the desktop's light or dark setting, or choose one. Default: System."),
+        "Light or dark" => (I::Moon, i, "Every theme has a light and a dark version. Follow the desktop's setting, or choose one. Default: System."),
         "Accent" => (I::Palette, k, "Color of selections, links and prominent buttons. Default: blue."),
         "Increased contrast" => (I::Sun, y, "Stronger edges on glass and controls. Default: off."),
         "Rounded, translucent window" => (I::Drop, t, "Rounded corners and a see-through background; on KDE Plasma the desktop behind is blurred. Off: an opaque rectangle. Default: on."),

@@ -385,17 +385,24 @@ impl SettingsApp {
             self.fields.confirm_reset = Some(Page::Appearance);
         }
         let u = &mut self.cfg.ui;
+        let dark = ui.ctx.theme.dark;
+        card(ui, "Theme", |ui| {
+            *c |= theme_grid(ui, u, dark);
+        });
         card(ui, "Colors", |ui| {
             let themes = [ThemeMode::Auto, ThemeMode::Light, ThemeMode::Dark];
             let mut t = themes.iter().position(|x| *x == u.theme).unwrap_or(0);
-            style::segmented_row(ui, "Theme", 260.0, |ui| {
+            style::segmented_row(ui, "Light or dark", 260.0, |ui| {
                 if ui.add(Segmented::new(&mut t, &["System", "Light", "Dark"]).width(260.0)).changed() {
                     u.theme = themes[t];
                     *c = true;
                 }
             });
             style::row(ui, "Accent", |ui| {
-                for (name, col) in ACCENTS {
+                // The theme's own accent first, when it is not one of the plain ones.
+                let own = crate::themes::get(&u.look).accent;
+                let own = (!ACCENTS.iter().any(|a| a.0 == own)).then(|| (own, style::accent(own)));
+                for (name, col) in own.iter().chain(ACCENTS.iter()) {
                     let r = ui.alloc_interact(vec2(22.0, 22.0), Sense::Click);
                     let mut p = ui.painter();
                     p.fill(r.rect, Corner::Capsule, *col);
@@ -856,7 +863,7 @@ fields! {
     "Close instantly" => ui.instant_close;
     "Icon in the system tray" => ui.tray_icon;
     "Tab shown first" => plugins.start_tab;
-    "Theme" => ui.theme;
+    "Light or dark" => ui.theme;
     "Accent" => ui.accent;
     "Increased contrast" => ui.high_contrast;
     "Rounded, translucent window" => ui.window_glass;
@@ -939,7 +946,7 @@ impl App for SettingsApp {
         use rust_glass::input::Key;
         style::apply(ctx, &self.cfg, self.dark);
         ctx.theme.spacing = 8.0;
-        let body = style::Body { glass: self.cfg.ui.window_glass, radius: if self.cfg.ui.window_glass { RADIUS } else { 0.0 }, opacity: self.cfg.ui.window_opacity.max(0.82) };
+        let body = style::Body { glass: self.cfg.ui.window_glass, radius: if self.cfg.ui.window_glass { RADIUS } else { 0.0 }, opacity: self.cfg.ui.window_opacity.max(0.82), look: self.cfg.ui.look.clone() };
         style::backdrop(ctx, &body);
         let close_key = !self.fields.confirm_clear && self.fields.confirm_reset.is_none() && ctx.input.take_key(Key::Escape);
         if close_key || (ctx.input.modifiers.command && ctx.input.take_key(Key::Char('w'))) {
@@ -1076,4 +1083,52 @@ mod tests {
         hl.settle(&mut app, 0.2);
         assert_eq!(app.cfg.history.max_age_days, 30);
     }
+}
+
+/// The themes as small pictures in the current mode, three or four to a
+/// row. Choosing one also sets its accent.
+fn theme_grid(ui: &mut Ui, u: &mut klipp_core::config::Ui, dark: bool) -> bool {
+    use crate::themes::THEMES;
+    let mut changed = false;
+    let w = ui.available_width();
+    let cols = if w > 560.0 { 4 } else { 3 };
+    let gap = 12.0;
+    let cell_w = ((w - gap * (cols - 1) as f32) / cols as f32).floor();
+    let pic_h = (cell_w * 0.62).round();
+    let label_h = 24.0;
+    for row in THEMES.chunks(cols) {
+        let r = ui.alloc(vec2(w, pic_h + label_h));
+        for (k, t) in row.iter().enumerate() {
+            let cell = Rect::from_min_size(vec2(r.min.x + k as f32 * (cell_w + gap), r.min.y), vec2(cell_w, pic_h + label_h));
+            let pic = Rect::from_min_size(cell.min, vec2(cell_w, pic_h));
+            let resp = ui.interact(ui.make_id(("theme", t.id)), cell, Sense::Click);
+            let chosen = u.look == t.id;
+            {
+                let mut p = ui.painter();
+                crate::themes::swatch(&mut p, pic, t, dark);
+                // A sample selection row, in the theme's accent.
+                let a = style::accent(t.accent);
+                let row_r = Rect::from_min_size(vec2(pic.min.x + 10.0, pic.max.y - 26.0), vec2(cell_w - 20.0, 16.0));
+                p.fill(row_r, Corner::Radius(5.0), a.alpha(0.35));
+                p.stroke(row_r, Corner::Radius(5.0), 1.0, a.alpha(0.8));
+                let ring = if chosen { 2.5 } else if resp.hovered { 1.5 } else { 1.0 };
+                let rc = if chosen { a } else if dark { Color::white(if resp.hovered { 0.35 } else { 0.14 }) } else { Color::black(if resp.hovered { 0.25 } else { 0.10 }) };
+                p.stroke(pic.expand(if chosen { 2.0 } else { 0.0 }), Corner::Radius(if chosen { 12.0 } else { 10.0 }), ring, rc);
+            }
+            let name = ui.layout_text(t.name, &TextStyle::new(ui.ctx.theme.body - 1.0).weight(if chosen { Weight::Semibold } else { Weight::Regular }));
+            let fg = if chosen { ui.surface.text() } else { ui.surface.secondary() };
+            ui.painter().text(vec2(pic.min.x + 2.0, pic.max.y + 5.0), &name, fg);
+            if resp.hovered {
+                tooltip(ui.ctx, resp.id, cell, t.about);
+                ui.ctx.cursor = rust_glass::context::Cursor::Pointer;
+            }
+            if resp.clicked && !chosen {
+                u.look = t.id.to_string();
+                u.accent = t.accent.to_string();
+                changed = true;
+            }
+        }
+        ui.space(4.0);
+    }
+    changed
 }

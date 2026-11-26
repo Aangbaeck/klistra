@@ -11,6 +11,7 @@ mod plugins;
 
 mod settings;
 mod style;
+mod themes;
 mod thumbs;
 
 use klipp_core::ipc::{self, Reply, Request};

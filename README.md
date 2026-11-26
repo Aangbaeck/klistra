@@ -40,6 +40,10 @@ Rounded corners and a translucent body; on KDE Plasma the desktop behind it is b
 behind, limited to the rounded shape). Drag it by the handle at the top or by the bottom line. Glass,
 corner radius and opacity are settings.
 
+Seven themes, each in a light and a dark version (Settings → Appearance): Aurora, Fjord, Ember, Moss,
+Dusk, Lagoon and Graphite. A theme paints the scene behind the glass, tints the rows and brings its
+own accent, which can still be changed.
+
 ## Storage and search
 
 Every clip is written to an SQLite database with an FTS5 (trigram) index; images are PNG files next

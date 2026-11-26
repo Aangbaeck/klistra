@@ -299,6 +299,8 @@ pub struct Ui {
     /// Prefer the integrated GPU on machines with two.
     pub low_power_gpu: bool,
     pub theme: ThemeMode,
+    /// Scene behind the glass: aurora, fjord, ember, moss, dusk, lagoon or graphite.
+    pub look: String,
     pub accent: String,
     pub width: f32,
     pub height: f32,
@@ -336,6 +338,7 @@ impl Default for Ui {
             animation_speed: 1.0,
             low_power_gpu: false,
             theme: ThemeMode::Auto,
+            look: "aurora".into(),
             accent: "blue".into(),
             width: 460.0,
             height: 600.0,
