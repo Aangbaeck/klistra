@@ -22,6 +22,24 @@ assets/emoji        emoji list and CLDR keywords in 22 languages (tools/gen_emoj
 packaging           install script, systemd user unit, desktop file, udev rule
 ```
 
+## Performance modes
+
+| Mode | Opens in | How |
+| --- | --- | --- |
+| Fast | about 30 ms | The popup stays loaded in the background (GPU device, fonts, thumbnails); only its window is closed between uses. The daemon preloads it at login. Costs memory while hidden, mostly the GPU driver (about 150 MB on NVIDIA). |
+| Balanced (default) | about 230 ms | Started on each use and gone afterwards. Quick animations. |
+| Pretty | about 230 ms | Like Balanced, with the full liquid animations and a short opening animation. |
+
+Animation speed is a separate slider. Most of a cold start is creating the Vulkan device (about 160 ms);
+KWin's own window-open animation comes on top in every mode and is set under System Settings →
+Animations.
+
+## The window
+
+Rounded corners and a translucent body; on KDE Plasma the desktop behind it is blurred (KWin blur
+behind, limited to the rounded shape). Drag it by the handle at the top or by the bottom line. Glass,
+corner radius and opacity are settings.
+
 ## Install
 
 ```sh

@@ -11,7 +11,7 @@ use serde_json::Value;
 
 #[derive(Clone, Debug)]
 pub struct Gif {
-    pub id: String,
+    /// Shown as a tooltip.
     pub title: String,
     /// Small animated preview.
     pub preview: String,
@@ -28,7 +28,6 @@ pub struct Page {
 }
 
 pub trait Provider: Send + Sync {
-    fn name(&self) -> &'static str;
     /// Empty query lists trending GIFs.
     fn search(&self, query: &str, next: Option<&str>) -> Result<Page, String>;
 }
@@ -93,10 +92,6 @@ impl Klipy {
 }
 
 impl Provider for Klipy {
-    fn name(&self) -> &'static str {
-        "Klipy"
-    }
-
     fn search(&self, query: &str, next: Option<&str>) -> Result<Page, String> {
         let page = next.and_then(|n| n.parse::<u32>().ok()).unwrap_or(1);
         let what = if query.trim().is_empty() { "trending" } else { "search" };
@@ -133,7 +128,7 @@ impl Provider for Klipy {
                 };
                 let (preview, size) = pick(&["sm", "xs", "md"]).or_else(|| any_gif(it).map(|u| (u, (0.0, 0.0))))?;
                 let full = pick(&["hd", "md", "sm"]).map(|p| p.0).unwrap_or_else(|| preview.clone());
-                Some(Gif { id: s(it.get("id").or(it.get("slug")).unwrap_or(&Value::Null)), title: s(it.get("title").unwrap_or(&Value::Null)), preview, preview_size: size, full })
+                Some(Gif { title: s(it.get("title").unwrap_or(&Value::Null)), preview, preview_size: size, full })
             })
             .collect();
         let more = data.get("has_next").and_then(Value::as_bool).unwrap_or(false);
@@ -147,10 +142,6 @@ struct TenorCompatible {
 }
 
 impl Provider for TenorCompatible {
-    fn name(&self) -> &'static str {
-        "Tenor compatible"
-    }
-
     fn search(&self, query: &str, next: Option<&str>) -> Result<Page, String> {
         let what = if query.trim().is_empty() { "featured" } else { "search" };
         let mut q = vec![
@@ -182,7 +173,7 @@ impl Provider for TenorCompatible {
                         let size = dims.map_or((0.0, 0.0), |d| (f(&d[0]), f(d.get(1).unwrap_or(&Value::Null))));
                         let full = m.get("gif").map(|g| s(g.get("url").unwrap_or(&Value::Null))).unwrap_or_default();
                         let preview = s(tiny.get("url")?);
-                        Some(Gif { id: s(it.get("id").unwrap_or(&Value::Null)), title: s(it.get("content_description").unwrap_or(&Value::Null)), full: if full.is_empty() { preview.clone() } else { full }, preview, preview_size: size })
+                        Some(Gif { title: s(it.get("content_description").unwrap_or(&Value::Null)), full: if full.is_empty() { preview.clone() } else { full }, preview, preview_size: size })
                     })
                     .collect()
             })
@@ -198,10 +189,6 @@ struct Giphy {
 }
 
 impl Provider for Giphy {
-    fn name(&self) -> &'static str {
-        "GIPHY"
-    }
-
     fn search(&self, query: &str, next: Option<&str>) -> Result<Page, String> {
         let offset: u32 = next.and_then(|n| n.parse().ok()).unwrap_or(0);
         let limit = self.cfg.limit.clamp(8, 50);
@@ -228,7 +215,6 @@ impl Provider for Giphy {
                         let full = im.get("original").or(im.get("downsized")).map(|o| s(o.get("url").unwrap_or(&Value::Null))).unwrap_or_default();
                         let preview = s(small.get("url")?);
                         Some(Gif {
-                            id: s(it.get("id").unwrap_or(&Value::Null)),
                             title: s(it.get("title").unwrap_or(&Value::Null)),
                             preview_size: (f(small.get("width").unwrap_or(&Value::Null)), f(small.get("height").unwrap_or(&Value::Null))),
                             full: if full.is_empty() { preview.clone() } else { full },

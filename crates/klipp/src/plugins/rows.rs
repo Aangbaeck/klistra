@@ -14,7 +14,6 @@ pub struct RowEvents {
     pub pin: bool,
     pub delete: bool,
     pub hovered: bool,
-    pub rect: Rect,
 }
 
 /// Height of a clip row for the configured number of preview lines.
@@ -43,7 +42,7 @@ pub fn clip_row(ui: &mut Ui, cfg: &Config, images: &mut Images, data_dir: &std::
 
     // Icons on the right: pin (always when pinned), delete on hover.
     let icon_rect = |i: usize| Rect::from_center_size(vec2(r.max.x - 20.0 - i as f32 * 28.0, r.min.y + 20.0), vec2(26.0, 26.0));
-    let mut ev = RowEvents { resp, clicked: resp.clicked, secondary: resp.secondary_clicked, hovered, rect: r, pin: false, delete: false };
+    let mut ev = RowEvents { resp, clicked: resp.clicked, secondary: resp.secondary_clicked, hovered, pin: false, delete: false };
     let show_icons = hovered || selected;
     let right = if show_icons { 64.0 } else if clip.pinned { 36.0 } else { 12.0 };
     if show_icons || clip.pinned {

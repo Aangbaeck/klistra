@@ -133,9 +133,6 @@ impl Images {
         }
     }
 
-    pub fn failed(&self, key: &str) -> bool {
-        matches!(self.cache.get(key), Some(Entry::Failed))
-    }
 }
 
 /// Downloads a URL into the cache directory, or returns the cached file.

@@ -21,8 +21,9 @@ enum Item {
 #[derive(Default)]
 pub struct History {
     sel: usize,
-    /// Lowercased search text per clip id, capped in length.
-    hay: HashMap<u64, String>,
+    /// Lowercased search text per clip (id and content hash, so an edited
+    /// clip is indexed again), capped in length.
+    hay: HashMap<(u64, u64), String>,
     menu_clip: Option<u64>,
 }
 
@@ -46,7 +47,7 @@ impl History {
                     scored.push((0, i, Item::Clip(i)));
                     continue;
                 }
-                let hay = self.hay.entry(c.id).or_insert_with(|| {
+                let hay = self.hay.entry((c.id, c.hash)).or_insert_with(|| {
                     let mut s: String = c.search_text().chars().take(20_000).collect();
                     if let Some(src) = &c.source {
                         s.push(' ');
@@ -105,9 +106,6 @@ impl Plugin for History {
     fn title(&self) -> &'static str {
         "Clipboard"
     }
-    fn icon(&self) -> Icon {
-        Icon::Copy
-    }
     fn description(&self) -> &'static str {
         "Everything you copy, newest first. Always on."
     }
@@ -160,7 +158,9 @@ impl Plugin for History {
             return;
         }
 
-        let quick = cx.cfg.plugins.history.quick_keys;
+        // Number keys type into the search field once it has text (unless
+        // Alt is held), so the badges only show while it is empty.
+        let quick = cx.cfg.plugins.history.quick_keys && cx.query.is_empty();
         let mut clicked = None;
         let mut menu: Option<(u64, Response)> = None;
         ScrollArea::new().id("history").fade(8.0, 12.0).show_rows(ui, row_h, n, |ui, range| {

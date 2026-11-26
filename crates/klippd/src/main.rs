@@ -68,6 +68,7 @@ impl Daemon {
     }
 
     fn capture(&self, c: Capture) {
+        log::debug!("clip offered as {:?}", c.mimes);
         // Lock order: `active` is never held while taking `inner`.
         let active = self.active.lock().unwrap().clone();
         let source = c.source.or(active);

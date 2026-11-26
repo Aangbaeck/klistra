@@ -42,9 +42,6 @@ impl Plugin for EmojiPlugin {
     fn title(&self) -> &'static str {
         "Emoji"
     }
-    fn icon(&self) -> Icon {
-        Icon::Heart
-    }
     fn description(&self) -> &'static str {
         "Pastes the emoji character. Search uses Unicode CLDR names in the languages you choose."
     }

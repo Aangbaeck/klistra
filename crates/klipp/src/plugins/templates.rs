@@ -19,9 +19,6 @@ impl Plugin for Templates {
     fn title(&self) -> &'static str {
         "Templates"
     }
-    fn icon(&self) -> Icon {
-        Icon::Layers
-    }
     fn description(&self) -> &'static str {
         "Saved text with variables. Also found from the clipboard tab by typing the prefix."
     }
@@ -62,7 +59,7 @@ impl Plugin for Templates {
             return;
         }
         let clip = cx.latest_text();
-        let quick = cx.cfg.plugins.history.quick_keys;
+        let quick = cx.cfg.plugins.history.quick_keys && cx.query.is_empty();
         let items = &cx.cfg.plugins.templates.items;
         ScrollArea::new().id("templates").fade(8.0, 12.0).show_rows(ui, h, n, |ui, range| {
             for i in range {

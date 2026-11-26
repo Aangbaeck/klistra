@@ -20,9 +20,6 @@ impl Plugin for Favorites {
     fn title(&self) -> &'static str {
         "Favorites"
     }
-    fn icon(&self) -> Icon {
-        Icon::Star
-    }
     fn description(&self) -> &'static str {
         "Pinned clips. They are never removed and can be reordered by dragging."
     }
@@ -63,7 +60,7 @@ impl Plugin for Favorites {
             style::empty(ui, "No favorites", "Star a clip with Ctrl+P or the star on its row.");
             return;
         }
-        let quick = cx.cfg.plugins.history.quick_keys;
+        let quick = cx.cfg.plugins.history.quick_keys && cx.query.is_empty();
         let mut ids: Vec<u64> = pinned.iter().map(|i| cx.clips[*i].id).collect();
         let before = ids.clone();
         let mut clicked = None;

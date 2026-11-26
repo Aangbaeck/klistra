@@ -89,7 +89,6 @@ pub trait Plugin {
     /// Matches the key in `[plugins]` of the config.
     fn id(&self) -> &'static str;
     fn title(&self) -> &'static str;
-    fn icon(&self) -> Icon;
     fn description(&self) -> &'static str;
     fn hint(&self) -> &'static str {
         "Search"

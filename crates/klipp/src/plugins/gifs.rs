@@ -71,9 +71,6 @@ impl Plugin for Gifs {
     fn title(&self) -> &'static str {
         "GIFs"
     }
-    fn icon(&self) -> Icon {
-        Icon::Play
-    }
     fn description(&self) -> &'static str {
         "Search GIFs through Klipy, GIPHY or a Tenor compatible service. Needs an API key."
     }
@@ -187,6 +184,9 @@ impl Plugin for Gifs {
                     }
                     if resp.hovered {
                         hovered = Some(i);
+                        if !g.title.is_empty() {
+                            tooltip(ui.ctx, resp.id, cr, &g.title);
+                        }
                     }
                     let max_px = (cell.x * ppp * 1.2) as u32;
                     let live = autoplay && (i == sel || resp.hovered);
