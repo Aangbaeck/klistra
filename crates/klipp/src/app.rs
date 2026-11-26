@@ -459,7 +459,7 @@ impl KlippApp {
             for a in std::mem::take(&mut self.actions) {
                 match a {
                     Action::Formats { text, clip } => self.picker = Some(Picker::new(text, clip, &self.cfg)),
-                    Action::ImageFormats(c) => self.picker = Some(Picker::for_image(&c)),
+                    Action::ImageFormats(c) => self.picker = Some(Picker::for_image(&c, &self.data_dir, None)),
                     _ => {}
                 }
             }
@@ -490,7 +490,7 @@ impl KlippApp {
                     }
                 }
                 Action::Formats { text, clip } => self.picker = Some(Picker::new(text, clip, &self.cfg)),
-                Action::ImageFormats(c) => self.picker = Some(Picker::for_image(&c)),
+                Action::ImageFormats(c) => self.picker = Some(Picker::for_image(&c, &self.data_dir, ctx.waker.clone())),
                 Action::PasteOcr(id, paste) => match ipc::send(&Request::PasteOcr { id, paste }) {
                     Ok(Reply::Ok) => self.close(ctx),
                     Ok(Reply::Error { message }) => ctx.toast(Some(Icon::Warning), message),
@@ -689,7 +689,8 @@ impl App for KlippApp {
                 }
                 if let Some(p) = &mut self.picker {
                     let paste = !nav.copy_only;
-                    match p.show(ctx, nav, &mut self.cfg, &mut self.dirty) {
+                    let images = self.images.as_mut().expect("images");
+                    match p.show(ctx, nav, &mut self.cfg, &mut self.dirty, images) {
                         Some(Picked::Paste(text)) => {
                             let clip = p.clip;
                             self.actions.push(Action::Paste { content: Content::Text { text }, clip, paste, cursor_back: 0 });
@@ -869,6 +870,7 @@ pub fn capture(dir: &std::path::Path, dark: bool) -> Result<(), String> {
     shot("history", &none, &[key(Key::Down)])?;
     shot("search", &none, &[vec![Event::Text("wor".into())]])?;
     shot("formats", &none, &[key(Key::Down), key(Key::Down), key(Key::Down), key(Key::Down), vec![Event::Modifiers(shift)], key(Key::Enter), vec![Event::Modifiers(Modifiers::default())]])?;
+    shot("formats-moved", &none, &[key(Key::Down), key(Key::Down), key(Key::Down), key(Key::Down), vec![Event::Modifiers(shift)], key(Key::Enter), vec![Event::Modifiers(Modifiers::default())], vec![], key(Key::Down), key(Key::Down), key(Key::Down)])?;
     shot("image-formats", &none, &[key(Key::Down), key(Key::Down), vec![Event::Modifiers(shift)], key(Key::Enter), vec![Event::Modifiers(Modifiers::default())]])?;
     // Rest the pointer on the image thumbnail (third row).
     let mut rest = vec![vec![Event::PointerMoved(vec2(110.0, 300.0))]];

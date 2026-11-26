@@ -376,6 +376,10 @@ impl Daemon {
                 Reply::Clips { clips }
             }
             Request::Get { id } => Reply::Clip { clip: self.secret(id).or_else(|| self.inner.lock().unwrap().store.get(id)) },
+            Request::ReadText { id } => match ocr::text_of(self, id) {
+                Ok(text) => Reply::Text { text },
+                Err(message) => Reply::Error { message },
+            },
             Request::PasteOcr { id, paste } => {
                 // Reading can take a moment: answer now, paste when done.
                 let me = self.clone();

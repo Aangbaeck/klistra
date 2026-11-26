@@ -26,6 +26,8 @@ pub enum Request {
     Get { id: u64 },
     /// Read the text in an image clip now.
     Ocr { id: u64 },
+    /// The text in an image clip, read now if it was not yet.
+    ReadText { id: u64 },
     /// Paste the text in an image clip, reading it first if needed.
     PasteOcr {
         id: u64,
@@ -116,6 +118,7 @@ pub enum Reply {
     },
     Clips { clips: Vec<Clip> },
     Clip { clip: Option<Clip> },
+    Text { text: String },
     Status(Status),
     Error { message: String },
 }

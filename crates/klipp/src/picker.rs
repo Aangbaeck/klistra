@@ -45,6 +45,10 @@ pub struct Picker {
     sel: usize,
     show_hidden: bool,
     pub open: bool,
+    /// For an image: its file, drawn in the preview.
+    image: Option<(std::path::PathBuf, u32, u32)>,
+    /// Text being read from the image in the background.
+    reading: Option<std::sync::mpsc::Receiver<Result<String, String>>>,
 }
 
 pub enum Picked {
@@ -127,17 +131,39 @@ impl Picker {
             let about = format!("Your rule: {} → {}", r.pattern, if r.replacement.is_empty() { "(removed)" } else { &r.replacement });
             items.push(text_fmt(r.id(), r.name.clone(), "⚙️", about, result, true));
         }
-        Picker { text, clip, title: "Paste as", items, sel: 0, show_hidden: false, open: true }
+        Picker { text, clip, title: "Paste as", items, sel: 0, show_hidden: false, open: true, image: None, reading: None }
     }
 
     /// The list for an image: the image itself, or the text in it (read
     /// now if it was not yet). More choices can join later.
-    pub fn for_image(clip: &klipp_core::Clip) -> Picker {
+    pub fn for_image(clip: &klipp_core::Clip, data_dir: &std::path::Path, waker: Option<rust_glass::app::Waker>) -> Picker {
         let size = match &clip.data {
             klipp_core::ClipData::Image { width, height, bytes, .. } => format!("{width} × {height}, {}", style::bytes(*bytes)),
             _ => String::new(),
         };
         let ocr = clip.ocr.clone().filter(|o| !o.trim().is_empty());
+        let image = match &clip.data {
+            klipp_core::ClipData::Image { file, width, height, .. } => Some((data_dir.join("images").join(file), *width, *height)),
+            _ => None,
+        };
+        // Not read yet: ask the daemon to read it now, while the list is open.
+        let reading = ocr.is_none().then(|| {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let id = clip.id;
+            std::thread::spawn(move || {
+                let r = match klipp_core::ipc::send_with_timeout(&klipp_core::ipc::Request::ReadText { id }, std::time::Duration::from_secs(40)) {
+                    Ok(klipp_core::ipc::Reply::Text { text }) => Ok(text),
+                    Ok(klipp_core::ipc::Reply::Error { message }) => Err(message),
+                    Ok(_) => Err("unexpected answer".into()),
+                    Err(e) => Err(e.to_string()),
+                };
+                let _ = tx.send(r);
+                if let Some(w) = waker {
+                    w.wake();
+                }
+            });
+            rx
+        });
         let items = vec![
             Fmt { id: "img:image".into(), name: "Image".into(), icon: icon("img:image"), about: about("img:image").into(), result: Ok(size.clone()), out: Some(Out::Clip(clip.id)), default_visible: true },
             Fmt {
@@ -145,7 +171,7 @@ impl Picker {
                 name: "Text in image (OCR)".into(),
                 icon: icon("img:ocr"),
                 about: about("img:ocr").into(),
-                result: Ok(ocr.clone().unwrap_or_else(|| "reads the text now".into())),
+                result: Ok(ocr.clone().unwrap_or_else(|| "Reading the text…".into())),
                 out: Some(match ocr {
                     Some(t) => Out::Text(t),
                     None => Out::Ocr(clip.id),
@@ -153,7 +179,7 @@ impl Picker {
                 default_visible: true,
             },
         ];
-        Picker { text: format!("Image  {size}"), clip: Some(clip.id), title: "Paste image as", items, sel: 0, show_hidden: false, open: true }
+        Picker { text: format!("Image  {size}"), clip: Some(clip.id), title: "Paste image as", items, sel: 0, show_hidden: false, open: true, image, reading }
     }
 
     /// Visible formats in the saved order, and hidden ones apart (indexes into `items`).
@@ -172,7 +198,29 @@ impl Picker {
         (shown, hidden)
     }
 
-    pub fn show(&mut self, ctx: &mut Context, nav: Nav, cfg: &mut Config, dirty: &mut bool) -> Option<Picked> {
+    pub fn show(&mut self, ctx: &mut Context, nav: Nav, cfg: &mut Config, dirty: &mut bool, images: &mut crate::thumbs::Images) -> Option<Picked> {
+        // Text read from the image arrived.
+        if let Some(rx) = &self.reading
+            && let Ok(r) = rx.try_recv()
+        {
+            self.reading = None;
+            if let Some(it) = self.items.iter_mut().find(|i| i.id == "img:ocr") {
+                match r {
+                    Ok(t) if !t.trim().is_empty() => {
+                        it.out = Some(Out::Text(t.clone()));
+                        it.result = Ok(t);
+                    }
+                    Ok(_) => {
+                        it.out = None;
+                        it.result = Err("no text found in the image".into());
+                    }
+                    Err(e) => {
+                        it.out = None;
+                        it.result = Err(e);
+                    }
+                }
+            }
+        }
         let (shown, hidden) = self.split(cfg);
         if hidden.is_empty() {
             self.show_hidden = false;
@@ -258,8 +306,28 @@ impl Picker {
                 }
             });
             });
+            let show_image = order.get(sel).is_some_and(|&i| items[i].id == "img:image");
+            let picture = if show_image {
+                self.image.as_ref().and_then(|(path, w, h)| {
+                    let px = (ui.ctx.screen.width().max(ui.ctx.screen.height()) * ui.ctx.ppp) as u32;
+                    let p = path.clone();
+                    images.get(&format!("full:{}", path.display()), move || crate::thumbs::Source::File(p), px, false).map(|i| (i.frame(0.0), *w, *h))
+                })
+            } else {
+                None
+            };
             ui.vertical(preview_w, |ui| {
                 let r = Rect::from_min_size(ui.next_pos(), vec2(preview_w, list_h));
+                if let Some((img, w, h)) = picture {
+                    let dark = ui.ctx.theme.dark;
+                    ui.painter().fill(r, Corner::Radius(14.0), if dark { Color::black(0.28) } else { Color::white(0.7) });
+                    let area = r.shrink(12.0);
+                    let s = (area.width() / w.max(1) as f32).min(area.height() / h.max(1) as f32).min(2.0);
+                    let pr = Rect::from_center_size(area.center(), vec2(w as f32 * s, h as f32 * s));
+                    ui.painter().image(pr, Corner::Radius(8.0), img, rect(0.0, 0.0, 1.0, 1.0), Color::WHITE);
+                    ui.alloc(vec2(preview_w, list_h));
+                    return;
+                }
                 let dark = ui.ctx.theme.dark;
                 ui.painter().fill(r, Corner::Radius(14.0), if dark { Color::black(0.28) } else { Color::white(0.7) });
                 ui.in_rect("fmt-preview-box", r.shrink(12.0), |ui| {
