@@ -24,6 +24,8 @@ pub struct Capture {
     pub mimes: Vec<String>,
     /// Application that owned the selection, when known.
     pub source: Option<String>,
+    /// Flagged as secret by a password manager.
+    pub concealed: bool,
 }
 
 /// One format of a selection that klipp owns.

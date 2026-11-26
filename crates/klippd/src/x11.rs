@@ -317,11 +317,12 @@ pub fn run(
                 if mimes.iter().any(|m| m == OWN_MIME) {
                     continue;
                 }
-                if limits.respect_hints && klipp_core::secrets::concealed(&mimes) {
+                let concealed = limits.respect_hints && klipp_core::secrets::concealed(&mimes);
+                let Some((mime, image)) = clipboard::choose(&mimes) else { continue };
+                if concealed && (image || !limits.keep_concealed.load(std::sync::atomic::Ordering::Relaxed)) {
                     log::info!("skipped a clip marked secret by its owner");
                     continue;
                 }
-                let Some((mime, image)) = clipboard::choose(&mimes) else { continue };
                 if image && !limits.images {
                     continue;
                 }
@@ -329,7 +330,7 @@ pub fn run(
                 let max = if image { limits.max_image } else { limits.max_text };
                 let Some(bytes) = x.convert(target, max) else { continue };
                 let data = if image { Data::Png(bytes) } else { Data::Text(String::from_utf8_lossy(&bytes).into_owned()) };
-                let _ = captures.send(Capture { data, mimes, source });
+                let _ = captures.send(Capture { data, mimes, source, concealed });
             }
             Event::KeyPress(k) if hotkey_code.is_some_and(|(code, _)| code == k.detail) => on_hotkey(),
             ev => x.other_event(ev),

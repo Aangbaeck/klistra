@@ -432,8 +432,8 @@ impl SettingsApp {
         let p = &mut self.cfg.privacy;
         let f = &mut self.fields;
         card(ui, "Password managers", |ui| {
-            toggle(ui, "Skip clips flagged by password managers", &mut p.respect_password_hints, c);
-            ui.caption("KeePassXC, Bitwarden and KDE apps mark secrets with x-kde-passwordManagerHint; such clips are never read.");
+            toggle(ui, "Treat password manager clips as secrets", &mut p.respect_password_hints, c);
+            ui.caption("KeePassXC, Bitwarden and KDE apps mark copied passwords. They are kept like keys, for the time set under Patterns.");
         });
         card(ui, "Ignored apps", |ui| {
             ui.caption("One per line. Matches the window class or app id, ignoring case.");
@@ -839,7 +839,7 @@ fields! {
     "Height" => ui.height;
     "Show the app a clip came from" => ui.show_source_app;
     "Show how long ago" => ui.show_times;
-    "Skip clips flagged by password managers" => privacy.respect_password_hints;
+    "Treat password manager clips as secrets" => privacy.respect_password_hints;
     "Skip text that looks like keys and tokens" => privacy.filter_patterns;
     "Skip single random-looking tokens" => privacy.entropy_check;
     "Keep keys and tokens for" => privacy.keep_secrets_minutes;

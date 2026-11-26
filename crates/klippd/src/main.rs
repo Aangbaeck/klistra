@@ -157,6 +157,20 @@ impl Daemon {
             log::debug!("paused, clip ignored");
             return;
         }
+        // Flagged by a password manager: a secret, whichever app it came
+        // from (password managers are among the ignored apps).
+        if c.concealed {
+            let minutes = inner.cfg.privacy.keep_secrets_minutes;
+            drop(g);
+            if let Data::Text(text) = c.data
+                && minutes > 0
+                && !text.trim().is_empty()
+            {
+                log::info!("password manager clip kept in memory for {minutes} min");
+                self.keep_secret(text, "Password manager".into(), source, minutes);
+            }
+            return;
+        }
         if let Some(s) = &source
             && inner.cfg.is_ignored_app(s)
         {
@@ -439,6 +453,7 @@ impl Daemon {
                 if cfg.privacy.keep_secrets_minutes == 0 {
                     self.secrets.lock().unwrap().clear();
                 }
+                KEEP_CONCEALED.store(cfg.privacy.keep_secrets_minutes > 0, std::sync::atomic::Ordering::Relaxed);
                 g.store.prune(&cfg.history);
                 let fast = cfg.ui.performance.resident();
                 g.cfg = cfg;
@@ -455,6 +470,10 @@ impl Daemon {
         }
     }
 }
+
+/// Whether the clipboard watcher reads clips flagged by password managers.
+static KEEP_CONCEALED_FLAG: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+static KEEP_CONCEALED: &std::sync::atomic::AtomicBool = &KEEP_CONCEALED_FLAG;
 
 struct TrayActions(Arc<Daemon>);
 
@@ -638,7 +657,9 @@ fn main() {
         max_image: cfg.history.max_image_bytes,
         images: cfg.history.save_images,
         respect_hints: cfg.privacy.respect_password_hints,
+        keep_concealed: KEEP_CONCEALED,
     };
+    KEEP_CONCEALED.store(cfg.privacy.keep_secrets_minutes > 0, std::sync::atomic::Ordering::Relaxed);
     let wayland = std::env::var_os("WAYLAND_DISPLAY").is_some();
     let kde = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default().to_uppercase().contains("KDE");
 

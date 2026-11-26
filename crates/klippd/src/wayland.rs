@@ -21,8 +21,12 @@ pub struct Limits {
     pub max_text: usize,
     pub max_image: usize,
     pub images: bool,
-    /// Skip clips flagged by password managers (config `respect_password_hints`).
+    /// Clips flagged by password managers are treated as secrets (config
+    /// `respect_password_hints`).
     pub respect_hints: bool,
+    /// Read flagged clips, to keep them for a while in memory. False while
+    /// secrets are not kept at all: then flagged clips are never read.
+    pub keep_concealed: &'static std::sync::atomic::AtomicBool,
 }
 
 pub type ActiveApp = Arc<dyn Fn() -> Option<String> + Send + Sync>;
@@ -61,8 +65,10 @@ fn handle_selection<O: Proxy + Send + 'static>(
         destroy(&offer);
         return;
     };
-    // A secret marked by a password manager is never read at all.
-    if limits.respect_hints && klipp_core::secrets::concealed(&mimes) {
+    // A secret marked by a password manager is read only when secrets are
+    // kept for a while, and then only as text.
+    let concealed = limits.respect_hints && klipp_core::secrets::concealed(&mimes);
+    if concealed && (image || !limits.keep_concealed.load(std::sync::atomic::Ordering::Relaxed)) {
         log::info!("skipped a clip marked secret by its owner");
         destroy(&offer);
         return;
@@ -92,7 +98,7 @@ fn handle_selection<O: Proxy + Send + 'static>(
                 Err(e) => Data::Text(String::from_utf8_lossy(e.as_bytes()).into_owned()),
             }
         };
-        let _ = captures.send(Capture { data, mimes, source });
+        let _ = captures.send(Capture { data, mimes, source, concealed });
     });
 }
 
