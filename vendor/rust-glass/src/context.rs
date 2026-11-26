@@ -147,6 +147,9 @@ pub enum HostCmd {
     Close,
     /// Move the window with the pointer, from a press on the app's own title area. (klipp fork)
     DragWindow,
+    /// Close the window but keep the process, GPU device, renderer, fonts and
+    /// uploaded images. `Waker::show` opens it again quickly. (klipp fork)
+    Hide,
 }
 
 pub struct ImageUpload {
@@ -268,7 +271,7 @@ impl Context {
 
     pub fn begin_frame(&mut self, size: Vec2, ppp: f32, time: f64, events: &[Event]) {
         // A long idle gap must not turn into one huge animation step.
-        self.dt = ((time - self.time) as f32).clamp(0.0, 1.0 / 24.0);
+        self.dt = ((time - self.time) as f32).clamp(0.0, 1.0 / 24.0) * self.theme.motion_speed.clamp(0.1, 10.0);
         self.time = time;
         self.frame += 1;
         self.ppp = ppp;

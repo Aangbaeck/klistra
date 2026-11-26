@@ -171,12 +171,14 @@ impl Daemon {
         std::thread::spawn(move || {
             // The popup closes after asking; wait until its window is gone and
             // focus is back on the window the user came from.
-            let ui = me.ui.lock().unwrap().map(|(pid, _)| pid);
-            if let Some(pid) = ui {
-                let until = Instant::now() + Duration::from_millis(800);
-                while alive(pid) && Instant::now() < until {
-                    std::thread::sleep(Duration::from_millis(10));
+            // A resident popup only hides, so wait for it to report closed
+            // (UiClosed) rather than for the process to end.
+            let until = Instant::now() + Duration::from_millis(800);
+            while let Some((pid, _)) = *me.ui.lock().unwrap() {
+                if !alive(pid) || Instant::now() >= until {
+                    break;
                 }
+                std::thread::sleep(Duration::from_millis(5));
             }
             std::thread::sleep(Duration::from_millis(delay));
             let active = me.active.lock().unwrap().clone();
@@ -198,6 +200,10 @@ impl Daemon {
 
     /// Opens the popup, or closes it when it is open.
     fn toggle(self: &Arc<Self>) {
+        // Performance mode Fast: the popup is loaded and toggles itself.
+        if poke_resident("toggle") {
+            return;
+        }
         let mut ui = self.ui.lock().unwrap();
         if let Some((pid, started)) = *ui {
             if alive(pid) {
@@ -296,7 +302,12 @@ impl Daemon {
                 let mut g = self.inner.lock().unwrap();
                 g.filter = SecretFilter::new(&cfg.privacy.patterns, cfg.privacy.entropy_check);
                 g.store.prune(&cfg.history);
+                let fast = cfg.ui.performance.resident();
                 g.cfg = cfg;
+                drop(g);
+                if fast {
+                    preload_popup();
+                }
                 log::info!("configuration reloaded");
                 Reply::Ok
             }
@@ -323,6 +334,31 @@ impl dbus::Hooks for DbusHooks {
     }
     fn hotkey_bound(&self, description: String) {
         *self.0.hotkey.lock().unwrap() = description;
+    }
+}
+
+/// Sends a command to a resident popup. True if one is listening.
+fn poke_resident(cmd: &str) -> bool {
+    use std::io::Write;
+    match UnixStream::connect(paths::ui_socket()) {
+        Ok(mut s) => s.write_all(format!("{cmd}\n").as_bytes()).is_ok(),
+        Err(_) => false,
+    }
+}
+
+/// In performance mode Fast, keeps a hidden popup loaded so the first
+/// shortcut press is as fast as the rest.
+fn preload_popup() {
+    if poke_resident("ping") {
+        return;
+    }
+    match std::process::Command::new(ui_binary()).arg("--hidden").spawn() {
+        Ok(mut child) => {
+            std::thread::spawn(move || {
+                let _ = child.wait();
+            });
+        }
+        Err(e) => log::warn!("preloading the popup: {e}"),
     }
 }
 
@@ -457,6 +493,9 @@ fn main() {
         }).unwrap();
     }
 
+    if cfg.ui.performance.resident() {
+        preload_popup();
+    }
     log::info!("klippd {} listening on {}", env!("CARGO_PKG_VERSION"), sock.display());
     for s in listener.incoming().flatten() {
         let d = d.clone();

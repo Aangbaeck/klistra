@@ -1,7 +1,7 @@
 //! Look of the popup: theme from the settings, the backdrop the glass
 //! bends, and small drawing helpers shared by the plugins.
 
-use klipp_core::config::{Config, RenderMode, ThemeMode};
+use klipp_core::config::{Config, Performance, ThemeMode};
 use rust_glass::prelude::*;
 
 pub const ACCENTS: &[(&str, Color)] = &[
@@ -58,9 +58,14 @@ pub fn apply(ctx: &mut Context, cfg: &Config, dark: bool) {
     t.accent = accent(&cfg.ui.accent);
     t.frost = cfg.ui.frost.clamp(0.0, 1.0);
     t.high_contrast = cfg.ui.high_contrast;
-    let lite = cfg.ui.mode == RenderMode::Lite;
-    t.reduce_transparency = lite;
-    t.reduce_motion = lite;
+    let (reduce, speed) = match cfg.ui.performance {
+        Performance::Fast => (true, 2.2),
+        Performance::Balanced => (false, 1.7),
+        Performance::Pretty => (false, 1.3),
+    };
+    t.reduce_transparency = false;
+    t.reduce_motion = reduce;
+    t.motion_speed = speed * cfg.ui.animation_speed.clamp(0.25, 4.0);
     t.body = cfg.ui.font_size.clamp(11.0, 20.0);
     t.caption = (t.body - 2.0).max(10.0);
     t.spacing = 6.0;
@@ -83,7 +88,7 @@ pub struct Body {
 
 impl Body {
     pub fn from(cfg: &Config) -> Body {
-        let glass = cfg.ui.window_glass && cfg.ui.mode == RenderMode::Full;
+        let glass = cfg.ui.window_glass;
         Body { glass, radius: if glass { cfg.ui.corner_radius.clamp(0.0, 40.0) } else { 0.0 }, opacity: cfg.ui.window_opacity.clamp(0.3, 1.0) }
     }
 }

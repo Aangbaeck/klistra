@@ -5,7 +5,11 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use klipp_core::config::{Config, RenderMode};
+use klipp_core::config::Config;
+use std::io::{BufRead, Write};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, Sender, channel};
 use klipp_core::ipc::{self, Content, Reply, Request, Status};
 use klipp_core::{Clip, paths};
 use rust_glass::context::HostCmd;
@@ -51,6 +55,12 @@ pub struct KlippApp {
     first: bool,
     /// Capture mode: no daemon, no closing.
     offline: bool,
+    /// Performance mode Fast: hide instead of exiting.
+    resident: bool,
+    visible: Arc<AtomicBool>,
+    remote: Option<Receiver<Remote>>,
+    /// Time of the first frame after opening, for the opening animation.
+    opened_at: Option<f64>,
 }
 
 fn fetch() -> Option<(Vec<Clip>, Status, PathBuf)> {
@@ -82,40 +92,105 @@ fn send_later(req: Request) {
     });
 }
 
-pub fn run(page: Page) -> Result<(), String> {
+/// Sends a command to a resident popup. True if one answered.
+pub fn poke_resident(cmd: &str) -> bool {
+    match std::os::unix::net::UnixStream::connect(paths::ui_socket()) {
+        Ok(mut s) => s.write_all(format!("{cmd}\n").as_bytes()).is_ok(),
+        Err(_) => false,
+    }
+}
+
+/// Commands from the resident socket to the app.
+enum Remote {
+    Hide,
+}
+
+/// Listens on the resident socket. While the window is hidden the app gets
+/// no frames, so showing goes straight to the waker.
+fn listen(waker: rust_glass::app::Waker, visible: Arc<AtomicBool>, tx: Sender<Remote>) {
+    let path = paths::ui_socket();
+    let _ = std::fs::remove_file(&path);
+    let listener = match std::os::unix::net::UnixListener::bind(&path) {
+        Ok(l) => l,
+        Err(e) => {
+            log::error!("resident socket: {e}");
+            return;
+        }
+    };
+    use std::os::unix::fs::PermissionsExt;
+    let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+    std::thread::Builder::new()
+        .name("klipp-resident".into())
+        .spawn(move || {
+            for conn in listener.incoming().flatten() {
+                let mut line = String::new();
+                let _ = std::io::BufReader::new(conn).read_line(&mut line);
+                match line.trim() {
+                    "toggle" if visible.load(Ordering::SeqCst) => {
+                        let _ = tx.send(Remote::Hide);
+                        waker.wake();
+                    }
+                    "toggle" | "show" => waker.show(),
+                    "quit" => {
+                        let _ = std::fs::remove_file(paths::ui_socket());
+                        std::process::exit(0);
+                    }
+                    _ => {}
+                }
+            }
+        })
+        .unwrap();
+}
+
+pub fn run(page: Page, hidden: bool) -> Result<(), String> {
     let pid = std::process::id();
+    let cfg = Config::load();
+    // A resident popup is already loaded: let it open (or close) instead.
+    if !hidden && page == Page::Main && poke_resident("toggle") {
+        return Ok(());
+    }
+    let resident = cfg.ui.performance.resident() || hidden;
     let mut daemon_ok = true;
-    match ipc::send(&Request::UiOpened { pid }) {
-        Ok(Reply::Error { message }) if message == "already_open" => return Ok(()),
-        Ok(_) => {}
-        Err(_) => {
-            // Not running: start it and give it a moment.
-            start_daemon(false);
-            std::thread::sleep(Duration::from_millis(400));
-            daemon_ok = ipc::send(&Request::UiOpened { pid }).is_ok();
+    if hidden {
+        daemon_ok = ipc::send(&Request::Status).is_ok();
+    } else {
+        match ipc::send(&Request::UiOpened { pid }) {
+            Ok(Reply::Error { message }) if message == "already_open" => return Ok(()),
+            Ok(_) => {}
+            Err(_) => {
+                // Not running: start it and give it a moment.
+                start_daemon(false);
+                std::thread::sleep(Duration::from_millis(400));
+                daemon_ok = ipc::send(&Request::UiOpened { pid }).is_ok();
+            }
         }
     }
-    let cfg = Config::load();
     let (clips, status, data_dir) = fetch().unwrap_or_else(|| (Vec::new(), Status::default(), paths::data_dir()));
     let page = if !cfg.onboarded && page == Page::Main { Page::Onboarding } else { page };
-    let lite = cfg.ui.mode == RenderMode::Lite;
+    let body = style::Body::from(&cfg);
     let options = Options {
         title: "klipp".into(),
         size: (cfg.ui.width.clamp(320.0, 1200.0), cfg.ui.height.clamp(360.0, 1400.0)),
         min_size: (320.0, 360.0),
         vsync: true,
-        low_power: lite,
+        low_power: cfg.ui.low_power_gpu,
         decorations: false,
         always_on_top: true,
         resizable: false,
         app_id: Some("klipp".into()),
-        transparent: style::Body::from(&cfg).glass,
-        blur_behind: Some(style::Body::from(&cfg).radius).filter(|_| style::Body::from(&cfg).glass),
+        transparent: body.glass,
+        blur_behind: body.glass.then_some(body.radius),
+        start_hidden: hidden,
         position: None,
     };
-    let app = KlippApp::new(page, cfg, clips, status, data_dir, daemon_ok);
+    let mut app = KlippApp::new(page, cfg, clips, status, data_dir, daemon_ok);
+    app.resident = resident;
+    app.visible.store(!hidden, Ordering::SeqCst);
     let r = rust_glass::run(options, app);
     let _ = ipc::send_with_timeout(&Request::UiClosed { pid }, Duration::from_millis(300));
+    if resident {
+        let _ = std::fs::remove_file(paths::ui_socket());
+    }
     r
 }
 
@@ -148,12 +223,15 @@ impl KlippApp {
             closing: false,
             first: true,
             offline: false,
+            resident: false,
+            visible: Arc::new(AtomicBool::new(true)),
+            remote: None,
+            opened_at: None,
         }
     }
 
     fn tabs(&self) -> Vec<&'static str> {
-        let lite = self.cfg.ui.mode == RenderMode::Lite;
-        self.cfg.plugins.ordered().into_iter().filter(|id| self.cfg.plugins.enabled(id) && !(lite && *id == "gifs")).collect()
+        self.cfg.plugins.ordered().into_iter().filter(|id| self.cfg.plugins.enabled(id)).collect()
     }
 
     fn refresh(&mut self) {
@@ -187,7 +265,35 @@ impl KlippApp {
         }
         self.closing = true;
         self.save_now();
-        ctx.host.push(HostCmd::Close);
+        // Stay loaded only while the mode is still Fast; a change in the
+        // settings takes effect here.
+        if self.resident && self.cfg.ui.performance.resident() {
+            self.visible.store(false, Ordering::SeqCst);
+            ctx.host.push(HostCmd::Hide);
+            send_later(Request::UiClosed { pid: std::process::id() });
+        } else {
+            ctx.host.push(HostCmd::Close);
+        }
+    }
+
+    /// Back to a fresh popup, for each show of a resident one.
+    fn reset(&mut self) {
+        self.cfg = Config::load();
+        self.dark = style::is_dark(&self.cfg);
+        self.refresh();
+        self.page = if self.cfg.onboarded { Page::Main } else { Page::Onboarding };
+        let start = self.cfg.plugins.start_tab.clone();
+        self.tab = self.tabs().into_iter().find(|t| *t == start).unwrap_or("history");
+        self.query.clear();
+        self.last_query = "\u{0}".into();
+        self.picker = None;
+        self.edit = None;
+        self.edit_open = false;
+        self.actions.clear();
+        self.had_focus = false;
+        self.closing = false;
+        self.first = true;
+        self.opened_at = None;
     }
 
     /// Takes the keys the app handles before the search field sees them.
@@ -414,15 +520,34 @@ impl App for KlippApp {
     fn setup(&mut self, ctx: &mut Context) {
         ctx.tab_moves_focus = false;
         self.images = Some(Images::new(ctx.waker.clone()));
+        if self.resident
+            && let Some(w) = ctx.waker.clone()
+        {
+            let (tx, rx) = channel();
+            listen(w, self.visible.clone(), tx);
+            self.remote = Some(rx);
+        }
+    }
+
+    fn shown(&mut self, _ctx: &mut Context) {
+        self.visible.store(true, Ordering::SeqCst);
+        self.reset();
+        send_later(Request::UiOpened { pid: std::process::id() });
     }
 
     fn update(&mut self, ctx: &mut Context, _: &FrameInfo) {
         if let Some(images) = &mut self.images {
             images.poll(ctx);
         }
+        if let Some(rx) = &self.remote
+            && let Ok(Remote::Hide) = rx.try_recv()
+        {
+            self.close(ctx);
+        }
         style::apply(ctx, &self.cfg, self.dark);
         let body = style::Body::from(&self.cfg);
         style::backdrop(ctx, &body);
+        let opened_at = *self.opened_at.get_or_insert(ctx.time);
 
         if ctx.input.focused {
             self.had_focus = true;
@@ -595,6 +720,21 @@ impl App for KlippApp {
 
         self.footer(ctx, footer);
         self.handle_actions(ctx);
+
+        // Pretty: content fades in from the window's own color in 160 ms.
+        if self.cfg.ui.performance == klipp_core::config::Performance::Pretty && !self.offline {
+            let t = ((ctx.time - opened_at) as f32 * self.cfg.ui.animation_speed.clamp(0.25, 4.0) / 0.16).clamp(0.0, 1.0);
+            if t < 1.0 {
+                let e = 1.0 - (1.0 - t) * (1.0 - t);
+                let veil = if ctx.theme.dark { Color::hex(0x12151E) } else { Color::hex(0xEEF1F7) };
+                let layer = ctx.layer(Id::new("intro"), Order::Tooltip);
+                let screen = ctx.screen;
+                let radius = body.radius;
+                let a = (1.0 - e) * if body.glass { body.opacity } else { 1.0 };
+                ctx.painter(layer, screen).fill(screen, Corner::Radius(radius), veil.alpha(a));
+                ctx.request_repaint();
+            }
+        }
 
         // Save settings shortly after the last change.
         let now = ctx.time;

@@ -14,3 +14,5 @@ Changes, all marked `(klipp fork)` in the source:
 - `TextStyle::emoji()` and `TextEngine::emoji`: shape with a color emoji font first (Noto Color Emoji, Twemoji, ...).
 - `Options::transparent` and `Options::blur_behind`: a transparent surface (premultiplied alpha) and, on KDE Plasma Wayland, KWin blur behind a rounded region (`kwin_blur.rs`). The scene texture is `Rgba16Float` instead of `Rgb10a2Unorm` so alpha survives to the present pass, which now writes the scene's alpha.
 - `HostCmd::DragWindow` / `Context::drag_window()`: move an undecorated window with the pointer.
+- Resident windows: `HostCmd::Hide` closes the window but parks the GPU device and renderer; `Waker::show()` reopens on them and calls the new `App::shown`. `Options::start_hidden` sets everything up without a window. Startup stages are logged under `rust_glass::startup`.
+- `Theme::motion_speed` scales the frame time seen by every spring, so all animations speed up or slow down together.

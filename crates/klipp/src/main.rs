@@ -59,8 +59,13 @@ fn ctl(req: Request) {
 fn main() {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn")).init();
     let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut hidden = false;
     let page = match args.first().map(String::as_str) {
         None => app::Page::Main,
+        Some("--hidden") => {
+            hidden = true;
+            app::Page::Main
+        }
         Some("settings") => app::Page::Settings,
         Some("setup" | "onboarding") => app::Page::Onboarding,
         Some("-h" | "--help" | "help") => {
@@ -81,7 +86,13 @@ fn main() {
             println!("klipp {}", env!("CARGO_PKG_VERSION"));
             return;
         }
-        Some("toggle") => return ctl(Request::Toggle),
+        Some("toggle") => {
+            // A loaded popup toggles directly, without a round trip.
+            if !app::poke_resident("toggle") {
+                ctl(Request::Toggle);
+            }
+            return;
+        }
         Some("pause") => return ctl(Request::SetPaused { paused: true }),
         Some("resume") => return ctl(Request::SetPaused { paused: false }),
         Some("status") => return ctl(Request::Status),
@@ -108,7 +119,7 @@ fn main() {
             std::process::exit(2);
         }
     };
-    if let Err(e) = app::run(page) {
+    if let Err(e) = app::run(page, hidden) {
         eprintln!("klipp: {e}");
         std::process::exit(1);
     }

@@ -16,6 +16,8 @@ pub struct Theme {
     pub reduce_transparency: bool,
     pub reduce_motion: bool,
     pub high_contrast: bool,
+    /// Speed of every animation: 1 is normal, 2 twice as fast. (klipp fork)
+    pub motion_speed: f32,
 
     pub regular: Material,
     pub clear: Material,
@@ -41,6 +43,7 @@ impl Default for Theme {
             reduce_transparency: false,
             reduce_motion: false,
             high_contrast: false,
+            motion_speed: 1.0,
             regular: Material::REGULAR,
             clear: Material::CLEAR,
             thick: Material::THICK,

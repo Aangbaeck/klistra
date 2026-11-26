@@ -35,6 +35,8 @@ pub trait App {
     fn update(&mut self, ctx: &mut Context, info: &FrameInfo);
     /// A file was dropped on the window.
     fn file_dropped(&mut self, _ctx: &mut Context, _path: &std::path::Path) {}
+    /// The window was opened again after `HostCmd::Hide`, before its first frame. (klipp fork)
+    fn shown(&mut self, _ctx: &mut Context) {}
 }
 
 #[derive(Clone, Debug)]
@@ -58,6 +60,9 @@ pub struct Options {
     /// On KDE Plasma (Wayland), blur the desktop behind the window inside a
     /// rounded rectangle with this corner radius in points. (klipp fork)
     pub blur_behind: Option<f32>,
+    /// Start without a window: set up the GPU, renderer and fonts, call
+    /// `App::setup`, and wait for `Waker::show`. (klipp fork)
+    pub start_hidden: bool,
     /// Top left corner in logical points on the virtual desktop. `None` centers
     /// the window on its monitor. Wayland compositors ignore it. (klipp fork)
     pub position: Option<(f32, f32)>,
@@ -77,6 +82,7 @@ impl Default for Options {
             app_id: None,
             transparent: false,
             blur_behind: None,
+            start_hidden: false,
             position: None,
         }
     }
@@ -112,6 +118,7 @@ pub fn run_ui(
 pub enum UserEvent {
     Access(accesskit_winit::Event),
     Wake,
+    Show,
 }
 
 impl From<accesskit_winit::Event> for UserEvent {
@@ -127,6 +134,11 @@ pub struct Waker(EventLoopProxy<UserEvent>);
 impl Waker {
     pub fn wake(&self) {
         let _ = self.0.send_event(UserEvent::Wake);
+    }
+
+    /// Opens the window again after `HostCmd::Hide`. Does nothing while open.
+    pub fn show(&self) {
+        let _ = self.0.send_event(UserEvent::Show);
     }
 }
 
@@ -164,13 +176,18 @@ struct Host<A: App> {
     redraw: bool,
     was_animating: bool,
     error: Option<String>,
+    /// GPU device and renderer kept while the window is hidden. (klipp fork)
+    parked: Option<(Gpu, Renderer, wgpu::TextureFormat)>,
+    set_up: bool,
 }
 
 /// Open a window and run `app` until it closes.
 pub fn run(options: Options, app: impl App + 'static) -> Result<(), String> {
     let start = Instant::now();
     let el = EventLoop::<UserEvent>::with_user_event().build().map_err(|e| e.to_string())?;
+    log::info!(target: "rust_glass::startup", "event loop {:.1} ms", start.elapsed().as_secs_f64() * 1000.0);
     let mut ctx = Context::new();
+    log::info!(target: "rust_glass::startup", "fonts loaded {:.1} ms", start.elapsed().as_secs_f64() * 1000.0);
     ctx.waker = Some(Waker(el.create_proxy()));
     let mut host = Host {
         app,
@@ -186,6 +203,8 @@ pub fn run(options: Options, app: impl App + 'static) -> Result<(), String> {
         redraw: true,
         was_animating: false,
         error: None,
+        parked: None,
+        set_up: false,
     };
     el.run_app(&mut host).map_err(|e| e.to_string())?;
     match host.error {
@@ -226,21 +245,34 @@ impl<A: App> Host<A> {
             None => attrs,
         };
         let window = Arc::new(el.create_window(attrs).map_err(|e| e.to_string())?);
+        log::info!(target: "rust_glass::startup", "window {:.1} ms", self.start.elapsed().as_secs_f64() * 1000.0);
         // Must exist before the window is shown.
         let access = accesskit_winit::Adapter::with_event_loop_proxy(el, &window, self.proxy.clone());
         if o.position.is_none() {
             fit_on_screen(&window);
         }
-        let instance = Gpu::instance();
-        let surface = instance.create_surface(window.clone()).map_err(|e| e.to_string())?;
-        let gpu = Gpu::new(instance, Some(&surface), o.low_power)?;
+        let parked = self.parked.take();
+        let (surface, gpu) = match parked.as_ref() {
+            Some((gpu, _, _)) => (gpu.instance.create_surface(window.clone()).map_err(|e| e.to_string())?, None),
+            None => {
+                let instance = Gpu::instance();
+                let surface = instance.create_surface(window.clone()).map_err(|e| e.to_string())?;
+                let gpu = Gpu::new(instance, Some(&surface), o.low_power)?;
+                (surface, Some(gpu))
+            }
+        };
+        let (gpu, parked_renderer, parked_format) = match (gpu, parked) {
+            (Some(g), _) => (g, None, None),
+            (None, Some((g, r, f))) => (g, Some(r), Some(f)),
+            (None, None) => unreachable!(),
+        };
         let caps = surface.get_capabilities(&gpu.adapter);
-        let format = caps
+        let format = parked_format.filter(|f| caps.formats.contains(f)).unwrap_or_else(|| caps
             .formats
             .iter()
             .copied()
             .find(|f| matches!(f, wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Rgba8Unorm))
-            .unwrap_or(caps.formats[0]);
+            .unwrap_or(caps.formats[0]));
         let size = window.inner_size();
         let mut config = surface
             .get_default_config(&gpu.adapter, size.width.max(1), size.height.max(1))
@@ -259,7 +291,12 @@ impl<A: App> Host<A> {
             }
         }
         surface.configure(&gpu.device, &config);
-        let renderer = Renderer::new(&gpu, format);
+        log::info!(target: "rust_glass::startup", "gpu device {:.1} ms", self.start.elapsed().as_secs_f64() * 1000.0);
+        let renderer = match parked_renderer {
+            Some(r) if parked_format == Some(format) => r,
+            _ => Renderer::new(&gpu, format),
+        };
+        log::info!(target: "rust_glass::startup", "renderer {:.1} ms", self.start.elapsed().as_secs_f64() * 1000.0);
         log::info!("rendering on {}", gpu.describe());
         #[cfg(target_os = "linux")]
         let _blur = o.blur_behind.and_then(|r| crate::kwin_blur::apply(&window, r));
@@ -275,6 +312,48 @@ impl<A: App> Host<A> {
             #[cfg(target_os = "linux")]
             _blur,
         })
+    }
+
+    /// Creates the window (reusing a parked GPU device), runs `setup` the first
+    /// time and `shown` after a hide, draws the first frame and shows it.
+    fn open(&mut self, el: &ActiveEventLoop) {
+        let t0 = Instant::now();
+        match self.create(el) {
+            Ok(l) => {
+                self.live = Some(l);
+                if self.set_up {
+                    self.app.shown(&mut self.ctx);
+                } else {
+                    self.app.setup(&mut self.ctx);
+                    self.set_up = true;
+                }
+                self.frame();
+                if let Some(l) = &self.live {
+                    l.window.set_visible(true);
+                    l.window.focus_window();
+                }
+                log::info!(target: "rust_glass::startup", "first frame shown {:.1} ms", self.start.elapsed().as_secs_f64() * 1000.0);
+                log::info!(target: "rust_glass::startup", "window opened in {:.1} ms", t0.elapsed().as_secs_f64() * 1000.0);
+                self.redraw = true;
+            }
+            Err(e) => {
+                self.error = Some(e);
+                el.exit();
+            }
+        }
+    }
+
+    /// Closes the window and keeps the GPU device and renderer for the next
+    /// `show`. (klipp fork)
+    fn hide(&mut self) {
+        if let Some(l) = self.live.take() {
+            let Live { window, gpu, surface, config, renderer, .. } = l;
+            drop(surface);
+            drop(window);
+            self.parked = Some((gpu, renderer, config.format));
+            self.ctx.ime = None;
+            self.events.clear();
+        }
     }
 
     fn frame(&mut self) {
@@ -399,12 +478,18 @@ impl<A: App> Host<A> {
 }
 
 impl<A: App> ApplicationHandler<UserEvent> for Host<A> {
-    fn user_event(&mut self, _: &ActiveEventLoop, ev: UserEvent) {
+    fn user_event(&mut self, el: &ActiveEventLoop, ev: UserEvent) {
         use accesskit_winit::WindowEvent as W;
         let ev = match ev {
             UserEvent::Access(ev) => ev,
             UserEvent::Wake => {
                 self.redraw = true;
+                return;
+            }
+            UserEvent::Show => {
+                if self.live.is_none() && self.set_up {
+                    self.open(el);
+                }
                 return;
             }
         };
@@ -421,25 +506,30 @@ impl<A: App> ApplicationHandler<UserEvent> for Host<A> {
     }
 
     fn resumed(&mut self, el: &ActiveEventLoop) {
-        if self.live.is_some() {
+        if self.live.is_some() || self.set_up {
             return;
         }
-        match self.create(el) {
-            Ok(l) => {
-                self.live = Some(l);
-                self.app.setup(&mut self.ctx);
-                self.frame();
-                if let Some(l) = &self.live {
-                    l.window.set_visible(true);
+        if self.options.start_hidden {
+            // Warm up everything except the window, so the first show is fast.
+            match Gpu::new(Gpu::instance(), None, self.options.low_power) {
+                Ok(gpu) => {
+                    let format = wgpu::TextureFormat::Bgra8Unorm;
+                    let renderer = Renderer::new(&gpu, format);
+                    self.parked = Some((gpu, renderer, format));
+                    self.app.setup(&mut self.ctx);
+                    self.set_up = true;
+                    log::info!(target: "rust_glass::startup", "ready, hidden {:.1} ms", self.start.elapsed().as_secs_f64() * 1000.0);
                 }
-                self.redraw = true;
+                Err(e) => {
+                    self.error = Some(e);
+                    el.exit();
+                }
             }
-            Err(e) => {
-                self.error = Some(e);
-                el.exit();
-            }
+            return;
         }
+        self.open(el);
     }
+
 
     fn window_event(&mut self, el: &ActiveEventLoop, _: WindowId, ev: WindowEvent) {
         if let Some(l) = &mut self.live {
@@ -550,6 +640,7 @@ impl<A: App> ApplicationHandler<UserEvent> for Host<A> {
                         let _ = l.window.drag_window();
                     }
                 }
+                HostCmd::Hide => self.hide(),
             }
         }
     }
@@ -576,6 +667,7 @@ impl<A: App> ApplicationHandler<UserEvent> for Host<A> {
                         let _ = l.window.drag_window();
                     }
                 }
+                HostCmd::Hide => self.hide(),
             }
         }
         let Some(live) = &mut self.live else { return };

@@ -2,7 +2,7 @@
 //! plugin draws its own section. Changes are saved shortly after they are
 //! made and the daemon is told to reload.
 
-use klipp_core::config::{Config, PasteKey, RenderMode, ThemeMode};
+use klipp_core::config::{Config, PasteKey, Performance, ThemeMode};
 use klipp_core::formats::BUILTINS;
 use klipp_core::ipc::Status;
 use klipp_core::rules::{self, Rule};
@@ -300,14 +300,21 @@ pub fn show(ui: &mut Ui, cfg: &mut Config, plugins: &mut [Box<dyn Plugin>], st: 
         // ----- Appearance -----
         ui.collapsing("Appearance", |ui| {
             let u = &mut cfg.ui;
-            let mut mode = if u.mode == RenderMode::Full { 0 } else { 1 };
-            Row { icon: None, title: "Mode" }.show(ui, |ui| {
-                if ui.add(Segmented::new(&mut mode, &["Full glass", "Light"]).fit()).changed() {
-                    u.mode = if mode == 0 { RenderMode::Full } else { RenderMode::Lite };
+            let modes = [Performance::Fast, Performance::Balanced, Performance::Pretty];
+            let mut mode = modes.iter().position(|m| *m == u.performance).unwrap_or(1);
+            Row { icon: None, title: "Performance" }.show(ui, |ui| {
+                if ui.add(Segmented::new(&mut mode, &["Fast", "Balanced", "Pretty"]).fit()).changed() {
+                    u.performance = modes[mode];
                     *c = true;
                 }
             });
-            ui.caption("Light uses the integrated GPU, less transparency and motion, and hides the GIF tab.");
+            ui.caption(match u.performance {
+                Performance::Fast => "Fast: the popup stays loaded in the background and opens in a few milliseconds. Short animations. Uses some extra memory while hidden.",
+                Performance::Balanced => "Balanced: started on each use and gone afterwards. Quick animations.",
+                Performance::Pretty => "Pretty: started on each use, liquid animations and a short opening animation.",
+            });
+            Row { icon: None, title: "Animation speed" }.show(ui, |ui| *c |= ui.add(Slider::new(&mut u.animation_speed, 0.5..=3.0).width(150.0)).changed());
+            toggle_row(ui, "Prefer the integrated GPU", &mut u.low_power_gpu, c);
             let themes = [ThemeMode::Auto, ThemeMode::Light, ThemeMode::Dark];
             let mut t = themes.iter().position(|x| *x == u.theme).unwrap_or(0);
             Row { icon: None, title: "Theme" }.show(ui, |ui| {

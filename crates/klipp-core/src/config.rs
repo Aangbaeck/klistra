@@ -200,13 +200,26 @@ impl Formats {
     }
 }
 
+/// How the popup trades speed for looks.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
-pub enum RenderMode {
-    /// Glass effects.
-    Full,
-    /// Integrated GPU, reduced transparency and motion, no GIF tab.
-    Lite,
+pub enum Performance {
+    /// The popup process stays loaded between uses (GPU device, fonts and
+    /// thumbnails kept), so it opens in a few milliseconds. Short, damped
+    /// animations. Costs some memory while hidden.
+    #[serde(alias = "lite")]
+    Fast,
+    /// Started on each use and gone afterwards. Quick animations.
+    Balanced,
+    /// Started on each use, full liquid animations and an opening animation.
+    #[serde(alias = "full")]
+    Pretty,
+}
+
+impl Performance {
+    pub fn resident(self) -> bool {
+        self == Performance::Fast
+    }
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -220,7 +233,12 @@ pub enum ThemeMode {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Ui {
-    pub mode: RenderMode,
+    #[serde(alias = "mode")]
+    pub performance: Performance,
+    /// Extra factor on animation speed, on top of the performance mode.
+    pub animation_speed: f32,
+    /// Prefer the integrated GPU on machines with two.
+    pub low_power_gpu: bool,
     pub theme: ThemeMode,
     pub accent: String,
     pub width: f32,
@@ -249,7 +267,9 @@ pub struct Ui {
 impl Default for Ui {
     fn default() -> Self {
         Self {
-            mode: RenderMode::Full,
+            performance: Performance::Balanced,
+            animation_speed: 1.0,
+            low_power_gpu: false,
             theme: ThemeMode::Auto,
             accent: "blue".into(),
             width: 400.0,
@@ -549,6 +569,9 @@ mod tests {
         assert_eq!(c.history.max_items, 7);
         assert!(c.history.save_images);
         assert!(c.plugins.emoji.enabled);
+        // Files from before the performance modes still load.
+        let old: Config = toml::from_str("[ui]\nmode = \"full\"\n").unwrap();
+        assert_eq!(old.ui.performance, Performance::Pretty);
         assert_eq!(c.plugins.ordered()[0], "history");
     }
 

@@ -33,6 +33,11 @@ pub fn cache_dir() -> PathBuf {
     xdg("XDG_CACHE_HOME", ".cache").join("klipp")
 }
 
+/// Socket of a resident popup (performance mode Fast), `$XDG_RUNTIME_DIR/klipp-ui.sock`.
+pub fn ui_socket() -> PathBuf {
+    socket().with_file_name("klipp-ui.sock")
+}
+
 /// The daemon's socket, `$XDG_RUNTIME_DIR/klipp.sock`.
 pub fn socket() -> PathBuf {
     match std::env::var_os("XDG_RUNTIME_DIR") {
