@@ -1,29 +1,41 @@
-//! The history on disk: `history.json` plus one PNG per image clip.
+//! The history on disk: an SQLite database with a full text index, plus one
+//! PNG per image clip.
 //!
-//! With a hundred clips the whole file is a few hundred kilobytes, so it is
-//! rewritten on each change (atomically, through a temporary file) instead of
-//! keeping a database. Writes are cheap enough that the daemon does them
-//! right away, which also means a crash loses nothing.
+//! Every clip is written to disk when it arrives. Only the newest few
+//! (`history.memory_items`) are also kept whole in memory; lists and search
+//! results carry short previews, and the whole text is read from disk when a
+//! clip is pasted or edited.
+//!
+//! Search uses an FTS5 index with the trigram tokenizer over the text, the
+//! text found in images (OCR) and the source app, so any substring of three
+//! or more characters is found through the index, case-insensitively.
+//! Shorter words fall back to a scan, which is still quick at these sizes.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use serde::{Deserialize, Serialize};
+use rusqlite::{Connection, OptionalExtension, Row, params};
+use serde::Deserialize;
 
 use crate::clip::{Clip, ClipData, content_hash};
 use crate::config;
 
-#[derive(Default, Serialize, Deserialize)]
-struct File {
-    next_id: u64,
-    clips: Vec<Clip>,
-}
+/// Characters of text carried in lists and search results.
+pub const PREVIEW_CHARS: usize = 600;
+
+const COLS: &str = "id, kind, text, file, width, height, bytes, hash, created, last_used, uses, pinned, pin_order, source, ocr";
 
 pub struct Store {
     dir: PathBuf,
-    next_id: u64,
-    /// Newest first among unpinned; pinned clips are kept in the same list.
-    clips: Vec<Clip>,
+    db: Connection,
+    /// Newest clips, whole, newest first.
+    cache: Vec<Clip>,
+    memory_items: usize,
+    /// Highest `last_used` and `id` so far, so inserts need no scans.
+    clock: i64,
+    next_id: i64,
+    /// Unpinned clips, kept up to date so pruning needs no count.
+    unpinned: i64,
 }
 
 /// What `add` did.
@@ -34,26 +46,193 @@ pub enum Added {
     Existing(u64),
 }
 
+fn row_full(r: &Row) -> rusqlite::Result<Clip> {
+    row(r, false)
+}
+
+/// A clip from a row of `COLS`. With `preview`, the text column holds a
+/// preview and an extra column says whether it was cut.
+fn row(r: &Row, preview: bool) -> rusqlite::Result<Clip> {
+    let kind: String = r.get(1)?;
+    let data = if kind == "image" {
+        ClipData::Image {
+            file: r.get(3)?,
+            width: r.get::<_, i64>(4)? as u32,
+            height: r.get::<_, i64>(5)? as u32,
+            bytes: r.get::<_, i64>(6)? as usize,
+        }
+    } else {
+        ClipData::Text { text: r.get::<_, Option<String>>(2)?.unwrap_or_default() }
+    };
+    Ok(Clip {
+        id: r.get::<_, i64>(0)? as u64,
+        data,
+        hash: r.get::<_, i64>(7)? as u64,
+        created: r.get(8)?,
+        last_used: r.get(9)?,
+        uses: r.get::<_, i64>(10)? as u32,
+        pinned: r.get::<_, i64>(11)? != 0,
+        pin_order: r.get(12)?,
+        source: r.get(13)?,
+        ocr: r.get(14)?,
+        truncated: if preview { r.get::<_, Option<i64>>(15)?.unwrap_or(0) != 0 } else { false },
+    })
+}
+
+/// `COLS` with the text cut to a preview, plus the "was cut" flag.
+fn preview_cols(p: &str) -> String {
+    format!(
+        "{p}id, {p}kind, substr({p}text, 1, {n}), {p}file, {p}width, {p}height, {p}bytes, {p}hash, {p}created, {p}last_used, {p}uses, {p}pinned, {p}pin_order, {p}source, substr({p}ocr, 1, {n}), length({p}text) > {n}",
+        n = PREVIEW_CHARS
+    )
+}
+
+/// Pinned first in their order, then newest first.
+fn sort(v: &mut [Clip]) {
+    v.sort_by(|a, b| match (a.pinned, b.pinned) {
+        (true, true) => a.pin_order.cmp(&b.pin_order),
+        (true, false) => std::cmp::Ordering::Less,
+        (false, true) => std::cmp::Ordering::Greater,
+        (false, false) => b.last_used.cmp(&a.last_used).then(b.id.cmp(&a.id)),
+    });
+}
+
 impl Store {
     pub fn open(dir: &Path) -> Store {
+        Self::try_open(dir).unwrap_or_else(|e| {
+            log::error!("opening the history database: {e}; using a temporary one");
+            let db = Connection::open_in_memory().expect("sqlite");
+            let mut s = Store { dir: dir.to_path_buf(), db, cache: Vec::new(), memory_items: 10, clock: 0, next_id: 1, unpinned: 0 };
+            s.schema().expect("schema");
+            s
+        })
+    }
+
+    fn try_open(dir: &Path) -> rusqlite::Result<Store> {
         let _ = fs::create_dir_all(dir.join("images"));
         // The history is private: only the owner may read it.
         private(dir, 0o700);
         private(&dir.join("images"), 0o700);
-        private(&dir.join("history.json"), 0o600);
-        let file: File = fs::read(dir.join("history.json"))
-            .ok()
-            .and_then(|b| match serde_json::from_slice(&b) {
-                Ok(f) => Some(f),
-                Err(e) => {
-                    log::error!("history.json is unreadable ({e}); starting empty and keeping a backup");
-                    let _ = fs::copy(dir.join("history.json"), dir.join("history.json.broken"));
-                    None
-                }
-            })
+        let path = dir.join("history.db");
+        if !path.exists() {
+            let _ = write_private(&path, b"");
+        }
+        private(&path, 0o600);
+        let db = Connection::open(&path)?;
+        // Small page cache: the daemon stays lean, the OS caches the file.
+        db.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA cache_size = -512; PRAGMA temp_store = MEMORY; PRAGMA busy_timeout = 2000;")?;
+        let mut s = Store { dir: dir.to_path_buf(), db, cache: Vec::new(), memory_items: 10, clock: 0, next_id: 1, unpinned: 0 };
+        s.schema()?;
+        s.migrate_json();
+        s.load_counters();
+        s.reload_cache();
+        Ok(s)
+    }
+
+    fn load_counters(&mut self) {
+        let (clock, id, unpinned): (i64, i64, i64) = self
+            .db
+            .query_row("SELECT coalesce(max(last_used), 0), coalesce(max(id), 0), coalesce(sum(NOT pinned), 0) FROM clips", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .unwrap_or((0, 0, 0));
+        self.clock = clock;
+        self.next_id = id + 1;
+        self.unpinned = unpinned;
+    }
+
+    fn schema(&mut self) -> rusqlite::Result<()> {
+        self.db.execute_batch(
+            "CREATE TABLE IF NOT EXISTS clips (
+                id INTEGER PRIMARY KEY,
+                kind TEXT NOT NULL,
+                text TEXT,
+                file TEXT,
+                width INTEGER NOT NULL DEFAULT 0,
+                height INTEGER NOT NULL DEFAULT 0,
+                bytes INTEGER NOT NULL DEFAULT 0,
+                hash INTEGER NOT NULL,
+                created INTEGER NOT NULL,
+                last_used INTEGER NOT NULL,
+                uses INTEGER NOT NULL DEFAULT 0,
+                pinned INTEGER NOT NULL DEFAULT 0,
+                pin_order INTEGER NOT NULL DEFAULT 0,
+                source TEXT,
+                ocr TEXT
+            );
+            CREATE INDEX IF NOT EXISTS clips_hash ON clips(hash);
+            CREATE INDEX IF NOT EXISTS clips_order ON clips(pinned, last_used);
+            CREATE INDEX IF NOT EXISTS clips_used ON clips(last_used);
+            CREATE VIRTUAL TABLE IF NOT EXISTS clips_fts USING fts5(
+                text, ocr, source, content='clips', content_rowid='id', tokenize='trigram'
+            );
+            CREATE TRIGGER IF NOT EXISTS clips_ai AFTER INSERT ON clips BEGIN
+                INSERT INTO clips_fts(rowid, text, ocr, source) VALUES (new.id, new.text, new.ocr, new.source);
+            END;
+            CREATE TRIGGER IF NOT EXISTS clips_ad AFTER DELETE ON clips BEGIN
+                INSERT INTO clips_fts(clips_fts, rowid, text, ocr, source) VALUES ('delete', old.id, old.text, old.ocr, old.source);
+            END;
+            CREATE TRIGGER IF NOT EXISTS clips_au AFTER UPDATE OF text, ocr, source ON clips BEGIN
+                INSERT INTO clips_fts(clips_fts, rowid, text, ocr, source) VALUES ('delete', old.id, old.text, old.ocr, old.source);
+                INSERT INTO clips_fts(rowid, text, ocr, source) VALUES (new.id, new.text, new.ocr, new.source);
+            END;",
+        )
+    }
+
+    /// Imports the JSON history of earlier versions once.
+    fn migrate_json(&mut self) {
+        let json = self.dir.join("history.json");
+        let Ok(bytes) = fs::read(&json) else { return };
+        #[derive(Deserialize, Default)]
+        struct Old {
+            clips: Vec<Clip>,
+        }
+        let old: Old = serde_json::from_slice(&bytes).unwrap_or_default();
+        let n = old.clips.len();
+        for c in &old.clips {
+            let _ = self.insert(c);
+        }
+        let _ = fs::rename(&json, self.dir.join("history.json.migrated"));
+        self.load_counters();
+        log::info!("imported {n} clips from history.json");
+    }
+
+    fn insert(&self, c: &Clip) -> rusqlite::Result<()> {
+        let (kind, text, file, w, h, b) = match &c.data {
+            ClipData::Text { text } => ("text", Some(text.as_str()), None, 0, 0, text.len()),
+            ClipData::Image { file, width, height, bytes } => ("image", None, Some(file.as_str()), *width, *height, *bytes),
+        };
+        self.db.prepare_cached(&format!("INSERT INTO clips ({COLS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)"))?.execute(params![
+            c.id as i64,
+            kind,
+            text,
+            file,
+            w as i64,
+            h as i64,
+            b as i64,
+            c.hash as i64,
+            c.created,
+            c.last_used,
+            c.uses as i64,
+            c.pinned as i64,
+            c.pin_order,
+            c.source,
+            c.ocr
+        ])?;
+        Ok(())
+    }
+
+    /// How many clips are kept whole in memory.
+    pub fn set_memory_items(&mut self, n: usize) {
+        self.memory_items = n;
+        self.reload_cache();
+    }
+
+    fn reload_cache(&mut self) {
+        let n = self.memory_items;
+        self.cache = self
+            .db
+            .prepare_cached(&format!("SELECT {COLS} FROM clips ORDER BY last_used DESC LIMIT ?1"))
+            .and_then(|mut st| st.query_map([n as i64], row_full)?.collect())
             .unwrap_or_default();
-        let next_id = file.next_id.max(file.clips.iter().map(|c| c.id + 1).max().unwrap_or(1));
-        Store { dir: dir.to_path_buf(), next_id, clips: file.clips }
     }
 
     pub fn dir(&self) -> &Path {
@@ -64,28 +243,113 @@ impl Store {
         self.dir.join("images").join(file)
     }
 
-    /// All clips, pinned first in their order, then newest first.
-    pub fn sorted(&self) -> Vec<Clip> {
-        let mut v = self.clips.clone();
-        sort(&mut v);
-        v
-    }
-
-    pub fn get(&self, id: u64) -> Option<&Clip> {
-        self.clips.iter().find(|c| c.id == id)
-    }
-
     pub fn len(&self) -> usize {
-        self.clips.len()
+        self.db.query_row("SELECT count(*) FROM clips", [], |r| r.get::<_, i64>(0)).unwrap_or(0) as usize
     }
 
     pub fn is_empty(&self) -> bool {
-        self.clips.is_empty()
+        self.len() == 0
+    }
+
+    /// Clips with previews: pinned first in their order, then newest first.
+    pub fn list(&self, limit: usize) -> Vec<Clip> {
+        // Two queries that each walk an index, instead of one sort of the table.
+        let mut v: Vec<Clip> = self
+            .db
+            .prepare_cached(&format!("SELECT {} FROM clips WHERE pinned = 1 ORDER BY pin_order, id LIMIT ?1", preview_cols("")))
+            .and_then(|mut st| st.query_map([limit as i64], |r| row(r, true))?.collect())
+            .unwrap_or_default();
+        let rest = limit.saturating_sub(v.len());
+        v.extend(
+            self.db
+                .prepare_cached(&format!("SELECT {} FROM clips WHERE pinned = 0 ORDER BY last_used DESC LIMIT ?1", preview_cols("")))
+                .and_then(|mut st| st.query_map([rest as i64], |r| row(r, true))?.collect::<rusqlite::Result<Vec<_>>>())
+                .unwrap_or_default(),
+        );
+        v
+    }
+
+    /// The whole clip, from memory if it is one of the newest, else from disk.
+    pub fn get(&self, id: u64) -> Option<Clip> {
+        if let Some(c) = self.cache.iter().find(|c| c.id == id) {
+            return Some(c.clone());
+        }
+        self.db
+            .prepare_cached(&format!("SELECT {COLS} FROM clips WHERE id = ?1"))
+            .and_then(|mut st| st.query_row([id as i64], row_full).optional())
+            .ok()
+            .flatten()
     }
 
     /// Newest text, for the `{clipboard}` template variable.
-    pub fn latest_text(&self) -> Option<&str> {
-        self.clips.iter().filter(|c| c.text().is_some()).max_by_key(|c| c.last_used).and_then(|c| c.text())
+    pub fn latest_text(&self) -> Option<String> {
+        if let Some(t) = self.cache.iter().find_map(|c| c.text()) {
+            return Some(t.to_string());
+        }
+        self.db.query_row("SELECT text FROM clips WHERE kind = 'text' ORDER BY last_used DESC LIMIT 1", [], |r| r.get(0)).optional().ok().flatten()
+    }
+
+    /// Clips matching every word of `query`, with previews, in list order.
+    /// Words of three or more characters go through the full text index.
+    /// With `fuzzy`, a query without hits is matched again with letters in
+    /// order and gaps allowed, over the newest clips.
+    pub fn search(&self, query: &str, limit: usize, fuzzy: bool) -> Vec<Clip> {
+        let words = crate::search::words(query);
+        if words.is_empty() {
+            return self.list(limit);
+        }
+        let long: Vec<&String> = words.iter().filter(|w| w.chars().count() >= 3).collect();
+        let short: Vec<&String> = words.iter().filter(|w| w.chars().count() < 3).collect();
+        let mut sql = format!("SELECT {} FROM clips c", preview_cols("c."));
+        let mut args: Vec<String> = Vec::new();
+        if !long.is_empty() {
+            // The index hands out matches newest id first and stops early, so a
+            // common word over a huge history costs no more than a rare one.
+            sql.push_str(&format!(" WHERE c.id IN (SELECT rowid FROM clips_fts WHERE clips_fts MATCH ? ORDER BY rowid DESC LIMIT {})", (limit * 4).max(400)));
+            args.push(long.iter().map(|w| format!("\"{}\"", w.replace('"', "\"\""))).collect::<Vec<_>>().join(" "));
+        } else {
+            sql.push_str(" WHERE 1");
+        }
+        for w in &short {
+            sql.push_str(" AND (lower(coalesce(c.text, '') || ' ' || coalesce(c.ocr, '') || ' ' || coalesce(c.source, '')) LIKE ? ESCAPE '\\')");
+            let esc = w.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_");
+            args.push(format!("%{esc}%"));
+        }
+        if long.is_empty() {
+            // Short words only: walk the newest clips and stop at the limit.
+            sql.push_str(&format!(" ORDER BY c.last_used DESC LIMIT {limit}"));
+        }
+        let hits: Vec<Clip> = self
+            .db
+            .prepare_cached(&sql)
+            .and_then(|mut st| st.query_map(rusqlite::params_from_iter(args.iter()), |r| row(r, true))?.collect())
+            .unwrap_or_else(|e| {
+                log::warn!("search failed: {e}");
+                Vec::new()
+            });
+        let mut hits = hits;
+        sort(&mut hits);
+        hits.truncate(limit);
+        if !hits.is_empty() || !fuzzy {
+            return hits;
+        }
+        // Fuzzy: letters in order over the newest clips' previews.
+        let mut scored: Vec<(i32, Clip)> = self
+            .list(3000)
+            .into_iter()
+            .filter_map(|c| {
+                let hay = format!("{} {}", c.search_text(), c.source.as_deref().unwrap_or("")).to_lowercase();
+                crate::search::score(&hay, &words, true).map(|s| (s, c))
+            })
+            .collect();
+        scored.sort_by(|a, b| b.0.cmp(&a.0));
+        scored.into_iter().take(limit).map(|s| s.1).collect()
+    }
+
+    /// Milliseconds since the epoch, strictly increasing within the store.
+    fn tick(&mut self) -> i64 {
+        self.clock = crate::now_ms().max(self.clock + 1);
+        self.clock
     }
 
     pub fn add_text(&mut self, text: String, source: Option<String>, cfg: &config::History) -> Added {
@@ -93,11 +357,9 @@ impl Store {
         self.add(ClipData::Text { text }, hash, source, cfg)
     }
 
-    /// Saves encoded PNG bytes. `hash` should be of the decoded pixels or the
-    /// original bytes, so the same image copied twice folds into one clip.
+    /// Saves encoded PNG bytes. `hash` folds the same image copied twice into one clip.
     pub fn add_image(&mut self, png: &[u8], width: u32, height: u32, hash: u64, source: Option<String>, cfg: &config::History) -> std::io::Result<Added> {
-        if let Some(c) = self.clips.iter().find(|c| c.hash == hash) {
-            let id = c.id;
+        if let Some(id) = self.find(hash, None) {
             self.touch(id);
             return Ok(Added::Existing(id));
         }
@@ -109,138 +371,152 @@ impl Store {
         Ok(self.add(ClipData::Image { file, width, height, bytes: png.len() }, hash, source, cfg))
     }
 
+    /// Id of a clip with this hash (and text, when given).
+    fn find(&self, hash: u64, text: Option<&str>) -> Option<u64> {
+        let id: Option<i64> = match text {
+            Some(t) => self.db.query_row("SELECT id FROM clips WHERE hash = ?1 AND kind = 'text' AND text = ?2", params![hash as i64, t], |r| r.get(0)).optional().ok().flatten(),
+            None => self.db.query_row("SELECT id FROM clips WHERE hash = ?1 AND kind = 'image'", [hash as i64], |r| r.get(0)).optional().ok().flatten(),
+        };
+        id.map(|i| i as u64)
+    }
+
     fn add(&mut self, data: ClipData, hash: u64, source: Option<String>, cfg: &config::History) -> Added {
-        if let Some(c) = self.clips.iter().find(|c| c.hash == hash && c.data == data) {
-            let id = c.id;
+        let existing = match &data {
+            ClipData::Text { text } => self.find(hash, Some(text)),
+            ClipData::Image { .. } => self.find(hash, None),
+        };
+        if let Some(id) = existing {
             self.touch(id);
             return Added::Existing(id);
         }
         let now = self.tick();
         let id = self.next_id;
         self.next_id += 1;
-        self.clips.push(Clip { id, data, hash, created: now, last_used: now, uses: 0, pinned: false, pin_order: 0, source });
-        self.prune(cfg);
-        self.save();
-        Added::New(id)
+        self.unpinned += 1;
+        let clip = Clip { id: id as u64, data, hash, created: now, last_used: now, uses: 0, pinned: false, pin_order: 0, source, truncated: false, ocr: None };
+        if let Err(e) = self.insert(&clip) {
+            log::error!("saving a clip: {e}");
+            return Added::New(clip.id);
+        }
+        self.cache.insert(0, clip);
+        self.cache.truncate(self.memory_items);
+        if self.unpinned > cfg.max_items.max(1) as i64 || cfg.max_age_days > 0 {
+            self.prune(cfg);
+        }
+        Added::New(id as u64)
     }
 
     /// Moves a clip to the top, as if just copied.
     pub fn touch(&mut self, id: u64) {
         let t = self.tick();
-        if let Some(c) = self.clips.iter_mut().find(|c| c.id == id) {
-            c.last_used = t;
-            self.save();
-        }
+        let _ = self.db.execute("UPDATE clips SET last_used = ?1 WHERE id = ?2", params![t, id as i64]);
+        self.reload_cache();
     }
 
     pub fn mark_used(&mut self, id: u64, move_to_top: bool) {
-        let t = self.tick();
-        if let Some(c) = self.clips.iter_mut().find(|c| c.id == id) {
-            c.uses += 1;
-            if move_to_top {
-                c.last_used = t;
-            }
-            self.save();
+        if move_to_top {
+            let t = self.tick();
+            let _ = self.db.execute("UPDATE clips SET uses = uses + 1, last_used = ?1 WHERE id = ?2", params![t, id as i64]);
+        } else {
+            let _ = self.db.execute("UPDATE clips SET uses = uses + 1 WHERE id = ?1", [id as i64]);
         }
-    }
-
-    /// Milliseconds since the epoch, strictly increasing within the store.
-    fn tick(&mut self) -> i64 {
-        let latest = self.clips.iter().map(|c| c.last_used).max().unwrap_or(0);
-        crate::now_ms().max(latest + 1)
+        self.reload_cache();
     }
 
     pub fn set_pinned(&mut self, id: u64, pinned: bool) {
-        let next = self.clips.iter().filter(|c| c.pinned).map(|c| c.pin_order + 1).max().unwrap_or(0);
-        if let Some(c) = self.clips.iter_mut().find(|c| c.id == id) {
-            c.pinned = pinned;
-            c.pin_order = next;
-            self.save();
-        }
+        let next: i64 = self.db.query_row("SELECT coalesce(max(pin_order), -1) + 1 FROM clips WHERE pinned = 1", [], |r| r.get(0)).unwrap_or(0);
+        let _ = self.db.execute("UPDATE clips SET pinned = ?1, pin_order = ?2 WHERE id = ?3", params![pinned as i64, next, id as i64]);
+        self.load_counters();
+        self.reload_cache();
     }
 
-    /// Sets the order of pinned clips; ids not listed keep their place after these.
+    /// Sets the order of pinned clips; ids not listed keep their order after these.
     pub fn reorder_pinned(&mut self, ids: &[u64]) {
-        // Listed ids first in their order, the rest after them in their old order.
-        let mut rest: Vec<(i64, u64)> = self.clips.iter().filter(|c| c.pinned && !ids.contains(&c.id)).map(|c| (c.pin_order, c.id)).collect();
-        rest.sort_unstable();
-        for c in self.clips.iter_mut().filter(|c| c.pinned) {
-            c.pin_order = match ids.iter().position(|i| *i == c.id) {
-                Some(p) => p as i64,
-                None => (ids.len() + rest.iter().position(|r| r.1 == c.id).unwrap_or(0)) as i64,
-            };
+        let rest: Vec<i64> = self
+            .db
+            .prepare("SELECT id FROM clips WHERE pinned = 1 ORDER BY pin_order, id")
+            .and_then(|mut st| st.query_map([], |r| r.get(0))?.collect())
+            .unwrap_or_default();
+        let order: Vec<i64> = ids.iter().map(|i| *i as i64).chain(rest.into_iter().filter(|r| !ids.contains(&(*r as u64)))).collect();
+        if let Ok(tx) = self.db.transaction() {
+            for (pos, id) in order.iter().enumerate() {
+                let _ = tx.execute("UPDATE clips SET pin_order = ?1 WHERE id = ?2 AND pinned", params![pos as i64, id]);
+            }
+            let _ = tx.commit();
         }
-        self.save();
+        self.reload_cache();
     }
 
     /// Replaces the text of a clip (edit in place).
     pub fn edit_text(&mut self, id: u64, text: String) {
-        if let Some(c) = self.clips.iter_mut().find(|c| c.id == id) {
-            c.hash = content_hash(text.as_bytes());
-            c.data = ClipData::Text { text };
-            self.save();
-        }
+        let hash = content_hash(text.as_bytes());
+        let _ = self.db.execute("UPDATE clips SET text = ?1, hash = ?2, bytes = ?3 WHERE id = ?4 AND kind = 'text'", params![text, hash as i64, text.len() as i64, id as i64]);
+        self.reload_cache();
+    }
+
+    /// Stores text read from an image (`Some("")` marks an image without text).
+    pub fn set_ocr(&mut self, id: u64, text: Option<String>) {
+        let _ = self.db.execute("UPDATE clips SET ocr = ?1 WHERE id = ?2", params![text, id as i64]);
+        self.reload_cache();
+    }
+
+    /// Image clips without OCR text, newest first: (id, file).
+    pub fn images_without_ocr(&self, limit: usize) -> Vec<(u64, String)> {
+        self.db
+            .prepare("SELECT id, file FROM clips WHERE kind = 'image' AND ocr IS NULL ORDER BY last_used DESC LIMIT ?1")
+            .and_then(|mut st| st.query_map([limit as i64], |r| Ok((r.get::<_, i64>(0)? as u64, r.get(1)?)))?.collect())
+            .unwrap_or_default()
     }
 
     pub fn delete(&mut self, id: u64) {
-        if let Some(i) = self.clips.iter().position(|c| c.id == id) {
-            let c = self.clips.remove(i);
-            self.remove_files(&c);
-            self.save();
-        }
+        self.delete_where("WHERE id = ?1", &[id as i64]);
     }
 
     pub fn clear(&mut self, keep_pinned: bool) {
-        let (keep, drop): (Vec<Clip>, Vec<Clip>) = std::mem::take(&mut self.clips).into_iter().partition(|c| keep_pinned && c.pinned);
-        for c in &drop {
-            self.remove_files(c);
+        let cond = if keep_pinned { "WHERE pinned = 0" } else { "" };
+        self.delete_where(cond, &[]);
+    }
+
+    /// Deletes rows matching `cond` and the image files only they used.
+    fn delete_where(&mut self, cond: &str, args: &[i64]) {
+        let files: Vec<Option<String>> = self
+            .db
+            .prepare(&format!("SELECT file FROM clips {cond}"))
+            .and_then(|mut st| st.query_map(rusqlite::params_from_iter(args.iter()), |r| r.get(0))?.collect())
+            .unwrap_or_default();
+        let _ = self.db.execute(&format!("DELETE FROM clips {cond}"), rusqlite::params_from_iter(args.iter()));
+        self.load_counters();
+        for f in files.into_iter().flatten() {
+            let used: i64 = self.db.query_row("SELECT count(*) FROM clips WHERE file = ?1", [&f], |r| r.get(0)).unwrap_or(1);
+            if used == 0 {
+                let _ = fs::remove_file(self.image_path(&f));
+            }
         }
-        self.clips = keep;
-        self.save();
+        self.reload_cache();
     }
 
     /// Drops unpinned clips beyond the limits, oldest first.
     pub fn prune(&mut self, cfg: &config::History) {
-        let now = crate::now_ms();
-        let max_age = cfg.max_age_days as i64 * 86_400_000;
-        let mut unpinned: Vec<(i64, u64)> = self.clips.iter().filter(|c| !c.pinned).map(|c| (c.last_used, c.id)).collect();
-        unpinned.sort_unstable_by(|a, b| b.cmp(a));
-        let mut drop: Vec<u64> = Vec::new();
-        for (i, (used, id)) in unpinned.iter().enumerate() {
-            if i >= cfg.max_items.max(1) || (max_age > 0 && now - used > max_age) {
-                drop.push(*id);
-            }
+        let keep = cfg.max_items.max(1) as i64;
+        if self.unpinned > keep {
+            self.delete_where("WHERE pinned = 0 AND id NOT IN (SELECT id FROM clips WHERE pinned = 0 ORDER BY last_used DESC LIMIT ?1)", &[keep]);
         }
-        if drop.is_empty() {
-            return;
-        }
-        let (gone, keep): (Vec<Clip>, Vec<Clip>) = std::mem::take(&mut self.clips).into_iter().partition(|c| drop.contains(&c.id));
-        self.clips = keep;
-        for c in &gone {
-            self.remove_files(c);
-        }
-        self.save();
-    }
-
-    fn remove_files(&self, c: &Clip) {
-        if let ClipData::Image { file, .. } = &c.data
-            && !self.clips.iter().any(|o| o.id != c.id && matches!(&o.data, ClipData::Image { file: f, .. } if f == file))
-        {
-            let _ = fs::remove_file(self.image_path(file));
+        if cfg.max_age_days > 0 {
+            let cutoff = crate::now_ms() - cfg.max_age_days as i64 * 86_400_000;
+            self.delete_where("WHERE pinned = 0 AND last_used < ?1", &[cutoff]);
         }
     }
 
-    pub fn save(&self) {
-        let file = File { next_id: self.next_id, clips: self.clips.clone() };
-        let path = self.dir.join("history.json");
-        let tmp = self.dir.join("history.json.tmp");
-        let r = serde_json::to_vec(&file).map_err(std::io::Error::other).and_then(|b| {
-            write_private(&tmp, &b)?;
-            fs::rename(&tmp, &path)
-        });
-        if let Err(e) = r {
-            log::error!("saving history: {e}");
+    /// Bytes on disk: database and images.
+    pub fn disk_bytes(&self) -> u64 {
+        let mut n = 0;
+        for f in ["history.db", "history.db-wal"] {
+            n += fs::metadata(self.dir.join(f)).map(|m| m.len()).unwrap_or(0);
         }
+        if let Ok(rd) = fs::read_dir(self.dir.join("images")) {
+            n += rd.flatten().filter_map(|e| e.metadata().ok()).map(|m| m.len()).sum::<u64>();
+        }
+        n
     }
 }
 
@@ -259,33 +535,20 @@ fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     f.write_all(bytes)
 }
 
-/// Pinned first by their order, then the rest by last use, newest first.
-pub fn sort(v: &mut [Clip]) {
-    v.sort_by(|a, b| match (a.pinned, b.pinned) {
-        (true, true) => a.pin_order.cmp(&b.pin_order),
-        (true, false) => std::cmp::Ordering::Less,
-        (false, true) => std::cmp::Ordering::Greater,
-        (false, false) => b.last_used.cmp(&a.last_used).then(b.id.cmp(&a.id)),
-    });
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
 
     fn tmp() -> PathBuf {
-        let d = std::env::temp_dir().join(format!("klipp-test-{}-{}", std::process::id(), rand()));
+        static N: AtomicU64 = AtomicU64::new(0);
+        let d = std::env::temp_dir().join(format!("klipp-test-{}-{}", std::process::id(), N.fetch_add(1, Ordering::SeqCst)));
         let _ = fs::remove_dir_all(&d);
         d
     }
 
-    fn rand() -> u64 {
-        use std::time::{SystemTime, UNIX_EPOCH};
-        SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos() as u64
-    }
-
     fn texts(s: &Store) -> Vec<String> {
-        s.sorted().iter().filter_map(|c| c.text().map(String::from)).collect()
+        s.list(1000).iter().filter_map(|c| c.text().map(String::from)).collect()
     }
 
     #[test]
@@ -297,33 +560,131 @@ mod tests {
             s.add_text(t.into(), None, &cfg);
         }
         assert_eq!(texts(&s), ["c", "b", "a"]);
-        // Same text again moves it to the top.
         assert!(matches!(s.add_text("a".into(), None, &cfg), Added::Existing(_)));
         assert_eq!(texts(&s), ["a", "c", "b"]);
-        // Pin "b"; it survives pruning and sorts first.
-        let b = s.sorted().iter().find(|c| c.text() == Some("b")).unwrap().id;
+        let b = s.list(10).iter().find(|c| c.text() == Some("b")).unwrap().id;
         s.set_pinned(b, true);
         for t in ["d", "e", "f", "g"] {
             s.add_text(t.into(), None, &cfg);
         }
         assert_eq!(texts(&s), ["b", "g", "f", "e"]);
-        // Survives a reload.
+        drop(s);
         let s2 = Store::open(&dir);
         assert_eq!(texts(&s2), ["b", "g", "f", "e"]);
         let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
-    fn images_are_files() {
+    fn search_index_and_previews() {
+        let dir = tmp();
+        let cfg = config::History::default();
+        let mut s = Store::open(&dir);
+        s.add_text("Räksmörgås till lunch".into(), Some("kate".into()), &cfg);
+        s.add_text("SELECT * FROM users".into(), None, &cfg);
+        let long = format!("start {} slut", "x".repeat(5000));
+        s.add_text(long.clone(), None, &cfg);
+        let hit = |q: &str| s.search(q, 10, false).len();
+        assert_eq!(hit("SMÖRG"), 1, "case-insensitive substring through the index");
+        assert_eq!(hit("from users"), 1);
+        assert_eq!(hit("ka"), 1, "short word matches the source app");
+        assert_eq!(hit("nothing here"), 0);
+        assert_eq!(s.search("rksmrgs", 10, true).len(), 1, "fuzzy fallback");
+        // Lists carry previews; get() returns the whole text.
+        let c = s.list(10).into_iter().find(|c| c.text().is_some_and(|t| t.starts_with("start"))).unwrap();
+        assert!(c.truncated);
+        assert_eq!(c.text().unwrap().chars().count(), PREVIEW_CHARS);
+        assert_eq!(s.get(c.id).unwrap().text().unwrap(), long);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn memory_cache_is_bounded() {
+        let dir = tmp();
+        let cfg = config::History::default();
+        let mut s = Store::open(&dir);
+        s.set_memory_items(2);
+        for i in 0..5 {
+            s.add_text(format!("clip {i}"), None, &cfg);
+        }
+        assert_eq!(s.cache.len(), 2);
+        let first = s.list(10).last().unwrap().id;
+        assert_eq!(s.get(first).unwrap().text(), Some("clip 0"), "older clips come from disk");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn images_ocr_and_files() {
         let dir = tmp();
         let cfg = config::History::default();
         let mut s = Store::open(&dir);
         let Added::New(id) = s.add_image(b"\x89PNG fake", 2, 3, 42, None, &cfg).unwrap() else { panic!() };
-        let ClipData::Image { file, .. } = &s.get(id).unwrap().data else { panic!() };
-        let path = s.image_path(file);
+        assert_eq!(s.images_without_ocr(10), vec![(id, format!("{:016x}.png", 42))]);
+        s.set_ocr(id, Some("Faktura nummer 1234".into()));
+        assert_eq!(s.search("faktura", 10, false).len(), 1, "OCR text is searchable");
+        assert!(s.images_without_ocr(10).is_empty());
+        let path = s.image_path(&format!("{:016x}.png", 42));
         assert!(path.exists());
         s.clear(false);
         assert!(!path.exists());
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn migrates_json() {
+        let dir = tmp();
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("history.json"), r#"{"next_id":3,"clips":[{"id":2,"kind":"text","text":"old clip","hash":7,"created":1,"last_used":5}]}"#).unwrap();
+        let s = Store::open(&dir);
+        assert_eq!(texts(&s), ["old clip"]);
+        assert!(dir.join("history.json.migrated").exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod bench {
+    use super::*;
+
+    /// `cargo test --release -p klipp-core --features store -- --ignored --nocapture bench`
+    #[test]
+    #[ignore]
+    fn bench_search() {
+        let words = ["faktura", "möte", "torsdag", "SELECT", "users", "https://github.com", "räksmörgås", "deploy", "kafka", "topic", "Stockholm", "lösenord", "konfiguration", "error", "timeout", "klipp", "glass", "rust", "fn main", "println"];
+        for n in [10_000usize, 100_000] {
+            let dir = std::env::temp_dir().join(format!("klipp-bench-{n}"));
+            let _ = fs::remove_dir_all(&dir);
+            let cfg = config::History { max_items: n + 10, ..Default::default() };
+            let mut s = Store::open(&dir);
+            let t = std::time::Instant::now();
+            s.db.execute_batch("BEGIN").unwrap();
+            let mut seed = 12345u64;
+            for i in 0..n {
+                let mut text = String::new();
+                for _ in 0..(10 + i % 60) {
+                    seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                    text.push_str(words[(seed >> 33) as usize % words.len()]);
+                    text.push(' ');
+                }
+                text.push_str(&format!("id{i}"));
+                s.add_text(text, Some("bench".into()), &cfg);
+            }
+            s.db.execute_batch("COMMIT").unwrap();
+            let insert = t.elapsed();
+            let size = s.disk_bytes();
+            for q in ["räksmörg", "kafka topic", "id4242", "smör deploy error", "zzzz"] {
+                let t = std::time::Instant::now();
+                let runs = 50;
+                let mut hits = 0;
+                for _ in 0..runs {
+                    hits = s.search(q, 200, false).len();
+                }
+                let per = t.elapsed() / runs;
+                println!("{n:>7} clips  {q:<20} {hits:>4} hits  {:>8.2} ms", per.as_secs_f64() * 1000.0);
+            }
+            let t = std::time::Instant::now();
+            let l = s.list(500).len();
+            println!("{n:>7} clips  list newest {l}        {:>8.2} ms   (insert {:.1} s, {} MB on disk)", t.elapsed().as_secs_f64() * 1000.0, insert.as_secs_f64(), size / 1_000_000);
+            let _ = fs::remove_dir_all(&dir);
+        }
     }
 }

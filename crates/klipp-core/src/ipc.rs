@@ -12,8 +12,20 @@ use crate::clip::Clip;
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "cmd", rename_all = "snake_case")]
 pub enum Request {
-    /// History and daemon state, for the popup.
+    /// History (previews) and daemon state, for the popup.
     List,
+    /// Clips matching a query, through the full text index.
+    Search {
+        query: String,
+        #[serde(default = "default_limit")]
+        limit: usize,
+        #[serde(default)]
+        fuzzy: bool,
+    },
+    /// One whole clip, with all of its text.
+    Get { id: u64 },
+    /// Read the text in an image clip now.
+    Ocr { id: u64 },
     /// Put content on the clipboard and, unless `paste` is false, send the
     /// paste key to the window that had focus before the popup.
     Paste {
@@ -48,6 +60,10 @@ fn yes() -> bool {
     true
 }
 
+fn default_limit() -> usize {
+    500
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Content {
@@ -67,6 +83,12 @@ pub struct Status {
     pub hotkey: String,
     pub paste_ready: bool,
     pub version: String,
+    /// OCR state, such as "ready (eng, swe)" or "off".
+    #[serde(default)]
+    pub ocr: String,
+    /// Bytes of history on disk (database and images).
+    #[serde(default)]
+    pub disk_bytes: u64,
     /// Problems the onboarding guide can help with.
     pub problems: Vec<String>,
 }
@@ -75,7 +97,16 @@ pub struct Status {
 #[serde(tag = "reply", rename_all = "snake_case")]
 pub enum Reply {
     Ok,
-    List { clips: Vec<Clip>, status: Status, data_dir: String },
+    List {
+        clips: Vec<Clip>,
+        status: Status,
+        data_dir: String,
+        /// Newest text in whole, for the `{clipboard}` template variable.
+        #[serde(default)]
+        latest_text: Option<String>,
+    },
+    Clips { clips: Vec<Clip> },
+    Clip { clip: Option<Clip> },
     Status(Status),
     Error { message: String },
 }

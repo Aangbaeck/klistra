@@ -33,6 +33,13 @@ pub struct Clip {
     /// Application the clip came from, when the platform tells.
     #[serde(default)]
     pub source: Option<String>,
+    /// The text is only the start of the clip (lists and search results carry
+    /// previews; the whole text stays on disk until it is needed).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub truncated: bool,
+    /// Text read from an image clip by OCR.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ocr: Option<String>,
 }
 
 impl Clip {
@@ -75,7 +82,7 @@ impl Clip {
     pub fn search_text(&self) -> String {
         match &self.data {
             ClipData::Text { text } => text.clone(),
-            ClipData::Image { width, height, .. } => format!("image bild {width}x{height}"),
+            ClipData::Image { width, height, .. } => format!("image bild {width}x{height} {}", self.ocr.as_deref().unwrap_or("")),
         }
     }
 }

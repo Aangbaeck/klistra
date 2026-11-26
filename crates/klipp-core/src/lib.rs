@@ -8,7 +8,9 @@ pub mod formats;
 pub mod ipc;
 pub mod paths;
 pub mod rules;
+pub mod search;
 pub mod secrets;
+#[cfg(feature = "store")]
 pub mod store;
 pub mod templates;
 

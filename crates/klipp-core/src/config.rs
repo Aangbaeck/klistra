@@ -22,8 +22,30 @@ pub struct Config {
     pub formats: Formats,
     pub rules: Vec<Rule>,
     pub ui: Ui,
+    pub ocr: Ocr,
     /// Each tab of the popup is a plugin with its own settings.
     pub plugins: Plugins,
+}
+
+/// Text recognition in image clips, with Tesseract.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Ocr {
+    pub enabled: bool,
+    /// Tesseract language codes, such as `eng` and `swe`.
+    pub languages: Vec<String>,
+    /// The Tesseract program.
+    pub command: String,
+    /// Images larger than this many megapixels are skipped.
+    pub max_megapixels: f32,
+    /// Drop an image whose text looks like a secret (a screenshot of a key).
+    pub filter_secrets: bool,
+}
+
+impl Default for Ocr {
+    fn default() -> Self {
+        Self { enabled: false, languages: vec!["eng".into()], command: "tesseract".into(), max_megapixels: 40.0, filter_secrets: true }
+    }
 }
 
 impl Default for Config {
@@ -42,6 +64,7 @@ impl Default for Config {
                 enabled: false,
             }],
             ui: Ui::default(),
+            ocr: Ocr::default(),
             plugins: Plugins::default(),
         }
     }
@@ -50,8 +73,12 @@ impl Default for Config {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct History {
-    /// Unpinned clips kept, oldest dropped first.
+    /// Unpinned clips kept, oldest dropped first. All of them live on disk,
+    /// indexed for search.
     pub max_items: usize,
+    /// The newest clips kept whole in the daemon's memory; the rest are read
+    /// from disk when needed.
+    pub memory_items: usize,
     /// Drop unpinned clips older than this. `0` keeps them forever.
     pub max_age_days: u32,
     pub save_images: bool,
@@ -69,6 +96,7 @@ impl Default for History {
     fn default() -> Self {
         Self {
             max_items: 100,
+            memory_items: 10,
             max_age_days: 0,
             save_images: true,
             max_image_bytes: 25 * 1024 * 1024,
