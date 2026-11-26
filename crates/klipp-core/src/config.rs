@@ -168,6 +168,36 @@ pub struct Formats {
     pub favorites: Vec<String>,
     /// Ids of formats not shown in the list.
     pub hidden: Vec<String>,
+    /// Ids of formats that start hidden but were turned on.
+    pub shown: Vec<String>,
+}
+
+impl Formats {
+    pub fn is_visible(&self, id: &str, default_visible: bool) -> bool {
+        !self.hidden.iter().any(|h| h == id) && (default_visible || self.shown.iter().any(|h| h == id))
+    }
+
+    pub fn set_visible(&mut self, id: &str, on: bool) {
+        self.hidden.retain(|h| h != id);
+        self.shown.retain(|h| h != id);
+        if on {
+            self.shown.push(id.to_string());
+        } else {
+            self.hidden.push(id.to_string());
+        }
+    }
+
+    pub fn is_favorite(&self, id: &str) -> bool {
+        self.favorites.iter().any(|f| f == id)
+    }
+
+    pub fn toggle_favorite(&mut self, id: &str) {
+        if self.is_favorite(id) {
+            self.favorites.retain(|f| f != id);
+        } else {
+            self.favorites.push(id.to_string());
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -200,6 +230,13 @@ pub struct Ui {
     /// Close when the popup loses focus.
     pub close_on_blur: bool,
     pub show_source_app: bool,
+    /// Body text size in points.
+    pub font_size: f32,
+    /// Glass transparency, 0 clearest to 1 fully tinted.
+    pub frost: f32,
+    pub high_contrast: bool,
+    /// Show relative times ("2 min") on history rows.
+    pub show_times: bool,
 }
 
 impl Default for Ui {
@@ -213,6 +250,10 @@ impl Default for Ui {
             follow_mouse: true,
             close_on_blur: true,
             show_source_app: true,
+            font_size: 14.0,
+            frost: 0.35,
+            high_contrast: false,
+            show_times: true,
         }
     }
 }
@@ -362,8 +403,6 @@ pub struct EmojiPlugin {
     /// CLDR language codes searched, in priority order. Names are shown in the first.
     pub languages: Vec<String>,
     pub skin_tone: SkinTone,
-    /// Font family used for emoji, `""` for the system default.
-    pub font: String,
     /// Size of the emoji grid cells in points.
     pub cell_size: f32,
     /// Remember recently used emoji and show them first.
@@ -379,7 +418,6 @@ impl Default for EmojiPlugin {
             enabled: true,
             languages: vec!["sv".into(), "en".into()],
             skin_tone: SkinTone::None,
-            font: "Noto Color Emoji".into(),
             cell_size: 44.0,
             recents: true,
             recent: Vec::new(),
@@ -401,9 +439,13 @@ pub enum GifPaste {
 #[serde(default)]
 pub struct GifsPlugin {
     pub enabled: bool,
-    /// `klipy` or `giphy`; providers sit behind one interface.
+    /// `klipy`, `tenor_compatible` or `giphy`; providers sit behind one interface.
     pub provider: String,
     pub api_key: String,
+    /// API base URL; empty uses the provider's default. Lets a proxy hold the key.
+    pub base_url: String,
+    /// Anonymous id sent to providers that ask for one (Klipy's customer id).
+    pub customer_id: String,
     /// Content rating: `g`, `pg`, `pg-13` or `r`.
     pub rating: String,
     pub paste_as: GifPaste,
@@ -421,6 +463,8 @@ impl Default for GifsPlugin {
             enabled: false,
             provider: "klipy".into(),
             api_key: String::new(),
+            base_url: String::new(),
+            customer_id: String::new(),
             rating: "pg-13".into(),
             paste_as: GifPaste::Url,
             locale: "sv_SE".into(),

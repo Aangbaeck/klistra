@@ -48,16 +48,24 @@ pub struct TextStyle {
     pub size: f32,
     pub weight: Weight,
     pub mono: bool,
+    /// Use the color emoji font first. (klipp fork)
+    pub emoji: bool,
     pub wrap: Option<f32>,
     pub align: TextAlign,
 }
 
 impl TextStyle {
     pub fn new(size: f32) -> Self {
-        Self { size, weight: Weight::Regular, mono: false, wrap: None, align: TextAlign::Left }
+        Self { size, weight: Weight::Regular, mono: false, emoji: false, wrap: None, align: TextAlign::Left }
     }
     pub fn weight(mut self, w: Weight) -> Self {
         self.weight = w;
+        self
+    }
+    /// Shape with the color emoji font first, so emoji do not fall back to
+    /// monochrome glyphs of the interface font. (klipp fork)
+    pub fn emoji(mut self) -> Self {
+        self.emoji = true;
         self
     }
     pub fn mono(mut self) -> Self {
@@ -199,6 +207,8 @@ pub struct TextEngine {
     pub uploads: Vec<AtlasUpload>,
     pub sans: String,
     pub mono: String,
+    /// Color emoji family, used by `TextStyle::emoji`. (klipp fork)
+    pub emoji: String,
     frame: u64,
     full: bool,
     ppp: f32,
@@ -239,6 +249,8 @@ impl TextEngine {
             &["SF Mono", "Cascadia Mono", "Consolas", "JetBrains Mono", "Menlo", "DejaVu Sans Mono"],
         )
         .unwrap_or_else(|| "monospace".into());
+        let emoji = pick(&db, &["Noto Color Emoji", "Twemoji", "Twitter Color Emoji", "Apple Color Emoji", "Segoe UI Emoji", "JoyPixels", "EmojiOne Color"])
+            .unwrap_or_else(|| sans.clone());
         let mut fonts = FontSystem::new_with_locale_and_db("en-US".into(), db);
         let buffer = Buffer::new(&mut fonts, Metrics::new(16.0, 20.0));
         Self {
@@ -252,6 +264,7 @@ impl TextEngine {
             uploads: Vec::new(),
             sans,
             mono,
+            emoji,
             frame: 0,
             full: false,
             ppp: 1.0,
@@ -292,6 +305,7 @@ impl TextEngine {
         st.size.to_bits().hash(&mut h);
         st.weight.hash(&mut h);
         st.mono.hash(&mut h);
+        st.emoji.hash(&mut h);
         st.wrap.map(f32::to_bits).hash(&mut h);
         st.align.hash(&mut h);
         let key = h.finish();
@@ -308,7 +322,13 @@ impl TextEngine {
         let ppp = self.ppp;
         let px = st.size * ppp;
         let line_h = (px * 1.28).round();
-        let family = if st.mono { self.mono.clone() } else { self.sans.clone() };
+        let family = if st.emoji {
+            self.emoji.clone()
+        } else if st.mono {
+            self.mono.clone()
+        } else {
+            self.sans.clone()
+        };
         let attrs = Attrs::new().family(Family::Name(&family)).weight(CtWeight(st.weight.value()));
         let align = match st.align {
             TextAlign::Left => None,

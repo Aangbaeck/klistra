@@ -1,0 +1,148 @@
+//! Each tab of the popup is a plugin. A plugin draws its tab, reacts to the
+//! keys the app hands it, asks the app to paste through actions, and draws
+//! its own section in the settings.
+
+mod emoji;
+mod favorites;
+mod gifs;
+mod history;
+mod rows;
+mod templates;
+
+use std::path::Path;
+
+use klipp_core::Clip;
+use klipp_core::config::Config;
+use klipp_core::ipc::Content;
+use rust_glass::prelude::*;
+use rust_glass::widgets::scroll::{scroll_offset, set_scroll_offset};
+
+use crate::thumbs::Images;
+
+/// Requests from a plugin to the app, handled after the frame.
+pub enum Action {
+    Paste { content: Content, clip: Option<u64>, paste: bool, cursor_back: usize },
+    /// Open the Shift+Enter list of formats for this text.
+    Formats { text: String, clip: Option<u64> },
+    Pin(u64, bool),
+    Reorder(Vec<u64>),
+    Delete(u64),
+    /// Open the editor for a text clip.
+    Edit(u64, String),
+    Toast(String),
+}
+
+/// Navigation keys of this frame, taken by the app before the search field.
+#[derive(Default, Clone, Copy, Debug)]
+pub struct Nav {
+    /// Rows to move, negative is up. Page keys move by a page.
+    pub rows: i32,
+    pub page: i32,
+    /// Columns to move in grids.
+    pub cols: i32,
+    pub home: bool,
+    pub end: bool,
+    pub enter: bool,
+    /// Shift+Enter: choose a format.
+    pub formats: bool,
+    /// Ctrl+Enter: copy without pasting.
+    pub copy_only: bool,
+    /// Number key 1 to 9, as index 0 to 8.
+    pub digit: Option<usize>,
+    pub delete: bool,
+    pub pin: bool,
+    pub edit: bool,
+}
+
+impl Nav {
+    pub fn moved(&self) -> bool {
+        self.rows != 0 || self.page != 0 || self.cols != 0 || self.home || self.end
+    }
+}
+
+pub struct Cx<'a> {
+    pub cfg: &'a mut Config,
+    /// Set when the plugin changed the config, so the app saves it.
+    pub dirty: &'a mut bool,
+    pub query: &'a str,
+    pub query_changed: bool,
+    pub clips: &'a [Clip],
+    pub data_dir: &'a Path,
+    pub nav: Nav,
+    pub images: &'a mut Images,
+    pub actions: &'a mut Vec<Action>,
+}
+
+impl Cx<'_> {
+    pub fn paste_text(&mut self, text: String, cursor_back: usize) {
+        let paste = !self.nav.copy_only;
+        self.actions.push(Action::Paste { content: Content::Text { text }, clip: None, paste, cursor_back });
+    }
+
+    /// Newest text in the history, for the `{clipboard}` template variable.
+    pub fn latest_text(&self) -> String {
+        self.clips.iter().filter(|c| !c.pinned).find_map(|c| c.text()).or_else(|| self.clips.iter().find_map(|c| c.text())).unwrap_or("").to_string()
+    }
+}
+
+pub trait Plugin {
+    /// Matches the key in `[plugins]` of the config.
+    fn id(&self) -> &'static str;
+    fn title(&self) -> &'static str;
+    fn icon(&self) -> Icon;
+    fn description(&self) -> &'static str;
+    fn hint(&self) -> &'static str {
+        "Search"
+    }
+    /// Grids use Left and Right; lists leave them to the search field.
+    fn grid(&self) -> bool {
+        false
+    }
+    fn show(&mut self, ui: &mut Ui, cx: &mut Cx);
+    /// The plugin's section in the settings. Returns true if anything changed.
+    fn settings(&mut self, ui: &mut Ui, cfg: &mut Config) -> bool;
+}
+
+pub fn all() -> Vec<Box<dyn Plugin>> {
+    vec![
+        Box::new(history::History::default()),
+        Box::new(favorites::Favorites::default()),
+        Box::new(templates::Templates::default()),
+        Box::new(emoji::EmojiPlugin::default()),
+        Box::new(gifs::Gifs::default()),
+    ]
+}
+
+/// Applies list navigation to `sel`. Returns true if the selection moved.
+pub fn move_selection(sel: &mut usize, n: usize, nav: &Nav, per_page: usize, step: usize) -> bool {
+    if n == 0 {
+        *sel = 0;
+        return false;
+    }
+    let before = *sel;
+    let mut s = (*sel).min(n - 1) as i64;
+    s += nav.rows as i64 * step as i64 + nav.cols as i64 + nav.page as i64 * per_page.max(1) as i64;
+    if nav.home {
+        s = 0;
+    }
+    if nav.end {
+        s = n as i64 - 1;
+    }
+    *sel = s.clamp(0, n as i64 - 1) as usize;
+    *sel != before
+}
+
+/// Scrolls the area `id` so that row `row` is in view. Call before showing it.
+pub fn keep_visible(ui: &mut Ui, id: &'static str, row: usize, stride: f32, view: f32) {
+    let off = scroll_offset(ui, id);
+    let top = row as f32 * stride;
+    let bottom = top + stride;
+    let y = if top < off.y {
+        top
+    } else if bottom > off.y + view {
+        bottom - view
+    } else {
+        return;
+    };
+    set_scroll_offset(ui, id, vec2(off.x, y.max(0.0)));
+}

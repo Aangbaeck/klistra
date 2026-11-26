@@ -1,0 +1,670 @@
+//! The popup window: search field, tabs (plugins), content, footer, and the
+//! overlays for formats and editing. It lives for one use: it fetches the
+//! history from the daemon when it opens and exits after pasting.
+
+use std::path::PathBuf;
+use std::time::Duration;
+
+use klipp_core::config::{Config, RenderMode};
+use klipp_core::ipc::{self, Content, Reply, Request, Status};
+use klipp_core::{Clip, paths};
+use rust_glass::context::HostCmd;
+use rust_glass::input::Key;
+use rust_glass::prelude::*;
+
+use crate::onboarding::{Done, Onboarding};
+use crate::picker::{Picked, Picker};
+use crate::plugins::{self, Action, Cx, Nav, Plugin};
+use crate::thumbs::Images;
+use crate::{settings, style};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Page {
+    Main,
+    Settings,
+    Onboarding,
+}
+
+pub struct KlippApp {
+    page: Page,
+    cfg: Config,
+    dirty: bool,
+    dirty_at: f64,
+    dark: bool,
+    clips: Vec<Clip>,
+    status: Status,
+    data_dir: PathBuf,
+    daemon_ok: bool,
+    plugins: Vec<Box<dyn Plugin>>,
+    tab: &'static str,
+    query: String,
+    last_query: String,
+    images: Option<Images>,
+    picker: Option<Picker>,
+    edit: Option<(u64, String)>,
+    edit_open: bool,
+    actions: Vec<Action>,
+    settings: settings::State,
+    onboarding: Onboarding,
+    had_focus: bool,
+    closing: bool,
+    first: bool,
+    /// Capture mode: no daemon, no closing.
+    offline: bool,
+}
+
+fn fetch() -> Option<(Vec<Clip>, Status, PathBuf)> {
+    match ipc::send(&Request::List) {
+        Ok(Reply::List { clips, status, data_dir }) => Some((clips, status, data_dir.into())),
+        _ => None,
+    }
+}
+
+fn daemon_binary() -> PathBuf {
+    std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join("klippd"))).filter(|p| p.exists()).unwrap_or_else(|| "klippd".into())
+}
+
+fn start_daemon(replace: bool) {
+    let mut cmd = std::process::Command::new(daemon_binary());
+    if replace {
+        cmd.arg("--replace");
+    }
+    cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    if let Err(e) = cmd.spawn() {
+        log::error!("starting klippd: {e}");
+    }
+}
+
+/// Sends a request on a background thread, for requests whose reply does not matter.
+fn send_later(req: Request) {
+    std::thread::spawn(move || {
+        let _ = ipc::send(&req);
+    });
+}
+
+pub fn run(page: Page) -> Result<(), String> {
+    let pid = std::process::id();
+    let mut daemon_ok = true;
+    match ipc::send(&Request::UiOpened { pid }) {
+        Ok(Reply::Error { message }) if message == "already_open" => return Ok(()),
+        Ok(_) => {}
+        Err(_) => {
+            // Not running: start it and give it a moment.
+            start_daemon(false);
+            std::thread::sleep(Duration::from_millis(400));
+            daemon_ok = ipc::send(&Request::UiOpened { pid }).is_ok();
+        }
+    }
+    let cfg = Config::load();
+    let (clips, status, data_dir) = fetch().unwrap_or_else(|| (Vec::new(), Status::default(), paths::data_dir()));
+    let page = if !cfg.onboarded && page == Page::Main { Page::Onboarding } else { page };
+    let lite = cfg.ui.mode == RenderMode::Lite;
+    let options = Options {
+        title: "klipp".into(),
+        size: (cfg.ui.width.clamp(320.0, 1200.0), cfg.ui.height.clamp(360.0, 1400.0)),
+        min_size: (320.0, 360.0),
+        vsync: true,
+        low_power: lite,
+        decorations: false,
+        always_on_top: true,
+        resizable: false,
+        app_id: Some("klipp".into()),
+        position: None,
+    };
+    let app = KlippApp::new(page, cfg, clips, status, data_dir, daemon_ok);
+    let r = rust_glass::run(options, app);
+    let _ = ipc::send_with_timeout(&Request::UiClosed { pid }, Duration::from_millis(300));
+    r
+}
+
+impl KlippApp {
+    fn new(page: Page, cfg: Config, clips: Vec<Clip>, status: Status, data_dir: PathBuf, daemon_ok: bool) -> KlippApp {
+        let enabled = cfg.plugins.ordered();
+        let start = enabled.iter().copied().find(|p| *p == cfg.plugins.start_tab && cfg.plugins.enabled(p)).unwrap_or("history");
+        KlippApp {
+            page,
+            dark: style::is_dark(&cfg),
+            cfg,
+            dirty: false,
+            dirty_at: 0.0,
+            clips,
+            status,
+            data_dir,
+            daemon_ok,
+            plugins: plugins::all(),
+            tab: start,
+            query: String::new(),
+            last_query: String::new(),
+            images: None,
+            picker: None,
+            edit: None,
+            edit_open: false,
+            actions: Vec::new(),
+            settings: settings::State::default(),
+            onboarding: Onboarding::default(),
+            had_focus: false,
+            closing: false,
+            first: true,
+            offline: false,
+        }
+    }
+
+    fn tabs(&self) -> Vec<&'static str> {
+        let lite = self.cfg.ui.mode == RenderMode::Lite;
+        self.cfg.plugins.ordered().into_iter().filter(|id| self.cfg.plugins.enabled(id) && !(lite && *id == "gifs")).collect()
+    }
+
+    fn refresh(&mut self) {
+        if self.offline {
+            return;
+        }
+        if let Some((clips, status, dir)) = fetch() {
+            self.clips = clips;
+            self.status = status;
+            self.data_dir = dir;
+            self.daemon_ok = true;
+        } else {
+            self.daemon_ok = false;
+        }
+    }
+
+    fn save_now(&mut self) {
+        if !self.dirty || self.offline {
+            return;
+        }
+        self.dirty = false;
+        if let Err(e) = self.cfg.save() {
+            log::error!("saving settings: {e}");
+        }
+        send_later(Request::Reload);
+    }
+
+    fn close(&mut self, ctx: &mut Context) {
+        if self.closing || self.offline {
+            return;
+        }
+        self.closing = true;
+        self.save_now();
+        ctx.host.push(HostCmd::Close);
+    }
+
+    /// Takes the keys the app handles before the search field sees them.
+    fn take_keys(&mut self, ctx: &mut Context) -> Nav {
+        let mut nav = Nav::default();
+        let m = ctx.input.modifiers;
+        let inp = &mut ctx.input;
+        if inp.take_key(Key::Escape) {
+            if self.picker.as_ref().is_some_and(|p| p.open) {
+                if let Some(p) = &mut self.picker {
+                    p.open = false;
+                }
+            } else if self.edit_open {
+                self.edit_open = false;
+            } else if self.page != Page::Main {
+                self.page = Page::Main;
+            } else if !self.query.is_empty() {
+                self.query.clear();
+            } else {
+                self.close(ctx);
+            }
+            return nav;
+        }
+        if self.edit_open {
+            return nav;
+        }
+        if m.command && inp.take_key(Key::Char(',')) {
+            self.page = if self.page == Page::Settings { Page::Main } else { Page::Settings };
+            return nav;
+        }
+        if self.page != Page::Main {
+            return nav;
+        }
+        if inp.take_key(Key::Tab) {
+            let tabs = self.tabs();
+            let i = tabs.iter().position(|t| *t == self.tab).unwrap_or(0);
+            let n = tabs.len();
+            self.tab = tabs[if m.shift { (i + n - 1) % n } else { (i + 1) % n }];
+            self.last_query.push('\u{0}');
+        }
+        let grid = self.plugins.iter().find(|p| p.id() == self.tab).is_some_and(|p| p.grid());
+        let inp = &mut ctx.input;
+        while inp.take_key(Key::Up) {
+            nav.rows -= 1;
+        }
+        while inp.take_key(Key::Down) {
+            nav.rows += 1;
+        }
+        while inp.take_key(Key::PageUp) {
+            nav.page -= 1;
+        }
+        while inp.take_key(Key::PageDown) {
+            nav.page += 1;
+        }
+        if grid {
+            while inp.take_key(Key::Left) {
+                nav.cols -= 1;
+            }
+            while inp.take_key(Key::Right) {
+                nav.cols += 1;
+            }
+        }
+        if self.query.is_empty() || m.ctrl {
+            nav.home = inp.take_key(Key::Home);
+            nav.end = inp.take_key(Key::End);
+        }
+        if inp.take_key(Key::Enter) {
+            if m.shift {
+                nav.formats = true;
+            } else if m.command {
+                nav.copy_only = true;
+            } else {
+                nav.enter = true;
+            }
+        }
+        for d in 1..=9u8 {
+            let ch = (b'0' + d) as char;
+            if (self.query.is_empty() || m.alt) && inp.key(Key::Char(ch)) {
+                inp.take_key(Key::Char(ch));
+                inp.text.retain(|c| c != ch);
+                nav.digit = Some(d as usize - 1);
+                nav.formats = m.shift;
+            }
+        }
+        if (m.shift || self.query.is_empty()) && inp.take_key(Key::Delete) {
+            nav.delete = true;
+        }
+        if m.command && inp.take_key(Key::Char('p')) {
+            nav.pin = true;
+        }
+        if m.command && inp.take_key(Key::Char('e')) {
+            nav.edit = true;
+        }
+        nav
+    }
+
+    fn header(&mut self, ctx: &mut Context, r: Rect, plugin_hint: &str) {
+        let page = self.page;
+        let paused = self.status.paused;
+        let picker_open = self.picker.as_ref().is_some_and(|p| p.open) || self.edit_open;
+        let mut toggle_pause = false;
+        let mut to_settings = false;
+        region(ctx, "header", r, |ui| {
+            ui.horizontal(|ui| {
+                if page == Page::Main {
+                    let w = ui.available_width() - 2.0 * 42.0;
+                    let resp = ui.add(TextEdit::new(&mut self.query).hint(plugin_hint).search().icon(Icon::Search).width(w));
+                    if !picker_open {
+                        ui.ctx.set_focus(Some(resp.id));
+                    }
+                    let (icon, tip) = if paused { (Icon::Play, "Resume recording") } else { (Icon::Pause, "Pause recording") };
+                    let mut b = Button::icon_only(icon);
+                    if paused {
+                        b = b.tinted(Color::ORANGE);
+                    }
+                    if ui.add(b).tip(ui, tip).clicked() {
+                        toggle_pause = true;
+                    }
+                    if ui.icon_button(Icon::Gear).tip(ui, "Settings (Ctrl+,)").clicked() {
+                        to_settings = true;
+                    }
+                } else {
+                    if ui.add(Button::new("Back").icon(Icon::ChevronLeft).plain()).clicked() {
+                        to_settings = true;
+                    }
+                }
+            });
+        });
+        if toggle_pause {
+            let paused = !self.status.paused;
+            let _ = ipc::send(&Request::SetPaused { paused });
+            self.status.paused = paused;
+            ctx.toast(Some(if paused { Icon::Pause } else { Icon::Play }), if paused { "Recording paused" } else { "Recording" });
+        }
+        if to_settings {
+            self.page = match self.page {
+                Page::Main => Page::Settings,
+                _ => Page::Main,
+            };
+        }
+    }
+
+    fn handle_actions(&mut self, ctx: &mut Context) {
+        if self.offline {
+            for a in std::mem::take(&mut self.actions) {
+                if let Action::Formats { text, clip } = a {
+                    self.picker = Some(Picker::new(text, clip, &self.cfg));
+                }
+            }
+            return;
+        }
+        let mut refresh = false;
+        for a in std::mem::take(&mut self.actions) {
+            match a {
+                Action::Paste { content, clip, paste, cursor_back } => match ipc::send(&Request::Paste { content, clip, paste, cursor_back }) {
+                    Ok(Reply::Ok) => {
+                        if paste || self.cfg.paste.auto_paste {
+                            self.close(ctx);
+                        } else {
+                            ctx.toast(Some(Icon::Check), "Copied");
+                            self.close(ctx);
+                        }
+                    }
+                    Ok(Reply::Error { message }) => ctx.toast(Some(Icon::Warning), message),
+                    _ => ctx.toast(Some(Icon::Warning), "klippd is not running"),
+                },
+                Action::Formats { text, clip } => self.picker = Some(Picker::new(text, clip, &self.cfg)),
+                Action::Pin(id, pinned) => {
+                    let _ = ipc::send(&Request::Pin { id, pinned });
+                    ctx.toast(Some(Icon::Star), if pinned { "Added to favorites" } else { "Removed from favorites" });
+                    refresh = true;
+                }
+                Action::Reorder(ids) => {
+                    let _ = ipc::send(&Request::ReorderPinned { ids });
+                    refresh = true;
+                }
+                Action::Delete(id) => {
+                    let _ = ipc::send(&Request::Delete { id });
+                    refresh = true;
+                }
+                Action::Edit(id, text) => {
+                    self.edit = Some((id, text));
+                    self.edit_open = true;
+                }
+                Action::Toast(t) => ctx.toast(None, t),
+            }
+        }
+        if refresh {
+            self.refresh();
+        }
+    }
+
+    fn footer(&mut self, ctx: &mut Context, r: Rect) {
+        let hints = match self.page {
+            Page::Main => "↵ paste   ⇧↵ format   Ctrl+↵ copy   Tab next tab",
+            Page::Settings => "Esc back   Changes save on their own",
+            Page::Onboarding => "Enter next   Esc skip",
+        };
+        let paused = self.status.paused;
+        let problems = self.status.problems.len();
+        let ok = self.daemon_ok;
+        region(ctx, "footer", r, |ui| {
+            let l = ui.layout_text(hints, &TextStyle::new(ui.ctx.theme.caption));
+            let c = ui.surface.tertiary();
+            ui.painter().text(vec2(r.min.x, r.center().y - l.size.y * 0.5), &l, c);
+            let (txt, col) = if !ok {
+                ("klippd not running", Color::RED)
+            } else if paused {
+                ("paused", Color::ORANGE)
+            } else if problems > 0 {
+                ("see settings", Color::ORANGE)
+            } else {
+                ("", c)
+            };
+            if !txt.is_empty() {
+                let s = ui.layout_text(txt, &TextStyle::new(ui.ctx.theme.caption).weight(Weight::Semibold));
+                ui.painter().text(vec2(r.max.x - s.size.x, r.center().y - s.size.y * 0.5), &s, col);
+            }
+        });
+    }
+}
+
+impl App for KlippApp {
+    fn setup(&mut self, ctx: &mut Context) {
+        ctx.tab_moves_focus = false;
+        self.images = Some(Images::new(ctx.waker.clone()));
+    }
+
+    fn update(&mut self, ctx: &mut Context, _: &FrameInfo) {
+        if let Some(images) = &mut self.images {
+            images.poll(ctx);
+        }
+        style::apply(ctx, &self.cfg, self.dark);
+        style::backdrop(ctx);
+
+        if ctx.input.focused {
+            self.had_focus = true;
+        } else if self.had_focus && self.cfg.ui.close_on_blur && self.page == Page::Main && !self.first {
+            self.close(ctx);
+        }
+        self.first = false;
+
+        let nav = self.take_keys(ctx);
+        let s = ctx.screen;
+        let pad = 12.0;
+        let w = s.width() - 2.0 * pad;
+        let header = Rect::from_min_size(vec2(pad, pad), vec2(w, 38.0));
+        let footer_h = 22.0;
+        let footer = Rect::from_min_size(vec2(pad + 4.0, s.max.y - footer_h - 6.0), vec2(w - 8.0, footer_h));
+
+        let hint = self.plugins.iter().find(|p| p.id() == self.tab).map_or("Search", |p| p.hint());
+        self.header(ctx, header, hint);
+
+        match self.page {
+            Page::Main => {
+                let tabs = self.tabs();
+                if !tabs.contains(&self.tab) {
+                    self.tab = tabs[0];
+                }
+                let mut top = header.max.y + 10.0;
+                if tabs.len() > 1 {
+                    let titles: Vec<&str> = tabs.iter().filter_map(|id| self.plugins.iter().find(|p| p.id() == *id).map(|p| p.title())).collect();
+                    let mut idx = tabs.iter().position(|t| *t == self.tab).unwrap_or(0);
+                    let tr = Rect::from_min_size(vec2(pad, top), vec2(w, 34.0));
+                    region(ctx, "tabs", tr, |ui| {
+                        ui.add(Segmented::new(&mut idx, &titles).width(w));
+                    });
+                    if tabs[idx] != self.tab {
+                        self.tab = tabs[idx];
+                        self.last_query.push('\u{0}');
+                    }
+                    top = tr.max.y + 10.0;
+                }
+                if !self.daemon_ok {
+                    let br = Rect::from_min_size(vec2(pad, top), vec2(w, 40.0));
+                    let mut start = false;
+                    region(ctx, "daemon", br, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.add(Button::new("klippd is not running").icon(Icon::Warning).tinted(Color::RED).plain());
+                            start = ui.button("Start").clicked();
+                        });
+                    });
+                    if start {
+                        start_daemon(false);
+                        std::thread::sleep(Duration::from_millis(400));
+                        self.refresh();
+                    }
+                    top = br.max.y + 6.0;
+                }
+                let content = Rect { min: vec2(pad, top), max: vec2(s.max.x - pad, footer.min.y - 6.0) };
+                let query_changed = self.query != self.last_query;
+                self.last_query = self.query.clone();
+                let picker_open = self.picker.as_ref().is_some_and(|p| p.open);
+                let tab = self.tab;
+                let (cfg, dirty, clips, data_dir, actions) = (&mut self.cfg, &mut self.dirty, &self.clips, &self.data_dir, &mut self.actions);
+                let images = self.images.as_mut().expect("images");
+                let query = self.query.as_str();
+                if let Some(p) = self.plugins.iter_mut().find(|p| p.id() == tab) {
+                    region(ctx, ("content", tab), content, |ui| {
+                        let mut cx = Cx { cfg, dirty, query, query_changed, clips, data_dir, nav: if picker_open { Nav::default() } else { nav }, images, actions };
+                        p.show(ui, &mut cx);
+                    });
+                }
+                if let Some(p) = &mut self.picker {
+                    if let Some(Picked::Paste(text)) = p.show(ctx, nav, &mut self.cfg, &mut self.dirty) {
+                        let clip = p.clip;
+                        self.actions.push(Action::Paste { content: Content::Text { text }, clip, paste: !nav.copy_only, cursor_back: 0 });
+                    }
+                    if !p.open && !ctx.wants_repaint() {
+                        self.picker = None;
+                    }
+                }
+            }
+            Page::Settings => {
+                let content = Rect { min: vec2(pad, header.max.y + 8.0), max: vec2(s.max.x - pad, footer.min.y - 6.0) };
+                let (cfg, plugins, st, status) = (&mut self.cfg, &mut self.plugins, &mut self.settings, &self.status);
+                let out = region(ctx, "settings", content, |ui| settings::show(ui, cfg, plugins, st, status));
+                if out.changed {
+                    self.dirty = true;
+                }
+                if out.clear_history {
+                    let _ = ipc::send(&Request::Clear { keep_pinned: true });
+                    self.refresh();
+                    ctx.toast(Some(Icon::Trash), "History cleared");
+                }
+                if out.onboarding {
+                    self.onboarding.step = 0;
+                    self.page = Page::Onboarding;
+                }
+            }
+            Page::Onboarding => {
+                let content = Rect { min: vec2(pad + 4.0, header.max.y + 8.0), max: vec2(s.max.x - pad - 4.0, footer.min.y - 6.0) };
+                let (cfg, plugins, status, ob) = (&mut self.cfg, &self.plugins, &self.status, &mut self.onboarding);
+                let mut changed = false;
+                let done = region(ctx, "onboarding", content, |ui| ob.show(ui, cfg, plugins, status, &mut changed));
+                if changed {
+                    self.dirty = true;
+                }
+                match done {
+                    Some(Done::Finished) => {
+                        self.save_now();
+                        self.page = Page::Main;
+                    }
+                    Some(Done::RestartDaemon) => {
+                        self.save_now();
+                        start_daemon(true);
+                        ctx.toast(Some(Icon::Flash), "Restarting klippd…");
+                        std::thread::sleep(Duration::from_millis(600));
+                        self.refresh();
+                    }
+                    None => {}
+                }
+            }
+        }
+
+        // Editing a text clip.
+        if self.edit.is_some() {
+            let mut open = self.edit_open;
+            let mut save = false;
+            let mut cancel = false;
+            let width = (s.width() - 32.0).min(460.0);
+            let (_, text) = self.edit.as_mut().unwrap();
+            modal(ctx, Id::new("edit"), &mut open, width, |ui| {
+                ui.subheading("Edit clip");
+                let w = ui.available_width();
+                ui.add(TextEdit::new(text).rows(8).width(w));
+                ui.horizontal_right(|ui| {
+                    if ui.prominent_button("Save").clicked() {
+                        save = true;
+                    }
+                    if ui.button("Cancel").clicked() {
+                        cancel = true;
+                    }
+                });
+            });
+            self.edit_open = open && !save && !cancel;
+            if save && let Some((id, text)) = self.edit.clone() {
+                let _ = ipc::send(&Request::Edit { id, text });
+                self.refresh();
+            }
+            if !self.edit_open && !ctx.wants_repaint() {
+                self.edit = None;
+            }
+        }
+
+        self.footer(ctx, footer);
+        self.handle_actions(ctx);
+
+        // Save settings shortly after the last change.
+        let now = ctx.time;
+        if self.dirty {
+            if self.dirty_at == 0.0 {
+                self.dirty_at = now;
+            }
+            if now - self.dirty_at > 0.6 {
+                self.dirty_at = 0.0;
+                self.save_now();
+                self.dark = style::is_dark(&self.cfg);
+            } else {
+                ctx.request_repaint();
+            }
+        }
+    }
+}
+
+/// Renders every page with sample data to PNG files, without a window or
+/// daemon. Used during development: `klipp --capture DIR`.
+pub fn capture(dir: &std::path::Path, dark: bool) -> Result<(), String> {
+    use klipp_core::ClipData;
+    use rust_glass::headless::Headless;
+    use rust_glass::input::{Event, Modifiers};
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let now = klipp_core::now_ms();
+    let text = |id: u64, t: &str, src: &str, ago_s: i64, pinned: bool| Clip {
+        id,
+        data: ClipData::Text { text: t.into() },
+        hash: id,
+        created: now - ago_s * 1000,
+        last_used: now - ago_s * 1000,
+        uses: if id % 3 == 0 { 2 } else { 0 },
+        pinned,
+        pin_order: id as i64,
+        source: Some(src.into()),
+    };
+    let sample_png = dir.join("sample.png");
+    let img = image::RgbaImage::from_fn(320, 200, |x, y| image::Rgba([(x * 255 / 320) as u8, (y * 255 / 200) as u8, 180, 255]));
+    img.save(&sample_png).map_err(|e| e.to_string())?;
+    let data_dir = dir.join("data");
+    std::fs::create_dir_all(data_dir.join("images")).map_err(|e| e.to_string())?;
+    std::fs::copy(&sample_png, data_dir.join("images/sample.png")).map_err(|e| e.to_string())?;
+    let clips = vec![
+        text(9, "Meeting moved to Thursday 14:00, room Älvsjö", "org.kde.kmail2", 40, true),
+        text(8, "https://github.com/MasterKPG/rust-glass", "firefox", 90, false),
+        Clip { id: 7, data: ClipData::Image { file: "sample.png".into(), width: 320, height: 200, bytes: 1000 }, hash: 7, created: now - 300_000, last_used: now - 300_000, uses: 0, pinned: false, pin_order: 0, source: Some("spectacle".into()) },
+        text(6, "fn main() {\n    println!(\"Hello, världen\");\n}", "code", 600, false),
+        text(5, "hello world", "konsole", 4000, false),
+        text(4, "Björn Ångbäck\nStorgatan 1\n123 45 Stockholm", "thunderbird", 9000, true),
+        text(3, "SELECT id, name FROM users WHERE active = true ORDER BY created_at DESC;", "dbeaver", 20000, false),
+        text(2, "Utklippshanteraren sparar text och bilder lokalt.", "kate", 90000, false),
+    ];
+    let mut cfg = Config::default();
+    cfg.onboarded = true;
+    cfg.ui.theme = if dark { klipp_core::config::ThemeMode::Dark } else { klipp_core::config::ThemeMode::Light };
+    cfg.plugins.gifs.enabled = true;
+    cfg.plugins.emoji.recent = ["👍", "😂", "❤️", "🎉", "🙏", "🔥"].map(String::from).to_vec();
+    let status = Status { backend: "wayland".into(), items: clips.len(), hotkey: "Meta+V".into(), paste_ready: true, version: env!("CARGO_PKG_VERSION").into(), ..Default::default() };
+    let (w, h, ppp) = (cfg.ui.width as u32, cfg.ui.height as u32, 2.0);
+    let suffix = if dark { "dark" } else { "light" };
+    let shot = |name: &str, setup: &dyn Fn(&mut KlippApp), events: &[Vec<Event>]| -> Result<(), String> {
+        let mut app = KlippApp::new(Page::Main, cfg.clone(), clips.clone(), status.clone(), data_dir.clone(), true);
+        app.offline = true;
+        setup(&mut app);
+        let mut hl = Headless::new((w as f32 * ppp) as u32, (h as f32 * ppp) as u32, ppp)?;
+        app.setup(&mut hl.ctx);
+        hl.step(&mut app, 1.0 / 60.0, &[Event::Focus(true)]);
+        for ev in events {
+            hl.step(&mut app, 1.0 / 60.0, ev);
+        }
+        hl.settle(&mut app, 1.0);
+        std::thread::sleep(std::time::Duration::from_millis(250));
+        hl.settle(&mut app, 2.0);
+        let px = hl.pixels();
+        let out = dir.join(format!("{name}-{suffix}.png"));
+        image::RgbaImage::from_raw((w as f32 * ppp) as u32, (h as f32 * ppp) as u32, px).ok_or("bad pixel buffer")?.save(&out).map_err(|e| e.to_string())?;
+        println!("{}", out.display());
+        Ok(())
+    };
+    let none = |_: &mut KlippApp| {};
+    let key = |k: Key| vec![Event::Key(k)];
+    let shift = Modifiers { shift: true, ..Default::default() };
+    shot("history", &none, &[key(Key::Down)])?;
+    shot("search", &none, &[vec![Event::Text("wor".into())]])?;
+    shot("formats", &none, &[key(Key::Down), key(Key::Down), key(Key::Down), key(Key::Down), vec![Event::Modifiers(shift)], key(Key::Enter), vec![Event::Modifiers(Modifiers::default())]])?;
+    shot("favorites", &|a| a.tab = "favorites", &[])?;
+    shot("templates", &|a| a.tab = "templates", &[])?;
+    shot("emoji", &|a| a.tab = "emoji", &[])?;
+    shot("emoji-search", &|a| a.tab = "emoji", &[vec![Event::Text("hjärta".into())]])?;
+    shot("gifs", &|a| a.tab = "gifs", &[])?;
+    shot("settings", &|a| a.page = Page::Settings, &[])?;
+    shot("onboarding", &|a| a.page = Page::Onboarding, &[])?;
+    Ok(())
+}

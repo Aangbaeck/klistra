@@ -1,5 +1,17 @@
 [package]
-name="klipp"
-version.workspace=true
-edition.workspace=true
+name = "klipp"
+description = "klipp popup: clipboard history, emoji, GIFs and templates in a glass window"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
 [dependencies]
+klipp-core.workspace = true
+rust-glass.workspace = true
+log.workspace = true
+env_logger.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+image = { version = "0.25", default-features = false, features = ["png", "gif", "jpeg", "webp"] }
+ureq = { version = "3", features = ["json"] }

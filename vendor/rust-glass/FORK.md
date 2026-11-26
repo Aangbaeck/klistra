@@ -10,3 +10,5 @@ Changes, all marked `(klipp fork)` in the source:
   the AccessKit events.
 - `HostCmd`s issued in frames that no window event started (for example after a wake) are handled in
   `about_to_wait`, so `HostCmd::Close` works from a woken frame.
+- `Context::tab_moves_focus`: when false, Tab and Shift+Tab are left in the input for the app.
+- `TextStyle::emoji()` and `TextEngine::emoji`: shape with a color emoji font first (Noto Color Emoji, Twemoji, ...).

@@ -173,6 +173,8 @@ pub struct Context {
     pub ime: Option<Rect>,
     /// Wakes the window from another thread. Set by `run`, `None` in tests. (klipp fork)
     pub waker: Option<crate::app::Waker>,
+    /// Tab and Shift+Tab move keyboard focus. Off: the keys reach the app. (klipp fork)
+    pub tab_moves_focus: bool,
     next_image: u32,
     states: HashMap<(Id, TypeId), (Box<dyn Any>, u64)>,
     layers: Vec<Layer>,
@@ -241,6 +243,7 @@ impl Context {
             scroll_target: [None; 2],
             active: None,
             waker: None,
+            tab_moves_focus: true,
             focus: None,
             focus_by_key: false,
             focus_list: Vec::new(),
@@ -347,7 +350,7 @@ impl Context {
             self.drag = None;
             self.active = None;
         }
-        if self.input.take_key(Key::Tab) {
+        if self.tab_moves_focus && self.input.take_key(Key::Tab) {
             self.move_focus(if self.input.modifiers.shift { -1 } else { 1 });
         }
         self.focus_list.clear();
