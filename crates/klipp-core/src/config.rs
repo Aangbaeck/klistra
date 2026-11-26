@@ -19,12 +19,11 @@ pub struct Config {
     pub privacy: Privacy,
     pub hotkey: Hotkey,
     pub paste: Paste,
-    pub modules: Modules,
     pub formats: Formats,
     pub rules: Vec<Rule>,
-    pub templates: Vec<Template>,
-    pub gif: Gif,
     pub ui: Ui,
+    /// Each tab of the popup is a plugin with its own settings.
+    pub plugins: Plugins,
 }
 
 impl Default for Config {
@@ -35,7 +34,6 @@ impl Default for Config {
             privacy: Privacy::default(),
             hotkey: Hotkey::default(),
             paste: Paste::default(),
-            modules: Modules::default(),
             formats: Formats::default(),
             rules: vec![Rule {
                 name: "Strip tracking parameters".into(),
@@ -43,9 +41,8 @@ impl Default for Config {
                 replacement: String::new(),
                 enabled: false,
             }],
-            templates: crate::templates::defaults(),
-            gif: Gif::default(),
             ui: Ui::default(),
+            plugins: Plugins::default(),
         }
     }
 }
@@ -164,21 +161,6 @@ impl Default for Paste {
     }
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
-#[serde(default)]
-pub struct Modules {
-    pub favorites: bool,
-    pub templates: bool,
-    pub emoji: bool,
-    pub gifs: bool,
-}
-
-impl Default for Modules {
-    fn default() -> Self {
-        Self { favorites: true, templates: true, emoji: true, gifs: false }
-    }
-}
-
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Default)]
 #[serde(default)]
 pub struct Formats {
@@ -186,33 +168,6 @@ pub struct Formats {
     pub favorites: Vec<String>,
     /// Ids of formats not shown in the list.
     pub hidden: Vec<String>,
-}
-
-#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum GifPaste {
-    /// The link to the GIF as text. Works in chat apps that unfurl links.
-    Url,
-    /// The GIF file itself as `image/gif`, plus the link as text.
-    File,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
-#[serde(default)]
-pub struct Gif {
-    /// `klipy` or `giphy`.
-    pub provider: String,
-    pub api_key: String,
-    /// Content rating: `g`, `pg`, `pg-13` or `r`.
-    pub rating: String,
-    pub paste_as: GifPaste,
-    pub locale: String,
-}
-
-impl Default for Gif {
-    fn default() -> Self {
-        Self { provider: "klipy".into(), api_key: String::new(), rating: "pg-13".into(), paste_as: GifPaste::Url, locale: "sv_SE".into() }
-    }
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -244,8 +199,6 @@ pub struct Ui {
     pub follow_mouse: bool,
     /// Close when the popup loses focus.
     pub close_on_blur: bool,
-    /// Language of emoji search besides English, as a CLDR code.
-    pub emoji_language: String,
     pub show_source_app: bool,
 }
 
@@ -259,8 +212,220 @@ impl Default for Ui {
             height: 560.0,
             follow_mouse: true,
             close_on_blur: true,
-            emoji_language: "sv".into(),
             show_source_app: true,
+        }
+    }
+}
+
+/// Ids of the built in plugins, in their default tab order.
+pub const PLUGIN_IDS: &[&str] = &["history", "favorites", "templates", "emoji", "gifs"];
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Plugins {
+    /// Tab order by plugin id. Missing ids are appended in default order.
+    pub order: Vec<String>,
+    /// Plugin opened with the popup.
+    pub start_tab: String,
+    pub history: HistoryPlugin,
+    pub favorites: FavoritesPlugin,
+    pub templates: TemplatesPlugin,
+    pub emoji: EmojiPlugin,
+    pub gifs: GifsPlugin,
+}
+
+impl Default for Plugins {
+    fn default() -> Self {
+        Self {
+            order: PLUGIN_IDS.iter().map(|s| s.to_string()).collect(),
+            start_tab: "history".into(),
+            history: HistoryPlugin::default(),
+            favorites: FavoritesPlugin::default(),
+            templates: TemplatesPlugin::default(),
+            emoji: EmojiPlugin::default(),
+            gifs: GifsPlugin::default(),
+        }
+    }
+}
+
+impl Plugins {
+    /// Tab order with unknown ids dropped and missing ones appended.
+    pub fn ordered(&self) -> Vec<&'static str> {
+        let mut out: Vec<&'static str> = self.order.iter().filter_map(|o| PLUGIN_IDS.iter().copied().find(|p| p == o)).collect();
+        out.dedup();
+        for p in PLUGIN_IDS {
+            if !out.contains(p) {
+                out.push(p);
+            }
+        }
+        out
+    }
+
+    /// The clipboard tab is always on.
+    pub fn enabled(&self, id: &str) -> bool {
+        match id {
+            "history" => true,
+            "favorites" => self.favorites.enabled,
+            "templates" => self.templates.enabled,
+            "emoji" => self.emoji.enabled,
+            "gifs" => self.gifs.enabled,
+            _ => false,
+        }
+    }
+
+    pub fn set_enabled(&mut self, id: &str, on: bool) {
+        match id {
+            "favorites" => self.favorites.enabled = on,
+            "templates" => self.templates.enabled = on,
+            "emoji" => self.emoji.enabled = on,
+            "gifs" => self.gifs.enabled = on,
+            _ => {}
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct HistoryPlugin {
+    /// Rows with these many first clips get number keys 1 to 9.
+    pub quick_keys: bool,
+    /// Show image clips as thumbnails.
+    pub thumbnails: bool,
+    /// Lines of text shown per row (1 to 3).
+    pub preview_lines: u8,
+    /// Search matches letters in order with gaps (`hlwd` finds `hello world`).
+    pub fuzzy_search: bool,
+    /// Templates also show up when searching the clipboard tab.
+    pub include_templates: bool,
+}
+
+impl Default for HistoryPlugin {
+    fn default() -> Self {
+        Self { quick_keys: true, thumbnails: true, preview_lines: 2, fuzzy_search: true, include_templates: true }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct FavoritesPlugin {
+    pub enabled: bool,
+    /// Pinned clips also stay on top of the clipboard tab.
+    pub show_in_history: bool,
+}
+
+impl Default for FavoritesPlugin {
+    fn default() -> Self {
+        Self { enabled: true, show_in_history: true }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct TemplatesPlugin {
+    pub enabled: bool,
+    /// Typing this first in the search field searches only templates.
+    pub prefix: String,
+    pub items: Vec<Template>,
+}
+
+impl Default for TemplatesPlugin {
+    fn default() -> Self {
+        Self { enabled: true, prefix: "/".into(), items: crate::templates::defaults() }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum SkinTone {
+    #[default]
+    None,
+    Light,
+    MediumLight,
+    Medium,
+    MediumDark,
+    Dark,
+}
+
+impl SkinTone {
+    pub const ALL: [SkinTone; 6] = [SkinTone::None, SkinTone::Light, SkinTone::MediumLight, SkinTone::Medium, SkinTone::MediumDark, SkinTone::Dark];
+
+    pub fn modifier(self) -> Option<char> {
+        let i = Self::ALL.iter().position(|t| *t == self)?;
+        if i == 0 { None } else { char::from_u32(0x1F3FA + i as u32) }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct EmojiPlugin {
+    pub enabled: bool,
+    /// CLDR language codes searched, in priority order. Names are shown in the first.
+    pub languages: Vec<String>,
+    pub skin_tone: SkinTone,
+    /// Font family used for emoji, `""` for the system default.
+    pub font: String,
+    /// Size of the emoji grid cells in points.
+    pub cell_size: f32,
+    /// Remember recently used emoji and show them first.
+    pub recents: bool,
+    pub recent: Vec<String>,
+    /// Number of recent emoji kept.
+    pub recent_max: usize,
+}
+
+impl Default for EmojiPlugin {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            languages: vec!["sv".into(), "en".into()],
+            skin_tone: SkinTone::None,
+            font: "Noto Color Emoji".into(),
+            cell_size: 44.0,
+            recents: true,
+            recent: Vec::new(),
+            recent_max: 24,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum GifPaste {
+    /// The link to the GIF as text. Works in chat apps that unfurl links.
+    Url,
+    /// The GIF file itself as `image/gif`, plus the link as text.
+    File,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct GifsPlugin {
+    pub enabled: bool,
+    /// `klipy` or `giphy`; providers sit behind one interface.
+    pub provider: String,
+    pub api_key: String,
+    /// Content rating: `g`, `pg`, `pg-13` or `r`.
+    pub rating: String,
+    pub paste_as: GifPaste,
+    /// Locale sent to the provider, such as `sv_SE`.
+    pub locale: String,
+    /// Results per page.
+    pub limit: u32,
+    /// Play previews; off shows still frames (less GPU and network).
+    pub autoplay: bool,
+}
+
+impl Default for GifsPlugin {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            provider: "klipy".into(),
+            api_key: String::new(),
+            rating: "pg-13".into(),
+            paste_as: GifPaste::Url,
+            locale: "sv_SE".into(),
+            limit: 24,
+            autoplay: true,
         }
     }
 }
@@ -329,7 +494,8 @@ mod tests {
         let c: Config = toml::from_str("[history]\nmax_items = 7\n").unwrap();
         assert_eq!(c.history.max_items, 7);
         assert!(c.history.save_images);
-        assert!(c.modules.emoji);
+        assert!(c.plugins.emoji.enabled);
+        assert_eq!(c.plugins.ordered()[0], "history");
     }
 
     #[test]
