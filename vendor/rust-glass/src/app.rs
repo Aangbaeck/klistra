@@ -359,12 +359,33 @@ impl<A: App> Host<A> {
     /// `show`. (klipp fork)
     fn hide(&mut self) {
         if let Some(l) = self.live.take() {
+            // The blur refers to the window's wl_surface, so it goes first. (klipp fork)
+            #[cfg(target_os = "linux")]
+            let Live { window, gpu, surface, config, renderer, _blur, .. } = l;
+            #[cfg(not(target_os = "linux"))]
             let Live { window, gpu, surface, config, renderer, .. } = l;
+            #[cfg(target_os = "linux")]
+            drop(_blur);
             drop(surface);
             drop(window);
             self.parked = Some((gpu, renderer, config.format));
             self.ctx.ime = None;
             self.events.clear();
+        }
+    }
+
+    /// Destroys the window, blur first, while the event loop and its Wayland
+    /// connection still exist. (klipp fork)
+    fn close_window(&mut self) {
+        if let Some(l) = self.live.take() {
+            #[cfg(target_os = "linux")]
+            let Live { window, surface, _blur, .. } = l;
+            #[cfg(not(target_os = "linux"))]
+            let Live { window, surface, .. } = l;
+            #[cfg(target_os = "linux")]
+            drop(_blur);
+            drop(surface);
+            drop(window);
         }
     }
 
@@ -562,6 +583,7 @@ impl<A: App> ApplicationHandler<UserEvent> for Host<A> {
         let mut dirty = true;
         match ev {
             WindowEvent::CloseRequested => {
+                self.close_window();
                 el.exit();
                 return;
             }
@@ -666,7 +688,10 @@ impl<A: App> ApplicationHandler<UserEvent> for Host<A> {
                     }
                 }
                 HostCmd::OpenUrl(u) => open_url(&u),
-                HostCmd::Close => el.exit(),
+                HostCmd::Close => {
+                    self.close_window();
+                    el.exit();
+                }
                 HostCmd::DragWindow => {
                     if let Some(l) = &self.live {
                         let _ = l.window.drag_window();
@@ -726,6 +751,7 @@ impl<A: App> ApplicationHandler<UserEvent> for Host<A> {
                 }
                 HostCmd::OpenUrl(u) => open_url(&u),
                 HostCmd::Close => {
+                    self.close_window();
                     el.exit();
                     return;
                 }

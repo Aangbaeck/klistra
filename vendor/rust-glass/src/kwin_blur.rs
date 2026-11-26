@@ -14,18 +14,20 @@ use winit::raw_window_handle::{HasDisplayHandle, HasWindowHandle, RawDisplayHand
 use winit::window::Window;
 
 pub struct Blur {
-    conn: Connection,
-    queue: EventQueue<St>,
+    // Dropped in this order: objects, then their queue, then the connection. (klipp fork)
     _blur: OrgKdeKwinBlur,
     _region: WlRegion,
     comp: WlCompositor,
     radius: f32,
     size: (i32, i32),
+    queue: EventQueue<St>,
+    conn: Connection,
 }
 
 impl Drop for Blur {
     fn drop(&mut self) {
         self._blur.release();
+        self._region.destroy();
         let _ = self.conn.flush();
     }
 }
@@ -104,7 +106,7 @@ pub fn apply(window: &Window, radius: f32) -> Option<Blur> {
     conn.flush().ok()?;
     log::info!("KWin blur behind enabled");
     let size = (size.width.round() as i32, size.height.round() as i32);
-    Some(Blur { conn, queue, _blur: blur, _region: region, comp, radius, size })
+    Some(Blur { _blur: blur, _region: region, comp, radius, size, queue, conn })
 }
 
 #[cfg(test)]

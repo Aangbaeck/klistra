@@ -105,6 +105,7 @@ pub fn poke_resident(cmd: &str) -> bool {
 /// Commands from the resident socket to the app.
 enum Remote {
     Hide,
+    Quit,
 }
 
 /// Listens on the resident socket. While the window is hidden the app gets
@@ -135,6 +136,13 @@ fn listen(waker: rust_glass::app::Waker, visible: Arc<AtomicBool>, tx: Sender<Re
                     "toggle" | "show" => waker.show(),
                     "quit" => {
                         let _ = std::fs::remove_file(paths::ui_socket());
+                        // An open window is torn down by the event loop, so its
+                        // Wayland objects go before the connection does.
+                        if visible.load(Ordering::SeqCst) {
+                            let _ = tx.send(Remote::Quit);
+                            waker.wake();
+                            std::thread::sleep(std::time::Duration::from_secs(2));
+                        }
                         std::process::exit(0);
                     }
                     _ => {}
@@ -576,10 +584,12 @@ impl App for KlippApp {
         if let Some(images) = &mut self.images {
             images.poll(ctx);
         }
-        if let Some(rx) = &self.remote
-            && let Ok(Remote::Hide) = rx.try_recv()
-        {
-            self.close(ctx);
+        if let Some(rx) = &self.remote {
+            match rx.try_recv() {
+                Ok(Remote::Hide) => self.close(ctx),
+                Ok(Remote::Quit) => ctx.host.push(HostCmd::Close),
+                Err(_) => {}
+            }
         }
         style::apply(ctx, &self.cfg, self.dark);
         let body = style::Body::from(&self.cfg);
