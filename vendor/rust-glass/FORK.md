@@ -21,3 +21,5 @@ Changes, all marked `(klipp fork)` in the source:
 - `Icon::Smile` and `Icon::Reset`.
 - Window chrome for undecorated windows: `Context::pointer_on_background()`, `Cursor::Move` and `Cursor::Resize(ResizeEdge)`, `HostCmd::DragResize(ResizeEdge)`; `Cursor::Grab` now shows the grab pointer.
 - arboard is built with `wayland-data-control`, so Ctrl+V in text fields works on Wayland.
+- `pointer_on_background()` is strict (nothing under the pointer); cards and toasts register a passive hit so they count as something. The vertical scroll bar sits 7 pt inside the view, within the padding of cards and rows.
+- `Context::request_repaint_at(time)`: one frame at a later time without drawing until then; the text field caret uses it, so a focused field no longer redraws every frame (was about 8% CPU while idle). Frame requests can be traced with `RUST_LOG=rust_glass::repaint=trace`.

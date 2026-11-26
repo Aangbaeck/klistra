@@ -430,6 +430,10 @@ impl<'a> Ui<'a> {
         let r = Rect::from_min_size(start, vec2(w, h));
         let fill = if self.surface.dark() > 0.5 { Color::gray(0.13).alpha(0.82) } else { Color::white(0.80) };
         self.painter().fill(r, 20.0, fill);
+        // A card is something: registered before its children, which still
+        // win where they overlap, so a press on it does not reach what is
+        // behind (such as dragging the window). (klipp fork)
+        self.interact(id.with("solid"), r, Sense::Hover);
         let max = Rect { min: start + vec2(18.0, 16.0), max: vec2(start.x + w - 18.0, self.max.max.y) };
         let mut ui = self.sub(id, max, Dir::Vertical);
         let out = f(&mut ui);

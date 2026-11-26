@@ -609,6 +609,8 @@ pub(crate) fn show_toasts(ctx: &mut Context) {
         let r = Rect::from_center_size(vec2(ctx.screen.center().x, cy), size.max(Vec2::splat(8.0)));
         shapes.push(GlassShape::new(r, Corner::Capsule));
         faces.push((r, l, t.icon, t.t.x, iw));
+        // A toast is something: presses on it stay with it. (klipp fork)
+        ctx.interact(Id::new(("toast-solid", shapes.len())), r, Rect::EVERYTHING, layer, Sense::Hover);
         if show {
             y += 54.0;
         }

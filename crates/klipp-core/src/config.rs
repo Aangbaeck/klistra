@@ -279,6 +279,8 @@ pub struct Ui {
     pub follow_mouse: bool,
     /// Close when the popup loses focus.
     pub close_on_blur: bool,
+    /// Skip the desktop's closing animation for klipp's windows.
+    pub instant_close: bool,
     pub show_source_app: bool,
     /// Body text size in points.
     pub font_size: f32,
@@ -310,6 +312,7 @@ impl Default for Ui {
             height: 560.0,
             follow_mouse: true,
             close_on_blur: true,
+            instant_close: true,
             show_source_app: true,
             font_size: 14.0,
             frost: 0.35,

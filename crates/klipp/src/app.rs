@@ -814,6 +814,11 @@ pub fn capture(dir: &std::path::Path, dark: bool) -> Result<(), String> {
         let mut hl = Headless::new((sw as f32 * ppp) as u32, (sh as f32 * ppp) as u32, ppp)?;
         app.setup(&mut hl.ctx);
         hl.settle(&mut app, 1.0);
+        // Scroll a little, so the scroll bar shows in the picture.
+        hl.step(&mut app, 1.0 / 60.0, &[Event::PointerMoved(vec2(600.0, 400.0)), Event::Scroll(vec2(0.0, -160.0))]);
+        for _ in 0..20 {
+            hl.step(&mut app, 1.0 / 60.0, &[]);
+        }
         let px = hl.pixels();
         let out = dir.join(format!("{name}-{suffix}.png"));
         image::RgbaImage::from_raw((sw as f32 * ppp) as u32, (sh as f32 * ppp) as u32, px).ok_or("bad pixel buffer")?.save(&out).map_err(|e| e.to_string())?;

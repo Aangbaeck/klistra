@@ -73,11 +73,11 @@ pub fn clip_row(ui: &mut Ui, cfg: &Config, images: &mut Images, data_dir: &std::
     }
 
     // Icons on the right: pin (always when pinned), delete on hover.
-    let icon_rect = |i: usize| Rect::from_center_size(vec2(r.max.x - 20.0 - i as f32 * 28.0, first), vec2(26.0, 26.0));
+    let icon_rect = |i: usize| Rect::from_center_size(vec2(r.max.x - 26.0 - i as f32 * 28.0, first), vec2(26.0, 26.0));
     let mut ev = RowEvents { resp, clicked: resp.clicked, secondary: resp.secondary_clicked, hovered, pin: false, delete: false };
     let show_icons = hovered || selected;
     let secret = clip.secret.is_some();
-    let right = if show_icons { 64.0 } else if clip.pinned || secret { 36.0 } else { 12.0 };
+    let right = if show_icons { 70.0 } else if clip.pinned || secret { 42.0 } else { 14.0 };
     if secret {
         // Kept for a while only: a lock instead of the star, delete on hover.
         let lock = icon_rect(1);

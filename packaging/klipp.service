@@ -8,8 +8,6 @@ Type=simple
 ExecStart=%h/.local/bin/klippd
 Restart=on-failure
 RestartSec=2
-# The daemon is small; keep it that way.
-MemoryMax=64M
 
 [Install]
 WantedBy=graphical-session.target

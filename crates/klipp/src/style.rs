@@ -336,6 +336,7 @@ pub fn meta(title: &str) -> (Icon, Color, &'static str) {
         "Animation speed" => (I::Play, p, "How fast animations run, on top of the mode. 1 is normal, 2 twice as fast. Default: 1."),
         "Prefer the integrated GPU" => (I::Layers, gray, "On machines with two GPUs, draw on the integrated one to save power. Default: off."),
         "Open at the mouse pointer" => (I::ChevronsUpDown, b, "Place the popup at the mouse pointer (X11, and on KDE through klipp's KWin script). Default: on."),
+        "Close instantly" => (I::Flash, o, "Skip the desktop's closing animation for klipp's windows, so they are gone at once. Off: KDE animates the close as for other windows. Default: on."),
         "Close when focus moves away" => (I::Close, gray, "Close the popup when you click another window. Default: on."),
         "Icon in the system tray" => (I::Bell, t, "Show klipp in the system tray, with Open, Settings, Setup guide and Quit. Takes effect when klippd restarts. Default: on."),
         "Tab shown first" => (I::Home, b, "The tab the popup opens on. Default: Clipboard."),

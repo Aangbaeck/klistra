@@ -3,9 +3,10 @@
 // places the klipp popup at the mouse pointer.
 // FOLLOW_MOUSE is replaced by the daemon when it loads the script.
 const FOLLOW_MOUSE = __FOLLOW_MOUSE__;
+const INSTANT_CLOSE = __INSTANT_CLOSE__;
 
 function report(w) {
-    if (!w || w.resourceClass == "klipp") {
+    if (!w || String(w.resourceClass || "").startsWith("klipp")) {
         return;
     }
     callDBus("se.klipp.Daemon", "/se/klipp/Daemon", "se.klipp.Daemon", "ActiveWindow",
@@ -13,7 +14,15 @@ function report(w) {
 }
 
 function place(w) {
-    if (!w || w.resourceClass != "klipp") {
+    if (!w) {
+        return;
+    }
+    const cls = String(w.resourceClass || "");
+    // klipp's windows close without the desktop's closing animation.
+    if (INSTANT_CLOSE && (cls == "klipp" || cls == "klipp-settings")) {
+        w.skipsCloseAnimation = true;
+    }
+    if (cls != "klipp") {
         return;
     }
     w.keepAbove = true;

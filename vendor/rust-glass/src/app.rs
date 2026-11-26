@@ -179,6 +179,8 @@ struct Host<A: App> {
     /// GPU device and renderer kept while the window is hidden. (klipp fork)
     parked: Option<(Gpu, Renderer, wgpu::TextureFormat)>,
     set_up: bool,
+    /// Wake-up time of a frame asked for with `request_repaint_at`. (klipp fork)
+    timed_frame: Option<Instant>,
 }
 
 /// Open a window and run `app` until it closes.
@@ -205,6 +207,7 @@ pub fn run(options: Options, app: impl App + 'static) -> Result<(), String> {
         error: None,
         parked: None,
         set_up: false,
+        timed_frame: None,
     };
     el.run_app(&mut host).map_err(|e| e.to_string())?;
     match host.error {
@@ -469,6 +472,7 @@ impl<A: App> Host<A> {
         }
         self.was_animating = self.ctx.wants_repaint();
         self.redraw |= self.was_animating;
+        log::trace!(target: "rust_glass::frames", "frame: animating {} events {}", self.was_animating, 0);
     }
 
     fn key(&mut self, k: &WKey) -> Option<Key> {
@@ -687,6 +691,18 @@ impl<A: App> ApplicationHandler<UserEvent> for Host<A> {
         }
     }
 
+    fn new_events(&mut self, _: &ActiveEventLoop, cause: winit::event::StartCause) {
+        // The time asked for with `request_repaint_at` came; other timed
+        // wake-ups (polling backdrop measurements) draw only if they need to.
+        // (klipp fork)
+        if let winit::event::StartCause::ResumeTimeReached { requested_resume, .. } = cause
+            && self.timed_frame == Some(requested_resume)
+        {
+            self.timed_frame = None;
+            self.redraw = true;
+        }
+    }
+
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
         // Commands issued by frames that no window event triggered. (klipp fork)
         for c in std::mem::take(&mut self.ctx.host) {
@@ -745,9 +761,20 @@ impl<A: App> ApplicationHandler<UserEvent> for Host<A> {
         if live.renderer.stats_pending() {
             let stats = live.renderer.poll_stats();
             if self.ctx.apply_stats(&stats) {
+                log::trace!(target: "rust_glass::frames", "redraw: backdrop measurement changed");
                 live.window.request_redraw();
             }
             el.set_control_flow(ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(8)));
+        } else if let Some(t) = self.ctx.repaint_at {
+            // A timed frame (such as the next caret blink): sleep until then.
+            let at = self.start + Duration::from_secs_f64(t.max(0.0));
+            if at <= Instant::now() {
+                live.window.request_redraw();
+                el.set_control_flow(ControlFlow::Wait);
+            } else {
+                self.timed_frame = Some(at);
+                el.set_control_flow(ControlFlow::WaitUntil(at));
+            }
         } else {
             el.set_control_flow(ControlFlow::Wait);
         }

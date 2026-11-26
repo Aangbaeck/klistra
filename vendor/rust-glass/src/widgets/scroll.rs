@@ -278,7 +278,8 @@ impl ScrollArea {
             let wide = ui.ctx.animate_bool(bar_id.with("wide"), hot, Tuning::SNAP);
             let bw = 4.0 + 3.0 * wide;
             let r = if a == 1 {
-                Rect { min: vec2(view.max.x - 4.0 - bw, start), max: vec2(view.max.x - 4.0, start + len) }
+                // Inside the content's own padding, clear of its edge. (klipp fork)
+                Rect { min: vec2(view.max.x - 7.0 - bw, start), max: vec2(view.max.x - 7.0, start + len) }
             } else {
                 Rect { min: vec2(start, view.max.y - 4.0 - bw), max: vec2(start + len, view.max.y - 4.0) }
             };

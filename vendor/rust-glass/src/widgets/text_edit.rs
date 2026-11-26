@@ -401,7 +401,14 @@ impl Widget for TextEdit<'_> {
         let origin = inner.min - off;
         let caret_on = r.focused && (composing.is_some() || ((now - e.blink) % 1.06) < 0.56);
         if r.focused {
-            ui.ctx.request_repaint();
+            // Draw again at the next blink, not every frame. (klipp fork)
+            if composing.is_some() {
+                ui.ctx.request_repaint();
+            } else {
+                let phase = (now - e.blink) % 1.06;
+                let next = if phase < 0.56 { 0.56 - phase } else { 1.06 - phase };
+                ui.ctx.request_repaint_at(now + next + 0.001);
+            }
             let c = origin + vec2(cx, cy);
             ui.ctx.ime = Some(Rect { min: c, max: c + vec2(1.0, ch) });
         }

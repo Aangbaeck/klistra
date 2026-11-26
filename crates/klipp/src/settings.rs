@@ -322,6 +322,7 @@ impl SettingsApp {
         card(ui, "Window", |ui| {
             toggle(ui, "Open at the mouse pointer", &mut u.follow_mouse, c);
             toggle(ui, "Close when focus moves away", &mut u.close_on_blur, c);
+            toggle(ui, "Close instantly", &mut u.instant_close, c);
             toggle(ui, "Icon in the system tray", &mut u.tray_icon, c);
             ui.caption("The tray icon appears or disappears after klippd restarts.");
         });
@@ -825,6 +826,7 @@ fields! {
     "Prefer the integrated GPU" => ui.low_power_gpu;
     "Open at the mouse pointer" => ui.follow_mouse;
     "Close when focus moves away" => ui.close_on_blur;
+    "Close instantly" => ui.instant_close;
     "Icon in the system tray" => ui.tray_icon;
     "Tab shown first" => plugins.start_tab;
     "Theme" => ui.theme;

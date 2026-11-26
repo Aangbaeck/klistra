@@ -44,6 +44,8 @@ pub struct Daemon {
     hotkey: Mutex<String>,
     backend: Mutex<String>,
     problems: Mutex<Vec<String>>,
+    /// Session bus, for reloading the KWin script when settings change.
+    bus: OnceLock<zbus::blocking::Connection>,
     /// Keys and tokens kept for a while, in memory only. Newest first.
     secrets: Mutex<Vec<klipp_core::Clip>>,
     next_secret: std::sync::atomic::AtomicU64,
@@ -72,6 +74,7 @@ impl Daemon {
             ocr: OnceLock::new(),
             ocr_state: Mutex::new(ocr_state),
             secrets: Mutex::new(Vec::new()),
+            bus: OnceLock::new(),
             // Far above the history's ids, so the two never collide.
             next_secret: std::sync::atomic::AtomicU64::new(1 << 60),
         }
@@ -456,10 +459,20 @@ impl Daemon {
                 KEEP_CONCEALED.store(cfg.privacy.keep_secrets_minutes > 0, std::sync::atomic::Ordering::Relaxed);
                 g.store.prune(&cfg.history);
                 let fast = cfg.ui.performance.resident();
+                // Placement and close animation live in the KWin script.
+                let kwin = (cfg.ui.follow_mouse, cfg.ui.instant_close);
                 g.cfg = cfg;
                 drop(g);
                 if fast {
                     preload_popup();
+                }
+                let on_kde = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default().to_uppercase().contains("KDE");
+                if on_kde
+                    && std::env::var_os("WAYLAND_DISPLAY").is_some()
+                    && let Some(bus) = self.bus.get()
+                    && let Err(e) = dbus::load_kwin_script(bus, kwin.0, kwin.1)
+                {
+                    log::warn!("reloading the KWin script: {e}");
                 }
                 self.backfill_ocr();
                 log::info!("configuration reloaded");
@@ -666,7 +679,8 @@ fn main() {
     // Session bus: service, KWin script, portal shortcut.
     match dbus::connect(Arc::new(DbusHooks(d.clone()))) {
         Ok(conn) => {
-            if wayland && kde && let Err(e) = dbus::load_kwin_script(&conn, cfg.ui.follow_mouse) {
+            let _ = d.bus.set(conn.clone());
+            if wayland && kde && let Err(e) = dbus::load_kwin_script(&conn, cfg.ui.follow_mouse, cfg.ui.instant_close) {
                 d.problem(format!("KWin script: {e}"));
             }
             if kde && let Err(e) = kde::ensure_window_rule(&conn) {

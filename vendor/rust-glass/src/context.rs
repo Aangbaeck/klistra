@@ -213,6 +213,9 @@ pub struct Context {
     scroll_target: [Option<Id>; 2],
     pub(crate) active: Option<Id>,
     pub(crate) focus: Option<Id>,
+    /// Earliest time (as `Context::time`) another frame is wanted, for things
+    /// that change on a timer such as a blinking caret. (klipp fork)
+    pub(crate) repaint_at: Option<f64>,
     focus_by_key: bool,
     focus_list: Vec<Id>,
     focus_seen: bool,
@@ -279,6 +282,7 @@ impl Context {
             focus_seen: false,
             adapt: HashMap::new(),
             repaint: false,
+            repaint_at: None,
             relayout: false,
             light: Spring::default(),
             tilt: Vec2::ZERO,
@@ -302,6 +306,7 @@ impl Context {
         self.screen = Rect::from_min_size(Vec2::ZERO, size);
         self.cursor = Cursor::Default;
         self.repaint = false;
+        self.repaint_at = None;
         self.relayout = false;
         self.ime = None;
         self.input.begin(events, time);
@@ -395,7 +400,7 @@ impl Context {
             target = 0.0;
         }
         if self.light.step(target, Tuning::new(0.55, 1.0), self.dt) {
-            self.repaint = true;
+            self.mark_repaint();
         }
     }
 
@@ -404,11 +409,11 @@ impl Context {
         if self.input.released || !self.input.down {
             self.active = None;
             if self.drag.take().is_some() {
-                self.repaint = true;
+                self.mark_repaint();
             }
         }
         if self.drag.is_some() {
-            self.repaint = true;
+            self.mark_repaint();
         }
         if self.focus.is_some() && !self.focus_seen {
             self.focus = None;
@@ -431,12 +436,29 @@ impl Context {
         d.time = self.time as f32;
         d.ppp = self.ppp;
         if self.input.pending() || self.text.needs_rebuild() {
-            self.repaint = true;
+            self.mark_repaint();
         }
     }
 
     /// Keep animating: draw another frame as soon as possible.
+    /// Asks for a frame at `time` (seconds, as `Context::time`) without
+    /// drawing every frame until then. (klipp fork)
+    pub fn request_repaint_at(&mut self, time: f64) {
+        self.repaint_at = Some(self.repaint_at.map_or(time, |t| t.min(time)));
+    }
+
+    #[track_caller]
     pub fn request_repaint(&mut self) {
+        self.mark_repaint();
+    }
+
+    /// Asks for another frame; logs the caller at trace level, to find what
+    /// keeps an idle window drawing. (klipp fork)
+    #[track_caller]
+    fn mark_repaint(&mut self) {
+        if !self.repaint && log::log_enabled!(target: "rust_glass::repaint", log::Level::Trace) {
+            log::trace!(target: "rust_glass::repaint", "{}", std::panic::Location::caller());
+        }
         self.repaint = true;
     }
     pub fn wants_repaint(&self) -> bool {
@@ -491,21 +513,24 @@ impl Context {
     }
 
     /// Spring driven value stored under `id`.
+    #[track_caller]
     pub fn animate(&mut self, id: Id, target: f32, t: Tuning) -> f32 {
         let mut s: Spring = self.get(id);
         if s.step(target, self.tune(t), self.dt) {
-            self.repaint = true;
+            self.mark_repaint();
         }
         self.set(id, s);
         s.x
     }
+    #[track_caller]
     pub fn animate_bool(&mut self, id: Id, on: bool, t: Tuning) -> f32 {
         self.animate(id, on as u32 as f32, t)
     }
+    #[track_caller]
     pub fn animate2(&mut self, id: Id, target: Vec2, t: Tuning) -> Spring2 {
         let mut s: Spring2 = self.get(id);
         if s.step(target, self.tune(t), self.dt) {
-            self.repaint = true;
+            self.mark_repaint();
         }
         self.set(id, s);
         s
@@ -690,7 +715,7 @@ impl Context {
         moving |= a.boost.step((a.dev * 4.0).min(1.0), Tuning::new(0.4, 1.0), dt);
         let out = Adapted { dark: a.dark.x.clamp(0.0, 1.0), boost: a.boost.x.clamp(0.0, 1.0) };
         if moving {
-            self.repaint = true;
+            self.mark_repaint();
         }
         out
     }
@@ -732,7 +757,7 @@ impl Context {
     /// screen reader asks for the tree and off when it goes away.
     pub fn set_accessibility(&mut self, on: bool) {
         self.access.on = on;
-        self.repaint = true;
+        self.mark_repaint();
     }
     pub fn accessibility(&self) -> bool {
         self.access.on
@@ -802,7 +827,7 @@ impl Context {
     }
 
     fn access_request(&mut self, id: Id, a: Action) {
-        self.repaint = true;
+        self.mark_repaint();
         match &a {
             Action::Focus => {
                 self.focus = Some(id);
@@ -845,7 +870,7 @@ impl Context {
     pub fn start_drag(&mut self, source: Id, payload: Box<dyn Any>, grab: Vec2, size: Vec2) {
         self.drag = Some(Drag { source, payload, grab, size });
         self.active = Some(source);
-        self.repaint = true;
+        self.mark_repaint();
     }
     /// Source of what is being dragged.
     pub fn dragged_id(&self) -> Option<Id> {
@@ -872,7 +897,7 @@ impl Context {
             return None;
         }
         let d = self.drag.take()?;
-        self.repaint = true;
+        self.mark_repaint();
         d.payload.downcast::<P>().ok().map(|b| *b)
     }
 
@@ -895,11 +920,11 @@ impl Context {
 
     /// Starts moving the window with the pointer. Call in the frame the button
     /// went down. (klipp fork)
-    /// The pointer is over the window but not over anything that reacts to
-    /// it (only labels, cards and panels): a press there can move the window.
+    /// The pointer is over the window and over nothing at all, not even a
+    /// card, panel or toast: a press there can move the window.
     /// Based on the previous frame's widgets. (klipp fork)
     pub fn pointer_on_background(&self) -> bool {
-        self.input.pointer.is_some() && self.hovered_sense.is_none_or(|s| s == Sense::Hover)
+        self.input.pointer.is_some() && self.hovered_sense.is_none()
     }
 
     pub fn drag_window(&mut self) {
@@ -921,7 +946,7 @@ impl Context {
     }
     pub fn set_popup(&mut self, id: Id, open: bool) {
         self.open_popups.insert(id, open);
-        self.repaint = true;
+        self.mark_repaint();
     }
     pub fn toggle_popup(&mut self, id: Id) {
         let o = !self.popup_open(id);

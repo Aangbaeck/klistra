@@ -161,12 +161,13 @@ pub fn configure_shortcuts(conn: &Connection, session: &OwnedObjectPath) -> zbus
 }
 
 /// Loads the KWin script. Returns false when KWin is not running.
-pub fn load_kwin_script(conn: &Connection, follow_mouse: bool) -> Result<(), String> {
+pub fn load_kwin_script(conn: &Connection, follow_mouse: bool, instant_close: bool) -> Result<(), String> {
     let scripting = Proxy::new(conn, "org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting").map_err(|e| e.to_string())?;
     let dir = klipp_core::paths::data_dir();
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let path = dir.join("kwin-script.js");
-    let src = include_str!("kwin.js").replace("__FOLLOW_MOUSE__", if follow_mouse { "true" } else { "false" });
+    let flag = |b: bool| if b { "true" } else { "false" };
+    let src = include_str!("kwin.js").replace("__FOLLOW_MOUSE__", flag(follow_mouse)).replace("__INSTANT_CLOSE__", flag(instant_close));
     std::fs::write(&path, src).map_err(|e| e.to_string())?;
     let _: zbus::Result<bool> = scripting.call("unloadScript", &("klipp",));
     let id: i32 = scripting.call("loadScript", &(path.to_string_lossy().as_ref(), "klipp")).map_err(|e| e.to_string())?;
