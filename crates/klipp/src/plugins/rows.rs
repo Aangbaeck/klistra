@@ -30,7 +30,7 @@ pub fn clip_row(ui: &mut Ui, cfg: &Config, images: &mut Images, data_dir: &std::
     let r = ui.alloc(vec2(w, h));
     let id = ui.make_id(("clip", clip.id));
     let resp = ui.interact(id, r, Sense::Click);
-    let hovered = resp.hovered;
+    let hovered = style::pointer_hover(ui, resp.hovered);
     style::row_fill(ui, r, selected, hovered);
 
     // The source and age line.

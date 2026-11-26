@@ -223,7 +223,24 @@ pub fn title_handle(ctx: &mut Context, center_x: f32) {
 }
 
 /// Background of a list row: accent tint when selected, faint when hovered.
+/// Id of the "navigating by keyboard" flag in the context's memory.
+fn keyboard_id() -> Id {
+    Id::new("klipp-keyboard-nav")
+}
+
+/// Marks keyboard navigation: until the mouse moves again, the row under a
+/// still pointer is not treated as hovered.
+pub fn set_keyboard_nav(ctx: &mut Context, on: bool) {
+    ctx.set(keyboard_id(), on);
+}
+
+/// `hovered`, unless the user is moving with the keyboard and the mouse is still.
+pub fn pointer_hover(ui: &mut Ui, hovered: bool) -> bool {
+    hovered && !ui.ctx.get::<bool>(keyboard_id())
+}
+
 pub fn row_fill(ui: &mut Ui, r: Rect, selected: bool, hovered: bool) {
+    let hovered = pointer_hover(ui, hovered);
     let accent = ui.ctx.theme.accent;
     let dark = ui.ctx.theme.dark;
     let base = if dark { Color::white(0.05) } else { Color::white(0.55) };

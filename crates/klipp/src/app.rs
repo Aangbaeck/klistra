@@ -566,6 +566,14 @@ impl App for KlippApp {
         self.first = false;
 
         let nav = self.take_keys(ctx);
+        // Arrow keys take over from a still mouse; moving the mouse gives it back.
+        if nav.moved() {
+            style::set_keyboard_nav(ctx, true);
+        } else if ctx.input.delta != Vec2::ZERO {
+            style::set_keyboard_nav(ctx, false);
+        }
+        let kb: bool = ctx.get(Id::new("klipp-keyboard-nav"));
+        style::set_keyboard_nav(ctx, kb);
         let s = ctx.screen;
         let pad = 12.0 + body.radius * 0.15;
         let w = s.width() - 2.0 * pad;
@@ -828,6 +836,8 @@ pub fn capture(dir: &std::path::Path, dark: bool) -> Result<(), String> {
     let mut rest = vec![vec![Event::PointerMoved(vec2(110.0, 300.0))]];
     rest.extend((0..50).map(|_| Vec::new()));
     shot("image-hover", &none, &rest)?;
+    // Pointer resting on the first row, then arrow keys: only the selected row shows its icons.
+    shot("keyboard-nav", &none, &[vec![Event::PointerMoved(vec2(200.0, 150.0))], vec![], key(Key::Down), key(Key::Down)])?;
     shot("favorites", &|a| a.tab = "favorites", &[])?;
     shot("templates", &|a| a.tab = "templates", &[])?;
     shot("emoji", &|a| a.tab = "emoji", &[])?;
