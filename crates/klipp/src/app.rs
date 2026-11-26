@@ -562,27 +562,16 @@ impl App for KlippApp {
         let pad = 12.0 + body.radius * 0.15;
         let w = s.width() - 2.0 * pad;
         // A strip at the top moves the window; the handle shows where.
-        let grab_h = 16.0;
+        let grab_h = style::TITLE_BAND;
         let grab = Rect::from_min_size(s.min, vec2(s.width(), grab_h));
         let header = Rect::from_min_size(vec2(pad, grab_h), vec2(w, 38.0));
         let footer_h = 22.0;
-        let footer = Rect::from_min_size(vec2(pad + 4.0, s.max.y - footer_h - 6.0 - body.radius * 0.2), vec2(w - 8.0, footer_h));
-        let mut drag = false;
-        region(ctx, "grab", grab, |ui| {
-            let r = ui.interact(ui.make_id("grab"), grab, Sense::Drag);
-            if r.hovered {
-                ui.ctx.cursor = rust_glass::context::Cursor::Grab;
-            }
-            style::grabber(ui, grab.translate(vec2(0.0, 1.0)), r.hovered || r.held);
-            drag = r.pressed;
-        });
-        region(ctx, "footer-grab", footer.expand2(vec2(pad, 6.0)), |ui| {
-            let r = ui.interact(ui.make_id("footer-grab"), footer.expand2(vec2(pad, 6.0)), Sense::Drag);
-            drag |= r.pressed;
-        });
-        if drag {
-            ctx.drag_window();
-        }
+        // Inset from the rounded corners, so the hints do not touch the curve.
+        let inset = (body.radius * 0.45).max(6.0);
+        let footer = Rect::from_min_size(vec2(pad + inset * 0.6, s.max.y - footer_h - inset), vec2(w - inset * 1.2, footer_h));
+        let _ = grab;
+        style::chrome(ctx, false);
+        style::title_handle(ctx, s.center().x);
 
         let hint = self.plugins.iter().find(|p| p.id() == self.tab).map_or("Search", |p| p.hint());
         self.header(ctx, header, hint);
@@ -623,7 +612,7 @@ impl App for KlippApp {
                     }
                     top = br.max.y + 6.0;
                 }
-                let content = Rect { min: vec2(pad, top), max: vec2(s.max.x - pad, footer.min.y - 6.0) };
+                let content = Rect { min: vec2(pad, top), max: vec2(s.max.x - pad, footer.min.y - 10.0) };
                 let query_changed = self.query != self.last_query;
                 self.last_query = self.query.clone();
                 let picker_open = self.picker.as_ref().is_some_and(|p| p.open);
@@ -648,7 +637,7 @@ impl App for KlippApp {
                 }
             }
             Page::Onboarding => {
-                let content = Rect { min: vec2(pad + 4.0, header.max.y + 8.0), max: vec2(s.max.x - pad - 4.0, footer.min.y - 6.0) };
+                let content = Rect { min: vec2(pad + 4.0, header.max.y + 8.0), max: vec2(s.max.x - pad - 4.0, footer.min.y - 10.0) };
                 let (cfg, plugins, status, ob) = (&mut self.cfg, &self.plugins, &self.status, &mut self.onboarding);
                 let mut changed = false;
                 let done = region(ctx, "onboarding", content, |ui| ob.show(ui, cfg, plugins, status, &mut changed));

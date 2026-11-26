@@ -63,6 +63,24 @@ pub enum Cursor {
     Grab,
     ResizeH,
     NotAllowed,
+    /// Moving a window. (klipp fork)
+    Move,
+    /// Resizing a window from an edge or corner. (klipp fork)
+    Resize(ResizeEdge),
+}
+
+/// Edge or corner of a window to resize from. (klipp fork)
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum ResizeEdge {
+    N,
+    S,
+    E,
+    W,
+    NE,
+    NW,
+    SE,
+    #[default]
+    SW,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -149,8 +167,8 @@ pub enum HostCmd {
     DragWindow,
     /// Resize the window to this logical size; also used for the next show. (klipp fork)
     Resize(f32, f32),
-    /// Resize the window with the pointer from its bottom right corner. (klipp fork)
-    DragResize,
+    /// Resize the window with the pointer from an edge or corner. (klipp fork)
+    DragResize(ResizeEdge),
     /// Close the window but keep the process, GPU device, renderer, fonts and
     /// uploaded images. `Waker::show` opens it again quickly. (klipp fork)
     Hide,
@@ -191,6 +209,7 @@ pub struct Context {
     hits: Vec<Hit>,
     prev_hits: Vec<Hit>,
     pub(crate) hovered: Option<Id>,
+    hovered_sense: Option<Sense>,
     scroll_target: [Option<Id>; 2],
     pub(crate) active: Option<Id>,
     pub(crate) focus: Option<Id>,
@@ -249,6 +268,7 @@ impl Context {
             hits: Vec::new(),
             prev_hits: Vec::new(),
             hovered: None,
+            hovered_sense: None,
             scroll_target: [None; 2],
             active: None,
             waker: None,
@@ -301,6 +321,7 @@ impl Context {
         std::mem::swap(&mut self.hits, &mut self.prev_hits);
         self.hits.clear();
         self.hovered = None;
+        self.hovered_sense = None;
         self.scroll_target = [None; 2];
         if let Some(p) = self.input.pointer {
             let key = |h: &Hit, i: usize| {
@@ -338,6 +359,7 @@ impl Context {
             }
             if let Some((_, h)) = best {
                 self.hovered = Some(h.id);
+                self.hovered_sense = Some(h.sense);
                 if self.input.pressed {
                     if h.sense != Sense::Hover {
                         self.active = Some(h.id);
@@ -873,6 +895,13 @@ impl Context {
 
     /// Starts moving the window with the pointer. Call in the frame the button
     /// went down. (klipp fork)
+    /// The pointer is over the window but not over anything that reacts to
+    /// it (only labels, cards and panels): a press there can move the window.
+    /// Based on the previous frame's widgets. (klipp fork)
+    pub fn pointer_on_background(&self) -> bool {
+        self.input.pointer.is_some() && self.hovered_sense.is_none_or(|s| s == Sense::Hover)
+    }
+
     pub fn drag_window(&mut self) {
         self.host.push(HostCmd::DragWindow);
     }

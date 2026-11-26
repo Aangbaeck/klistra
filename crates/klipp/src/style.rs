@@ -158,9 +158,62 @@ pub fn backdrop(ctx: &mut Context, body: &Body) {
 
 /// Small capsule at the top center that shows the window can be dragged.
 pub fn grabber(ui: &mut Ui, r: Rect, hovered: bool) {
-    let c = ui.surface.tertiary().fade(if hovered { 1.0 } else { 0.55 });
-    let h = Rect::from_center_size(r.center(), vec2(if hovered { 44.0 } else { 36.0 }, 5.0));
+    let dark = ui.ctx.theme.dark;
+    let base = if dark { Color::white(0.42) } else { Color::black(0.28) };
+    let c = if hovered { ui.ctx.theme.accent } else { base };
+    let h = Rect::from_center_size(r.center(), vec2(if hovered { 52.0 } else { 44.0 }, 5.0));
     ui.painter().fill(h, Corner::Capsule, c);
+}
+
+/// Height of the band at the top of a borderless window that moves it.
+pub const TITLE_BAND: f32 = 24.0;
+
+/// Moving and resizing a borderless window: a press on empty background
+/// moves it (the top band shows the move pointer and a handle), and with
+/// `resizable` the edges and corners resize it with matching pointers.
+/// Call at the start of a frame, before the widgets.
+pub fn chrome(ctx: &mut Context, resizable: bool) {
+    use rust_glass::context::{Cursor, HostCmd, ResizeEdge as E};
+    let s = ctx.screen;
+    let Some(p) = ctx.input.pointer else { return };
+    if resizable {
+        let (edge, corner) = (7.0, 18.0);
+        let (l, r, t, b) = (p.x - s.min.x, s.max.x - p.x, p.y - s.min.y, s.max.y - p.y);
+        let e = match () {
+            _ if l < corner && t < corner && (l < edge || t < edge) => Some(E::NW),
+            _ if r < corner && t < corner && (r < edge || t < edge) => Some(E::NE),
+            _ if l < corner && b < corner && (l < edge || b < edge) => Some(E::SW),
+            _ if r < corner && b < corner && (r < edge || b < edge) => Some(E::SE),
+            _ if l < edge => Some(E::W),
+            _ if r < edge => Some(E::E),
+            _ if t < edge => Some(E::N),
+            _ if b < edge => Some(E::S),
+            _ => None,
+        };
+        if let Some(e) = e {
+            ctx.cursor = Cursor::Resize(e);
+            if ctx.input.pressed {
+                ctx.host.push(HostCmd::DragResize(e));
+            }
+            return;
+        }
+    }
+    if ctx.pointer_on_background() {
+        if p.y - s.min.y < TITLE_BAND + 8.0 {
+            ctx.cursor = Cursor::Move;
+        }
+        if ctx.input.pressed {
+            ctx.drag_window();
+        }
+    }
+}
+
+/// The handle at the top center, lit while the pointer is in the top band.
+pub fn title_handle(ctx: &mut Context, center_x: f32) {
+    let s = ctx.screen;
+    let lit = ctx.input.pointer.is_some_and(|p| p.y - s.min.y < TITLE_BAND + 8.0) && ctx.pointer_on_background();
+    let r = Rect::from_center_size(vec2(center_x, s.min.y + 11.0), vec2(80.0, 12.0));
+    region(ctx, "title-handle", r, |ui| grabber(ui, r, lit));
 }
 
 /// Background of a list row: accent tint when selected, faint when hovered.

@@ -452,7 +452,17 @@ impl<A: App> Host<A> {
                 Cursor::Default => CursorIcon::Default,
                 Cursor::Pointer => CursorIcon::Pointer,
                 Cursor::Text => CursorIcon::Text,
-                Cursor::Grab => CursorIcon::Default,
+                Cursor::Grab => CursorIcon::Grab,
+                Cursor::Move => CursorIcon::Move,
+                Cursor::Resize(e) => {
+                    use crate::context::ResizeEdge as E;
+                    match e {
+                        E::N | E::S => CursorIcon::NsResize,
+                        E::E | E::W => CursorIcon::EwResize,
+                        E::NE | E::SW => CursorIcon::NeswResize,
+                        E::NW | E::SE => CursorIcon::NwseResize,
+                    }
+                }
                 Cursor::ResizeH => CursorIcon::EwResize,
                 Cursor::NotAllowed => CursorIcon::NotAllowed,
             });
@@ -656,9 +666,21 @@ impl<A: App> ApplicationHandler<UserEvent> for Host<A> {
                         let _ = l.window.request_inner_size(LogicalSize::new(w, h));
                     }
                 }
-                HostCmd::DragResize => {
+                HostCmd::DragResize(e) => {
                     if let Some(l) = &self.live {
-                        let _ = l.window.drag_resize_window(winit::window::ResizeDirection::SouthEast);
+                        use crate::context::ResizeEdge as E;
+                        use winit::window::ResizeDirection as D;
+                        let d = match e {
+                            E::N => D::North,
+                            E::S => D::South,
+                            E::E => D::East,
+                            E::W => D::West,
+                            E::NE => D::NorthEast,
+                            E::NW => D::NorthWest,
+                            E::SE => D::SouthEast,
+                            E::SW => D::SouthWest,
+                        };
+                        let _ = l.window.drag_resize_window(d);
                     }
                 }
             }
@@ -694,9 +716,21 @@ impl<A: App> ApplicationHandler<UserEvent> for Host<A> {
                         let _ = l.window.request_inner_size(LogicalSize::new(w, h));
                     }
                 }
-                HostCmd::DragResize => {
+                HostCmd::DragResize(e) => {
                     if let Some(l) = &self.live {
-                        let _ = l.window.drag_resize_window(winit::window::ResizeDirection::SouthEast);
+                        use crate::context::ResizeEdge as E;
+                        use winit::window::ResizeDirection as D;
+                        let d = match e {
+                            E::N => D::North,
+                            E::S => D::South,
+                            E::E => D::East,
+                            E::W => D::West,
+                            E::NE => D::NorthEast,
+                            E::NW => D::NorthWest,
+                            E::SE => D::SouthEast,
+                            E::SW => D::SouthWest,
+                        };
+                        let _ = l.window.drag_resize_window(d);
                     }
                 }
             }

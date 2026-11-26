@@ -72,6 +72,9 @@ pub struct SettingsApp {
 /// Corner radius of the settings window.
 const RADIUS: f32 = 22.0;
 
+/// Sidebar margin (x) and width (y).
+const SIDE: Vec2 = vec2(12.0, 240.0);
+
 fn status() -> Status {
     match ipc::send(&Request::Status) {
         Ok(Reply::Status(s)) => s,
@@ -123,7 +126,7 @@ impl SettingsApp {
         self.dark = style::is_dark(&self.cfg);
     }
 
-    fn sidebar(&mut self, ctx: &mut Context, r: Rect, quick: &mut bool) {
+    fn sidebar(&mut self, ctx: &mut Context, r: Rect, quick: &mut bool, close: &mut bool) {
         let page = self.page;
         let order = self.cfg.plugins.ordered();
         let titles: Vec<(&'static str, &'static str)> =
@@ -136,6 +139,19 @@ impl SettingsApp {
                 ui.painter().icon(at, 22.0, Icon::Copy, accent);
                 ui.space(30.0);
                 ui.heading("klipp");
+            });
+            // Close button in the header corner of the sidebar.
+            let cr = Rect::from_center_size(vec2(r.max.x - 26.0, r.min.y + 30.0), vec2(26.0, 26.0));
+            ui.in_rect("close", cr, |ui| {
+                let b = ui.interact(ui.make_id("close"), cr, Sense::Click);
+                let fill = if b.hovered { Color::RED.alpha(0.85) } else { ui.surface.fill() };
+                ui.painter().fill(cr, Corner::Capsule, fill);
+                let ic = if b.hovered { Color::WHITE } else { ui.surface.secondary() };
+                ui.painter().icon(cr.center(), 13.0, Icon::Close, ic);
+                if b.hovered {
+                    tooltip(ui.ctx, b.id, cr, "Close (Esc)");
+                }
+                *close |= b.clicked();
             });
             ui.space(8.0);
             ui.caption("GENERAL");
@@ -882,7 +898,7 @@ fn list_editor(ui: &mut Ui, buf: &mut Option<String>, list: &mut Vec<String>, hi
 
 impl App for SettingsApp {
     fn update(&mut self, ctx: &mut Context, _: &FrameInfo) {
-        use rust_glass::context::{Cursor, HostCmd};
+        use rust_glass::context::HostCmd;
         use rust_glass::input::Key;
         style::apply(ctx, &self.cfg, self.dark);
         ctx.theme.spacing = 8.0;
@@ -896,52 +912,31 @@ impl App for SettingsApp {
         let s = ctx.screen;
         // Borderless: drag by the top strip, close with the button, resize
         // from the bottom right corner.
-        let top = Rect::from_min_size(s.min, vec2(s.width(), 22.0));
-        // In the sidebar header, clear of the page's own controls.
-        let close_r = Rect::from_center_size(vec2(12.0 + 240.0 - 26.0, 12.0 + 30.0), vec2(26.0, 26.0));
-        let grip = Rect::from_min_size(s.max - vec2(22.0, 22.0), vec2(22.0, 22.0));
-        let mut drag = false;
         let mut close = false;
-        let mut resize = false;
-        region(ctx, "chrome", s, |ui| {
-            let r = ui.interact(ui.make_id("drag"), top, Sense::Drag);
-            drag = r.pressed;
-            if r.hovered {
-                ui.ctx.cursor = Cursor::Grab;
-            }
-            let g = ui.interact(ui.make_id("grip"), grip, Sense::Drag);
-            resize = g.pressed;
+        style::chrome(ctx, true);
+        let content_x = SIDE.x + SIDE.y + 28.0;
+        style::title_handle(ctx, (content_x + s.max.x) * 0.5);
+        // A grip in the bottom right corner shows the window can be resized.
+        let grip = Rect::from_min_size(s.max - vec2(24.0, 24.0), vec2(18.0, 18.0));
+        region(ctx, "grip", grip, |ui| {
             let tc = ui.surface.tertiary();
             for k in 0..3 {
-                let o = 6.0 + k as f32 * 4.0;
-                ui.painter().line(grip.max - vec2(o, 4.0), grip.max - vec2(4.0, o), 1.2, tc);
+                let o = 5.0 + k as f32 * 4.5;
+                ui.painter().line(grip.max - vec2(o, 2.0), grip.max - vec2(2.0, o), 1.4, tc);
             }
         });
         let changed_quick = {
             let mut q = false;
-            let side = rect(12.0, 12.0, 240.0, s.height() - 24.0);
-            self.sidebar(ctx, side, &mut q);
+            let side = rect(SIDE.x, SIDE.x, SIDE.y, s.height() - 2.0 * SIDE.x);
+            self.sidebar(ctx, side, &mut q, &mut close);
             q
         };
-        let content = Rect { min: vec2(252.0 + 28.0, 26.0), max: vec2(s.max.x - 24.0, s.max.y - 6.0) };
+        let content = Rect { min: vec2(content_x, style::TITLE_BAND + 6.0), max: vec2(s.max.x - 28.0, s.max.y - 26.0) };
         let changed = region(ctx, ("settings", format!("{:?}", self.page)), content, |ui| self.content(ui));
         if changed || changed_quick {
             self.dirty = true;
         }
-        region(ctx, "close", close_r.expand(4.0), |ui| {
-            let r = ui.interact(ui.make_id("close"), close_r, Sense::Click);
-            let c = if r.hovered { Color::RED.alpha(0.85) } else { ui.surface.fill_strong() };
-            ui.painter().fill(close_r, Corner::Capsule, c);
-            let ic = if r.hovered { Color::WHITE } else { ui.surface.secondary() };
-            ui.painter().icon(close_r.center(), 13.0, Icon::Close, ic);
-            close = r.clicked();
-        });
-        if drag {
-            ctx.drag_window();
-        }
-        if resize {
-            ctx.host.push(HostCmd::DragResize);
-        }
+
         if close {
             self.save();
             ctx.host.push(HostCmd::Close);

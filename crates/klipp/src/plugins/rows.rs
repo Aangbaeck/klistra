@@ -33,15 +33,43 @@ pub fn clip_row(ui: &mut Ui, cfg: &Config, images: &mut Images, data_dir: &std::
     let hovered = resp.hovered;
     style::row_fill(ui, r, selected, hovered);
 
+    // The source and age line.
+    let mut meta = Vec::new();
+    if cfg.ui.show_source_app
+        && let Some(s) = &clip.source
+        && !s.is_empty()
+    {
+        meta.push(s.rsplit('.').next().unwrap_or(s).to_string());
+    }
+    if cfg.ui.show_times {
+        meta.push(style::ago(clip.last_used));
+    }
+    if clip.uses > 0 {
+        meta.push(format!("pasted {}×", clip.uses));
+    }
+    let meta = (!meta.is_empty()).then(|| ui.layout_text(&meta.join(" · "), &TextStyle::new(ui.ctx.theme.caption)));
+
+    // Text and its meta line are centered together, so a one-line clip does
+    // not leave a gap in a row sized for more lines.
+    let body = ui.ctx.theme.body;
+    let lines = cfg.plugins.history.preview_lines.clamp(1, 4) as usize;
+    let line_h = (body * 1.28).ceil();
+    let shown_lines = match &clip.data {
+        ClipData::Text { text } => style::clamp_text(text, lines, 10_000).lines().count().max(1),
+        ClipData::Image { .. } => lines,
+    };
+    let block = shown_lines as f32 * line_h + meta.as_ref().map_or(0.0, |m| 3.0 + m.size.y);
+    let y0 = if clip.is_image() { r.min.y + 10.0 } else { (r.center().y - block * 0.5).max(r.min.y + 8.0).round() };
+    let first = y0 + line_h * 0.5;
+
     let mut x = r.min.x + 12.0;
-    let mut meta_x = None;
     if let Some(n) = number {
-        style::badge(ui, vec2(x + 9.0, r.min.y + 20.0), &n.to_string());
+        style::badge(ui, vec2(x + 9.0, first), &n.to_string());
         x += 26.0;
     }
 
     // Icons on the right: pin (always when pinned), delete on hover.
-    let icon_rect = |i: usize| Rect::from_center_size(vec2(r.max.x - 20.0 - i as f32 * 28.0, r.min.y + 20.0), vec2(26.0, 26.0));
+    let icon_rect = |i: usize| Rect::from_center_size(vec2(r.max.x - 20.0 - i as f32 * 28.0, first), vec2(26.0, 26.0));
     let mut ev = RowEvents { resp, clicked: resp.clicked, secondary: resp.secondary_clicked, hovered, pin: false, delete: false };
     let show_icons = hovered || selected;
     let right = if show_icons { 64.0 } else if clip.pinned { 36.0 } else { 12.0 };
@@ -74,16 +102,18 @@ pub fn clip_row(ui: &mut Ui, cfg: &Config, images: &mut Images, data_dir: &std::
     }
 
     let text_w = (r.max.x - right - x).max(40.0);
-    let body = ui.ctx.theme.body;
-    let lines = cfg.plugins.history.preview_lines.clamp(1, 4) as usize;
     let fg = ui.surface.text();
+    let tert = ui.surface.tertiary();
     let sec = ui.surface.secondary();
     match &clip.data {
         ClipData::Text { text } => {
             let chars = (text_w / (body * 0.56)).max(8.0) as usize;
             let preview = style::clamp_text(text, lines, chars);
             let l = ui.layout_text(&preview, &TextStyle::new(body));
-            ui.painter().text(vec2(x, r.min.y + 10.0), &l, fg);
+            ui.painter().text(vec2(x, y0), &l, fg);
+            if let Some(m) = &meta {
+                ui.painter().text(vec2(x, y0 + l.size.y + 3.0), m, tert);
+            }
         }
         ClipData::Image { file, width, height, .. } => {
             let box_h = h - 16.0;
@@ -107,7 +137,9 @@ pub fn clip_row(ui: &mut Ui, cfg: &Config, images: &mut Images, data_dir: &std::
             drop(p);
             let l = ui.layout_text(&format!("Image  {width} × {height}"), &TextStyle::new(body));
             ui.painter().text(vec2(br.max.x + 12.0, r.min.y + 10.0), &l, fg);
-            meta_x = Some(br.max.x + 12.0);
+            if let Some(m) = &meta {
+                ui.painter().text(vec2(br.max.x + 12.0, r.max.y - 8.0 - m.size.y), m, tert);
+            }
             if let Some(o) = clip.ocr.as_deref().filter(|o| !o.is_empty()) {
                 let chars = ((r.max.x - right - br.max.x - 12.0) / (ui.ctx.theme.caption * 0.55)).max(6.0) as usize;
                 let lo = ui.layout_text(&style::clamp_text(o, 2, chars), &TextStyle::new(ui.ctx.theme.caption));
@@ -117,24 +149,6 @@ pub fn clip_row(ui: &mut Ui, cfg: &Config, images: &mut Images, data_dir: &std::
         }
     }
 
-    let mut meta = Vec::new();
-    if cfg.ui.show_source_app
-        && let Some(s) = &clip.source
-        && !s.is_empty()
-    {
-        meta.push(s.rsplit('.').next().unwrap_or(s).to_string());
-    }
-    if cfg.ui.show_times {
-        meta.push(style::ago(clip.last_used));
-    }
-    if clip.uses > 0 {
-        meta.push(format!("pasted {}×", clip.uses));
-    }
-    if !meta.is_empty() {
-        let l = ui.layout_text(&meta.join(" · "), &TextStyle::new(ui.ctx.theme.caption));
-        let t = ui.surface.tertiary();
-        ui.painter().text(vec2(meta_x.unwrap_or(x), r.max.y - 8.0 - l.size.y), &l, t);
-    }
     if hovered {
         ui.ctx.cursor = rust_glass::context::Cursor::Pointer;
     }

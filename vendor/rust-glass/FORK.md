@@ -19,3 +19,4 @@ Changes, all marked `(klipp fork)` in the source:
 - `HostCmd::Resize` (also applied to the next show; `App::shown` now runs before the window is created) and `HostCmd::DragResize` for undecorated windows.
 - Emoji inside ordinary text are shaped with the color emoji font (`emoji_runs` in text.rs).
 - `Icon::Smile` and `Icon::Reset`.
+- Window chrome for undecorated windows: `Context::pointer_on_background()`, `Cursor::Move` and `Cursor::Resize(ResizeEdge)`, `HostCmd::DragResize(ResizeEdge)`; `Cursor::Grab` now shows the grab pointer.
