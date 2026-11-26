@@ -641,7 +641,16 @@ impl<A: App> ApplicationHandler<UserEvent> for Host<A> {
             WindowEvent::Ime(Ime::Disabled) => self.events.push(Event::Preedit(String::new(), None)),
             WindowEvent::Focused(f) => self.events.push(Event::Focus(f)),
             WindowEvent::DroppedFile(p) => self.app.file_dropped(&mut self.ctx, &p),
-            WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {}
+            WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
+                // The blur behind follows the window's size. (klipp fork)
+                #[cfg(target_os = "linux")]
+                if let Some(l) = &mut self.live {
+                    let size = l.window.inner_size().to_logical::<f32>(l.window.scale_factor());
+                    if let Some(b) = &mut l._blur {
+                        b.resize(size.width, size.height);
+                    }
+                }
+            }
             WindowEvent::Occluded(false) | WindowEvent::ThemeChanged(_) => {}
             _ => dirty = false,
         }

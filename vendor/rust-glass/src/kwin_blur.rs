@@ -15,9 +15,12 @@ use winit::window::Window;
 
 pub struct Blur {
     conn: Connection,
-    _queue: EventQueue<St>,
+    queue: EventQueue<St>,
     _blur: OrgKdeKwinBlur,
     _region: WlRegion,
+    comp: WlCompositor,
+    radius: f32,
+    size: (i32, i32),
 }
 
 impl Drop for Blur {
@@ -55,6 +58,28 @@ pub fn rounded_rows(w: i32, h: i32, r: i32) -> Vec<(i32, i32, i32, i32)> {
     v
 }
 
+impl Blur {
+    /// Follows a new window size (logical points). Applied with the next
+    /// commit of the surface, which the next frame makes.
+    pub fn resize(&mut self, w: f32, h: f32) {
+        let size = (w.round() as i32, h.round() as i32);
+        if size == self.size {
+            return;
+        }
+        self.size = size;
+        let qh = self.queue.handle();
+        let region = self.comp.create_region(&qh, ());
+        for (x, y, rw, rh) in rounded_rows(size.0, size.1, self.radius.round() as i32) {
+            region.add(x, y, rw, rh);
+        }
+        self._blur.set_region(Some(&region));
+        self._blur.commit();
+        self._region.destroy();
+        self._region = region;
+        let _ = self.conn.flush();
+    }
+}
+
 /// Asks KWin to blur what is behind the window, inside a rounded rectangle of
 /// the window's logical size. `None` when not on Wayland or KWin lacks blur.
 pub fn apply(window: &Window, radius: f32) -> Option<Blur> {
@@ -78,7 +103,8 @@ pub fn apply(window: &Window, radius: f32) -> Option<Blur> {
     blur.commit();
     conn.flush().ok()?;
     log::info!("KWin blur behind enabled");
-    Some(Blur { conn, _queue: queue, _blur: blur, _region: region })
+    let size = (size.width.round() as i32, size.height.round() as i32);
+    Some(Blur { conn, queue, _blur: blur, _region: region, comp, radius, size })
 }
 
 #[cfg(test)]

@@ -68,15 +68,17 @@ impl Picker {
         let n = order.len();
         crate::plugins::move_selection(&mut self.sel, n, &nav, 8, 1);
         let mut pick = nav.digit.filter(|d| *d < n).or((nav.enter || nav.formats).then_some(self.sel).filter(|_| n > 0));
-        let width = (ctx.screen.width() - 32.0).min(420.0);
+        // As large as the window allows, so every format shows without scrolling.
+        let width = ctx.screen.width() - 24.0;
         let mut open = self.open;
         let preview_text = style::clamp_text(&self.text, 1, 60);
         modal(ctx, Id::new("formats"), &mut open, width, |ui| {
             ui.subheading("Paste as");
             ui.caption(&preview_text);
             ui.space(4.0);
-            let h = 46.0;
-            let list_h = (n as f32 * (h + ui.spacing)).min(ui.ctx.screen.height() - 220.0).max(h);
+            let h = 36.0;
+            ui.spacing = 4.0;
+            let list_h = (n as f32 * (h + ui.spacing)).min(ui.ctx.screen.height() - 160.0).max(h);
             ScrollArea::new().id("formats").height(list_h).show_rows(ui, h, n, |ui, range| {
                 for pos in range {
                     let it = &self.items[order[pos]];

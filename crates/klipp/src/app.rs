@@ -171,12 +171,12 @@ pub fn run(page: Page, hidden: bool) -> Result<(), String> {
     let options = Options {
         title: "klipp".into(),
         size: (cfg.ui.width.clamp(320.0, 1200.0), cfg.ui.height.clamp(360.0, 1400.0)),
-        min_size: (320.0, 360.0),
+        min_size: (340.0, 420.0),
         vsync: true,
         low_power: cfg.ui.low_power_gpu,
         decorations: false,
         always_on_top: true,
-        resizable: false,
+        resizable: true,
         app_id: Some("klipp".into()),
         transparent: body.glass,
         blur_behind: body.glass.then_some(body.radius),
@@ -564,13 +564,23 @@ impl App for KlippApp {
         // A strip at the top moves the window; the handle shows where.
         let grab_h = style::TITLE_BAND;
         let grab = Rect::from_min_size(s.min, vec2(s.width(), grab_h));
-        let header = Rect::from_min_size(vec2(pad, grab_h), vec2(w, 38.0));
+        // Tabs first, then the search field below them.
+        let tabs = if self.page == Page::Main { self.tabs() } else { Vec::new() };
+        let tabs_r = Rect::from_min_size(vec2(pad, grab_h + 2.0), vec2(w, 36.0));
+        let header_y = if tabs.len() > 1 { tabs_r.max.y + 10.0 } else { grab_h };
+        let header = Rect::from_min_size(vec2(pad, header_y), vec2(w, 38.0));
         let footer_h = 22.0;
         // Inset from the rounded corners, so the hints do not touch the curve.
         let inset = (body.radius * 0.45).max(6.0);
         let footer = Rect::from_min_size(vec2(pad + inset * 0.6, s.max.y - footer_h - inset), vec2(w - inset * 1.2, footer_h));
         let _ = grab;
-        style::chrome(ctx, false);
+        style::chrome(ctx, true);
+        // The popup can be resized; it remembers its size.
+        if !self.offline && ((s.width() - self.cfg.ui.width).abs() > 0.5 || (s.height() - self.cfg.ui.height).abs() > 0.5) {
+            self.cfg.ui.width = s.width().round();
+            self.cfg.ui.height = s.height().round();
+            self.dirty = true;
+        }
         style::title_handle(ctx, s.center().x);
 
         let hint = self.plugins.iter().find(|p| p.id() == self.tab).map_or("Search", |p| p.hint());
@@ -578,24 +588,21 @@ impl App for KlippApp {
 
         match self.page {
             Page::Main => {
-                let tabs = self.tabs();
                 if !tabs.contains(&self.tab) {
                     self.tab = tabs[0];
                 }
-                let mut top = header.max.y + 10.0;
                 if tabs.len() > 1 {
                     let titles: Vec<&str> = tabs.iter().filter_map(|id| self.plugins.iter().find(|p| p.id() == *id).map(|p| p.tab_label())).collect();
                     let mut idx = tabs.iter().position(|t| *t == self.tab).unwrap_or(0);
-                    let tr = Rect::from_min_size(vec2(pad, top), vec2(w, 34.0));
-                    region(ctx, "tabs", tr, |ui| {
+                    region(ctx, "tabs", tabs_r, |ui| {
                         ui.add(Segmented::new(&mut idx, &titles).width(w));
                     });
                     if tabs[idx] != self.tab {
                         self.tab = tabs[idx];
                         self.last_query.push('\u{0}');
                     }
-                    top = tr.max.y + 10.0;
                 }
+                let mut top = header.max.y + 10.0;
                 if !self.daemon_ok {
                     let br = Rect::from_min_size(vec2(pad, top), vec2(w, 40.0));
                     let mut start = false;

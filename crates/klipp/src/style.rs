@@ -117,6 +117,10 @@ pub fn backdrop(ctx: &mut Context, body: &Body) {
             let band = |p: &mut rust_glass::Painter<'_>, x: f32, y: f32, bw: f32, bh: f32, soft: f32, c: Color, alpha: f32| {
                 p.shadow(Rect::from_center_size(at(x, y), vec2(w * bw, h * bh)), Corner::Capsule, soft, c.alpha(alpha * k));
             };
+            // Color behind the tabs and search field, for their glass to bend.
+            band(p, 0.25, 0.06, 0.9, 0.06, 60.0, Color::hex(0x2EE6A6), 0.50);
+            band(p, 0.80, 0.12, 0.8, 0.06, 70.0, Color::hex(0x7A5CFF), 0.55);
+            band(p, 0.50, 0.20, 1.0, 0.05, 60.0, accent, 0.35);
             band(p, 0.30, 0.42, 0.9, 0.08, 70.0, Color::hex(0x2EE6A6), 0.55);
             band(p, 0.65, 0.36, 0.8, 0.07, 80.0, Color::TEAL, 0.50);
             band(p, 0.55, 0.52, 1.1, 0.10, 90.0, Color::hex(0x7A5CFF), 0.55);
@@ -141,6 +145,8 @@ pub fn backdrop(ctx: &mut Context, body: &Body) {
             // Soft daylight with pastel glows.
             p.gradient(shape, corner, Color::hex(0xF7F4FF).alpha(a), Color::hex(0xE3ECF8).alpha(a), vec2(0.0, 1.0));
             let k = a.max(0.6);
+            p.shadow(Rect::from_center_size(at(0.15, 0.06), vec2(w * 0.8, h * 0.12)), Corner::Capsule, 80.0, Color::hex(0xFFB38A).alpha(0.55 * k));
+            p.shadow(Rect::from_center_size(at(0.80, 0.10), vec2(w * 0.7, h * 0.12)), Corner::Capsule, 80.0, Color::hex(0x9DB8FF).alpha(0.55 * k));
             p.shadow(Rect::from_center_size(at(0.15, 0.20), vec2(w * 0.8, h * 0.25)), Corner::Capsule, 110.0, Color::hex(0xFFB38A).alpha(0.45 * k));
             p.shadow(Rect::from_center_size(at(0.85, 0.35), vec2(w * 0.7, h * 0.25)), Corner::Capsule, 120.0, accent.alpha(0.35 * k));
             p.shadow(Rect::from_center_size(at(0.40, 0.80), vec2(w * 0.9, h * 0.25)), Corner::Capsule, 120.0, Color::hex(0x8EE3C8).alpha(0.40 * k));
@@ -348,8 +354,8 @@ pub fn meta(title: &str) -> (Icon, Color, &'static str) {
         "Window opacity" => (I::Eye, i, "How much of the desktop shows through the window, 0.3 (much) to 1 (none). Default: 0.72."),
         "Glass tint of controls" => (I::Drop, p, "0 is clear glass, 1 fully tinted, for the search field, tabs and buttons. Default: 0.35."),
         "Text size" => (I::Pencil, o, "Body text size in points. Default: 14."),
-        "Width" => (I::ChevronRight, b, "Width of the popup window in points. Applies the next time it opens. Default: 400."),
-        "Height" => (I::ChevronDown, b, "Height of the popup window in points. Applies the next time it opens. Default: 560."),
+        "Width" => (I::ChevronRight, b, "Width of the popup window in points. You can also drag the popup's edges; it remembers the size. Default: 460."),
+        "Height" => (I::ChevronDown, b, "Height of the popup window in points. You can also drag the popup's edges; it remembers the size. Default: 600."),
         "Show the app a clip came from" => (I::Window, gray, "Show the source app (such as firefox) under each clip. Default: on."),
         "Show how long ago" => (I::Calendar, gray, "Show the age of each clip (now, 5 min, 2 d). Default: on."),
         "Treat password manager clips as secrets" => (I::Eye, r, "Password managers mark copied passwords. Such clips are kept like keys: in memory only, masked, for the time below; with 0 minutes they are never even read. Off: they are saved like any other clip. Default: on."),
