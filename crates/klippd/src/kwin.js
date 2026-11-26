@@ -13,6 +13,16 @@ function report(w) {
         String(w.resourceClass || ""), String(w.caption || ""));
 }
 
+function keepInside(w) {
+    const area = workspace.clientArea(KWin.PlacementArea, w);
+    const g = w.frameGeometry;
+    const x = Math.max(area.x + 8, Math.min(g.x, area.x + area.width - g.width - 8));
+    const y = Math.max(area.y + 8, Math.min(g.y, area.y + area.height - g.height - 8));
+    if (x != g.x || y != g.y) {
+        w.frameGeometry = { x: x, y: y, width: g.width, height: g.height };
+    }
+}
+
 function place(w) {
     if (!w) {
         return;
@@ -25,6 +35,14 @@ function place(w) {
     if (cls != "klipp") {
         return;
     }
+    // When the popup grows (the format list widens it), keep it on screen.
+    w.frameGeometryChanged.connect(function (old) {
+        const g = w.frameGeometry;
+        if (old && old.width == g.width && old.height == g.height) {
+            return;
+        }
+        keepInside(w);
+    });
     w.keepAbove = true;
     w.skipTaskbar = true;
     w.skipSwitcher = true;

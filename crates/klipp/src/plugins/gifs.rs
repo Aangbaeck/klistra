@@ -137,7 +137,8 @@ impl Plugin for Gifs {
             style::empty(ui, "GIFs are not available", e);
             return;
         }
-        let w = ui.available_width();
+        // The scroll area keeps 12 pt on the right for its bar.
+        let w = ui.available_width() - 12.0;
         let cols = if w > 520.0 { 4 } else { 3 };
         let cell = vec2((w - (cols - 1) as f32 * ui.spacing) / cols as f32, 0.0);
         let cell_h = (cell.x * 0.75).round();
@@ -168,7 +169,7 @@ impl Plugin for Gifs {
         let mut animating = false;
         let images = &mut *cx.images;
         let ppp = ui.ctx.ppp;
-        ScrollArea::new().id("gifs").height(view).fade(6.0, 10.0).show_rows(ui, cell_h, rows, |ui, range| {
+        ScrollArea::new().id("gifs").gutter(12.0).height(view).fade(6.0, 10.0).show_rows(ui, cell_h, rows, |ui, range| {
             for row in range {
                 if row + 2 >= rows {
                     need_more = true;

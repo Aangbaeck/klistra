@@ -25,6 +25,11 @@ pub struct ScrollArea {
     inset_top: f32,
     inset_bottom: f32,
     id: &'static str,
+    /// Lane on the right for the vertical bar, kept free of content. (klipp fork)
+    gutter: f32,
+    /// Where the bar's track starts and ends, from the view's top and bottom. (klipp fork)
+    bar_top: f32,
+    bar_bottom: f32,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -60,6 +65,9 @@ impl ScrollArea {
             fade: Feather::default(),
             inset_top: 0.0,
             inset_bottom: 0.0,
+            gutter: 0.0,
+            bar_top: 0.0,
+            bar_bottom: 0.0,
             id: "scroll",
         }
     }
@@ -105,6 +113,21 @@ impl ScrollArea {
         self
     }
     /// Space kept free for floating bars. Content scrolls below them.
+    /// Keeps a lane of `px` on the right for the vertical bar, so it never
+    /// covers the content. (klipp fork)
+    pub fn gutter(mut self, px: f32) -> Self {
+        self.gutter = px;
+        self
+    }
+
+    /// Starts the vertical bar's track `top` below the view's top and ends it
+    /// `bottom` above its bottom, clear of headers. (klipp fork)
+    pub fn bar_track(mut self, top: f32, bottom: f32) -> Self {
+        self.bar_top = top;
+        self.bar_bottom = bottom;
+        self
+    }
+
     pub fn insets(mut self, top: f32, bottom: f32) -> Self {
         self.inset_top = top;
         self.inset_bottom = bottom;
@@ -216,7 +239,7 @@ impl ScrollArea {
             let body = Rect { min, max: vec2(min.x + 1.0e5, view.max.y - self.inset_bottom) };
             ui.row_sized(id, body, |ui| f(ui, visible))
         } else {
-            let width = if self.x { self.content_width.unwrap_or(1.0e5) } else { view.width() };
+            let width = if self.x { self.content_width.unwrap_or(1.0e5) } else { (view.width() - self.gutter).max(1.0) };
             let body = Rect { min, max: vec2(min.x + width, min.y + 1.0e5) };
             ui.in_rect_sized(id, body, |ui| f(ui, visible))
         };
@@ -239,7 +262,7 @@ impl ScrollArea {
                 continue;
             }
             let (t0, t1) = if a == 1 {
-                (view.min.y + self.inset_top.max(6.0), view.max.y - self.inset_bottom.max(6.0))
+                (view.min.y + self.inset_top.max(6.0).max(self.bar_top), view.max.y - self.inset_bottom.max(6.0).max(self.bar_bottom))
             } else {
                 (view.min.x + 6.0, view.max.x - if on[1] && max[1] > 1.0 { 14.0 } else { 6.0 })
             };
@@ -276,10 +299,12 @@ impl ScrollArea {
         let alpha = s.bar.x;
         for (a, bar_id, hot, start, len) in bars {
             let wide = ui.ctx.animate_bool(bar_id.with("wide"), hot, Tuning::SNAP);
-            let bw = 4.0 + 3.0 * wide;
+            let bw = 3.0 + 3.0 * wide;
             let r = if a == 1 {
-                // Inside the content's own padding, clear of its edge. (klipp fork)
-                Rect { min: vec2(view.max.x - 7.0 - bw, start), max: vec2(view.max.x - 7.0, start + len) }
+                // Centered in the gutter when there is one, else just inside
+                // the view's edge. (klipp fork)
+                let cx = if self.gutter > 0.0 { view.max.x - self.gutter * 0.5 } else { view.max.x - 7.0 - bw * 0.5 };
+                Rect { min: vec2(cx - bw * 0.5, start), max: vec2(cx + bw * 0.5, start + len) }
             } else {
                 Rect { min: vec2(start, view.max.y - 4.0 - bw), max: vec2(start + len, view.max.y - 4.0) }
             };

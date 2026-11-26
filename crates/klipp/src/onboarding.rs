@@ -43,7 +43,7 @@ impl Onboarding {
         let w = ui.available_width();
         let body = ui.alloc(vec2(w, h));
         ui.in_rect(("onboarding", self.step), body, |ui| {
-            ScrollArea::new().id("onboarding").show(ui, |ui| match self.step {
+            ScrollArea::new().id("onboarding").gutter(12.0).show(ui, |ui| match self.step {
                 0 => {
                     ui.heading("Welcome to klipp");
                     ui.label("The clipboard history is always there. Choose which other tabs you want:");

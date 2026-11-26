@@ -593,6 +593,12 @@ impl App for KlippApp {
         }
         self.first = false;
 
+        // An image preview shown last frame takes the wheel from the list.
+        let wid = style::preview_wheel_id();
+        let previewing: bool = ctx.get(wid);
+        let wheel = if previewing { std::mem::replace(&mut ctx.input.scroll, Vec2::ZERO).y } else { 0.0 };
+        ctx.set(wid.with("amount"), wheel);
+        ctx.set(wid, false);
         let nav = self.take_keys(ctx);
         // Arrow keys take over from a still mouse; moving the mouse gives it back.
         if nav.moved() {
@@ -673,7 +679,8 @@ impl App for KlippApp {
                     }
                     top = br.max.y + 6.0;
                 }
-                let content = Rect { min: vec2(pad, top), max: vec2(s.max.x - pad, footer.min.y - 10.0) };
+                // Lists keep a 12 pt lane on the right for their scroll bar.
+                let content = Rect { min: vec2(pad, top), max: vec2(s.max.x - pad + 8.0, footer.min.y - 10.0) };
                 let query_changed = self.query != self.last_query;
                 self.last_query = self.query.clone();
                 let picker_open = self.picker.as_ref().is_some_and(|p| p.open);
@@ -876,6 +883,10 @@ pub fn capture(dir: &std::path::Path, dark: bool) -> Result<(), String> {
     let mut rest = vec![vec![Event::PointerMoved(vec2(110.0, 300.0))]];
     rest.extend((0..50).map(|_| Vec::new()));
     shot("image-hover", &none, &rest)?;
+    // The same, then a wheel turn over the preview: it zooms in.
+    rest.push(vec![Event::PointerMoved(vec2(230.0, 290.0)), Event::Scroll(vec2(0.0, 300.0))]);
+    rest.extend((0..5).map(|_| Vec::new()));
+    shot("image-zoom", &none, &rest)?;
     // Pointer resting on the first row, then arrow keys: only the selected row shows its icons.
     shot("keyboard-nav", &none, &[vec![Event::PointerMoved(vec2(200.0, 150.0))], vec![], key(Key::Down), key(Key::Down)])?;
     shot("favorites", &|a| a.tab = "favorites", &[])?;

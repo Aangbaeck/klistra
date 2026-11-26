@@ -69,7 +69,7 @@ impl Plugin for Favorites {
         let mut unpin = None;
         let sel = self.sel;
         let (cfg, images, data_dir, clips) = (&*cx.cfg, &mut *cx.images, cx.data_dir, cx.clips);
-        ScrollArea::new().id("favorites").fade(8.0, 12.0).show(ui, |ui| {
+        ScrollArea::new().id("favorites").gutter(12.0).fade(8.0, 12.0).show(ui, |ui| {
             let mut i = 0;
             let reordered = ui.reorder("fav-order", &mut ids, |ui, id| {
                 let Some(clip) = clips.iter().find(|c| c.id == *id) else { return };

@@ -166,7 +166,11 @@ pub fn clip_row(ui: &mut Ui, cfg: &Config, images: &mut Images, data_dir: &std::
             }
             // Resting the pointer on the picture shows the whole image.
             let since_id = id.with("hover-since");
-            let over = ui.ctx.input.pointer.is_some_and(|p| br.contains(p)) && hovered;
+            // Open while the pointer is on the thumbnail, and stays open while
+            // it moves onto the preview itself (to zoom).
+            let owner: Option<(u64, Rect)> = ui.ctx.get(Id::new("klipp-preview-owner"));
+            let on_preview = owner.is_some_and(|(c, pr)| c == clip.id && ui.ctx.input.pointer.is_some_and(|p| pr.contains(p)));
+            let over = (ui.ctx.input.pointer.is_some_and(|p| br.contains(p)) && hovered) || on_preview;
             if over {
                 let now = ui.ctx.time;
                 let since: f64 = ui.ctx.try_get::<Option<f64>>(since_id).flatten().unwrap_or(now);
@@ -177,9 +181,15 @@ pub fn clip_row(ui: &mut Ui, cfg: &Config, images: &mut Images, data_dir: &std::
                     let screen = ui.ctx.screen;
                     let full_px = (screen.width().max(screen.height()) * ui.ctx.ppp) as u32;
                     let full = images.get(&format!("full:{}", clip.id), || Source::File(path), full_px, false).map(|i| i.frame(0.0));
-                    preview(ui.ctx, full.or(img.map(|i| i.0)), *width, *height, *bytes);
+                    preview(ui.ctx, full.or(img.map(|i| i.0)), *width, *height, *bytes, clip.id);
                 }
             } else {
+                if ui.ctx.try_get::<Option<f64>>(since_id).flatten().is_some() {
+                    style::zoom_reset(ui.ctx, Id::new(("row-zoom", clip.id)));
+                    if owner.is_some_and(|(c, _)| c == clip.id) {
+                        ui.ctx.set::<Option<(u64, Rect)>>(Id::new("klipp-preview-owner"), None);
+                    }
+                }
                 ui.ctx.set::<Option<f64>>(since_id, None);
             }
         }
@@ -192,8 +202,11 @@ pub fn clip_row(ui: &mut Ui, cfg: &Config, images: &mut Images, data_dir: &std::
 }
 
 /// The whole image over the popup, fitted to the window, with its size.
-fn preview(ctx: &mut Context, image: Option<ImageId>, width: u32, height: u32, bytes: usize) {
+fn preview(ctx: &mut Context, image: Option<ImageId>, width: u32, height: u32, bytes: usize, id: u64) {
     let Some(image) = image else { return };
+    // The list gives this frame's wheel to the preview (see `preview_wheel_id`).
+    ctx.set(style::preview_wheel_id(), true);
+    let wheel: f32 = ctx.get(style::preview_wheel_id().with("amount"));
     let screen = ctx.screen;
     let area = screen.shrink(18.0);
     let caption_h = 26.0;
@@ -203,12 +216,14 @@ fn preview(ctx: &mut Context, image: Option<ImageId>, width: u32, height: u32, b
     let r = Rect::from_center_size(vec2(screen.center().x, screen.center().y - caption_h * 0.5), size);
     let layer = ctx.layer(Id::new("image-preview"), Order::Tooltip);
     let dark = ctx.theme.dark;
-    let text = format!("{width} × {height}  ·  {}", style::bytes(bytes));
+    let text = format!("{width} × {height}  ·  {}  ·  scroll to zoom", style::bytes(bytes));
     let l = ctx.text.layout(&text, &TextStyle::new(ctx.theme.caption).weight(Weight::Medium));
+    let uv = style::zoom_uv(ctx, Id::new(("row-zoom", id)), r, wheel);
+    ctx.set::<Option<(u64, Rect)>>(Id::new("klipp-preview-owner"), Some((id, r.expand(8.0))));
     let mut p = ctx.painter(layer, Rect::EVERYTHING);
     p.shadow(r, Corner::Radius(12.0), 24.0, Color::black(0.45));
     p.fill(r.expand(3.0), Corner::Radius(14.0), if dark { Color::hex(0x1A1D26) } else { Color::WHITE });
-    p.image(r, Corner::Radius(11.0), image, rect(0.0, 0.0, 1.0, 1.0), Color::WHITE);
+    p.image(r, Corner::Radius(11.0), image, uv, Color::WHITE);
     let cap = Rect::from_center_size(vec2(r.center().x, r.max.y + 6.0 + caption_h * 0.5), vec2(l.size.x + 20.0, caption_h - 4.0));
     p.fill(cap, Corner::Capsule, if dark { Color::hex(0x1A1D26).alpha(0.92) } else { Color::white(0.95) });
     p.text_centered(cap, &l, if dark { Color::white(0.85) } else { Color::black(0.75) }, 1.0);

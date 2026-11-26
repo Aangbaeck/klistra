@@ -262,7 +262,7 @@ impl Picker {
                 .unwrap_or_default();
             ui.horizontal(|ui| {
             ui.vertical(list_w, |ui| {
-            ScrollArea::new().id("formats").height(list_h).show(ui, |ui| {
+            ScrollArea::new().id("formats").gutter(12.0).height(list_h).show(ui, |ui| {
                 // The visible formats; drag a row to move it.
                 let mut ids: Vec<String> = shown.iter().map(|&i| items[i].id.clone()).collect();
                 let before = ids.clone();
@@ -324,7 +324,13 @@ impl Picker {
                     let area = r.shrink(12.0);
                     let s = (area.width() / w.max(1) as f32).min(area.height() / h.max(1) as f32).min(2.0);
                     let pr = Rect::from_center_size(area.center(), vec2(w as f32 * s, h as f32 * s));
-                    ui.painter().image(pr, Corner::Radius(8.0), img, rect(0.0, 0.0, 1.0, 1.0), Color::WHITE);
+                    // Scroll over the picture to zoom.
+                    let wheel = if ui.ctx.input.pointer.is_some_and(|p| pr.contains(p)) { ui.ctx.input.scroll.y } else { 0.0 };
+                    let uv = style::zoom_uv(ui.ctx, Id::new(("picker-zoom", img)), pr, wheel);
+                    ui.painter().image(pr, Corner::Radius(8.0), img, uv, Color::WHITE);
+                    let hint = ui.layout_text("Scroll to zoom", &TextStyle::new(ui.ctx.theme.caption));
+                    let t = ui.surface.tertiary();
+                    ui.painter().text(vec2(r.center().x - hint.size.x * 0.5, r.max.y - 10.0 - hint.size.y), &hint, t);
                     ui.alloc(vec2(preview_w, list_h));
                     return;
                 }
@@ -332,7 +338,7 @@ impl Picker {
                 ui.painter().fill(r, Corner::Radius(14.0), if dark { Color::black(0.28) } else { Color::white(0.7) });
                 ui.in_rect("fmt-preview-box", r.shrink(12.0), |ui| {
                     ui.caption("PREVIEW");
-                    ScrollArea::new().id("fmt-preview").height(list_h - 44.0).show(ui, |ui| {
+                    ScrollArea::new().id("fmt-preview").gutter(12.0).height(list_h - 44.0).show(ui, |ui| {
                         let w = ui.available_width();
                         let c = ui.surface.text();
                         ui.text_with(&selected_text, TextStyle::new(ui.ctx.theme.caption + 1.0).mono().wrap(w), c);

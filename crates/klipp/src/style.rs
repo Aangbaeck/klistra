@@ -57,6 +57,9 @@ pub fn apply(ctx: &mut Context, cfg: &Config, dark: bool) {
     t.dark = dark;
     t.accent = accent(&cfg.ui.accent);
     t.frost = cfg.ui.frost.clamp(0.0, 1.0);
+    // In a translucent window the backdrop measurement sees premultiplied,
+    // too dark colors; glass controls take the app's theme instead.
+    t.adaptive = false;
     t.high_contrast = cfg.ui.high_contrast;
     let (reduce, speed) = match cfg.ui.performance {
         Performance::Fast => (true, 2.2),
@@ -111,6 +114,13 @@ pub fn backdrop(ctx: &mut Context, body: &Body) {
     let mut p = ctx.background();
     let mask = p.add_mask(s, corner, false, rust_glass::paint::Feather::default());
     p.with_mask(if body.glass { mask } else { 0 }, |p| {
+        if body.glass && a < 0.78 {
+            // Behind the tabs and search the window is at least 78% opaque,
+            // so their glass has something to bend; it fades into the body.
+            let top = if dark { Color::hex(0x10142A) } else { Color::hex(0xF2EEFF) };
+            let extra = 0.78 - a;
+            p.gradient(Rect::from_min_size(s.min, vec2(w, 150.0)), corner, top.alpha(extra), top.alpha(0.0), vec2(0.0, 1.0));
+        }
         if dark {
             // Night sky with an aurora, after the rust-glass showcase.
             p.gradient(shape, corner, Color::hex(0x0B1026).alpha(a), Color::hex(0x05060D).alpha(a), vec2(0.0, 1.0));
@@ -512,4 +522,48 @@ pub fn bytes(n: usize) -> String {
         1024..1_048_576 => format!("{:.0} KB", n as f64 / 1024.0),
         _ => format!("{:.1} MB", n as f64 / 1_048_576.0),
     }
+}
+
+/// Zoom of an image preview: level and the image point at the view's center.
+#[derive(Clone, Copy)]
+struct Zoom {
+    level: f32,
+    center: Vec2,
+}
+
+impl Default for Zoom {
+    fn default() -> Self {
+        Zoom { level: 1.0, center: vec2(0.5, 0.5) }
+    }
+}
+
+/// The part of an image to show in `display`, zoomed with the wheel around
+/// the pointer (1x to 10x). `wheel` is this frame's vertical scroll.
+pub fn zoom_uv(ctx: &mut Context, key: Id, display: Rect, wheel: f32) -> Rect {
+    let mut z: Zoom = ctx.get(key);
+    // Zoom around the pointer when it is on the picture, else the center.
+    let p = ctx.input.pointer.filter(|p| display.contains(*p)).unwrap_or(display.center());
+    if wheel != 0.0 {
+        let old = z.level;
+        let new = (old * (wheel * 0.004).exp()).clamp(1.0, 10.0);
+        // Keep the image point under the pointer where it is.
+        let rel = vec2((p.x - display.min.x) / display.width(), (p.y - display.min.y) / display.height());
+        let at = z.center + (rel - vec2(0.5, 0.5)) / old;
+        z.center = at - (rel - vec2(0.5, 0.5)) / new;
+        z.level = new;
+    }
+    let half = 0.5 / z.level;
+    z.center = vec2(z.center.x.clamp(half, 1.0 - half), z.center.y.clamp(half, 1.0 - half));
+    ctx.set(key, z);
+    Rect::from_center_size(z.center, vec2(1.0 / z.level, 1.0 / z.level))
+}
+
+/// Forgets the zoom of an image preview.
+pub fn zoom_reset(ctx: &mut Context, key: Id) {
+    ctx.set(key, Zoom::default());
+}
+
+/// Id under which the list hands the wheel to an open image preview.
+pub fn preview_wheel_id() -> Id {
+    Id::new("klipp-preview-wheel")
 }

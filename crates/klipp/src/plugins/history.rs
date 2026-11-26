@@ -202,7 +202,7 @@ impl Plugin for History {
         let quick = cx.cfg.plugins.history.quick_keys && cx.query.is_empty();
         let mut clicked = None;
         let mut menu: Option<(u64, Response)> = None;
-        ScrollArea::new().id("history").fade(8.0, 12.0).show_rows(ui, row_h, n, |ui, range| {
+        ScrollArea::new().id("history").gutter(12.0).fade(8.0, 12.0).show_rows(ui, row_h, n, |ui, range| {
             for i in range {
                 let selected = i == self.sel;
                 let number = (quick && i < 9).then_some(i + 1);

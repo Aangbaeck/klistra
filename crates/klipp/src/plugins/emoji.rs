@@ -71,7 +71,8 @@ impl Plugin for EmojiPlugin {
         let mut shown: Vec<usize> = Vec::new();
         let mut lines: Vec<Line> = Vec::new();
         let cell = ecfg.cell_size.clamp(30.0, 72.0);
-        let w = ui.available_width();
+        // The scroll area keeps 12 pt on the right for its bar.
+        let w = ui.available_width() - 12.0;
         let cols = ((w / cell).floor() as usize).max(4);
         let push_cells = |shown: &mut Vec<usize>, lines: &mut Vec<Line>, items: Vec<usize>| {
             let start = shown.len();
@@ -152,7 +153,7 @@ impl Plugin for EmojiPlugin {
         }
         let sel = self.sel;
         let mut hover_sel = None;
-        ScrollArea::new().id("emoji").height(view).fade(6.0, 10.0).show_rows(ui, cell, lines.len(), |ui, range| {
+        ScrollArea::new().id("emoji").gutter(12.0).height(view).fade(6.0, 10.0).show_rows(ui, cell, lines.len(), |ui, range| {
             for li in range {
                 let r = ui.alloc(vec2(w, cell));
                 match lines[li] {

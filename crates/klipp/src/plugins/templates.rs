@@ -62,7 +62,7 @@ impl Plugin for Templates {
         let clip = cx.latest_text();
         let quick = cx.cfg.plugins.history.quick_keys && cx.query.is_empty();
         let items = &cx.cfg.plugins.templates.items;
-        ScrollArea::new().id("templates").fade(8.0, 12.0).show_rows(ui, h, n, |ui, range| {
+        ScrollArea::new().id("templates").gutter(12.0).fade(8.0, 12.0).show_rows(ui, h, n, |ui, range| {
             for i in range {
                 let t = &items[list[i]];
                 let w = ui.available_width();

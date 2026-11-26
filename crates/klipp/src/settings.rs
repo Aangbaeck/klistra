@@ -196,7 +196,7 @@ impl SettingsApp {
         let mut c = false;
         style::take_rows();
         let page = self.page;
-        ScrollArea::new().id("settings-page").fade(10.0, 18.0).show(ui, |ui| {
+        ScrollArea::new().id("settings-page").gutter(18.0).bar_track(64.0, 10.0).fade(10.0, 18.0).show(ui, |ui| {
             ui.spacing = 10.0;
             match page {
                 Page::General => self.general(ui, &mut c),
@@ -966,7 +966,7 @@ impl App for SettingsApp {
             self.sidebar(ctx, side, &mut q, &mut close);
             q
         };
-        let content = Rect { min: vec2(content_x, style::TITLE_BAND + 6.0), max: vec2(s.max.x - 28.0, s.max.y - 26.0) };
+        let content = Rect { min: vec2(content_x, style::TITLE_BAND + 6.0), max: vec2(s.max.x - 10.0, s.max.y - 26.0) };
         let changed = region(ctx, ("settings", format!("{:?}", self.page)), content, |ui| self.content(ui));
         if changed || changed_quick {
             self.dirty = true;
