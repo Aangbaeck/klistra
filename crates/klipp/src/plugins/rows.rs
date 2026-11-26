@@ -44,7 +44,7 @@ pub fn clip_row(ui: &mut Ui, cfg: &Config, images: &mut Images, data_dir: &std::
     if cfg.ui.show_times {
         meta.push(style::ago(clip.last_used));
     }
-    if clip.uses > 0 {
+    if cfg.ui.show_use_count && clip.uses > 0 {
         meta.push(format!("pasted {}×", clip.uses));
     }
     if let (Some(why), Some(exp)) = (&clip.secret, clip.expires) {

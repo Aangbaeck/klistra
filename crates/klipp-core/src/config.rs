@@ -289,6 +289,8 @@ pub struct Ui {
     pub high_contrast: bool,
     /// Show relative times ("2 min") on history rows.
     pub show_times: bool,
+    /// Show how many times a clip was pasted ("pasted 2×").
+    pub show_use_count: bool,
     /// Icon in the system tray, with a menu.
     pub tray_icon: bool,
     /// Translucent window with rounded corners; on KDE Plasma the desktop
@@ -317,7 +319,8 @@ impl Default for Ui {
             font_size: 14.0,
             frost: 0.35,
             high_contrast: false,
-            show_times: true,
+            show_times: false,
+            show_use_count: false,
             tray_icon: true,
             window_glass: true,
             corner_radius: 18.0,

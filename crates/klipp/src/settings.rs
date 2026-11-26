@@ -422,6 +422,7 @@ impl SettingsApp {
             style::row(ui, "Height", |ui| *c |= ui.add(DragValue::new(&mut u.height).range(360.0..=1400.0).speed(2.0).decimals(0).suffix(" pt")).changed());
             toggle(ui, "Show the app a clip came from", &mut u.show_source_app, c);
             toggle(ui, "Show how long ago", &mut u.show_times, c);
+            toggle(ui, "Show how often a clip was pasted", &mut u.show_use_count, c);
             ui.caption("Size applies the next time the popup opens.");
         });
     }
@@ -841,6 +842,7 @@ fields! {
     "Height" => ui.height;
     "Show the app a clip came from" => ui.show_source_app;
     "Show how long ago" => ui.show_times;
+    "Show how often a clip was pasted" => ui.show_use_count;
     "Treat password manager clips as secrets" => privacy.respect_password_hints;
     "Skip text that looks like keys and tokens" => privacy.filter_patterns;
     "Skip single random-looking tokens" => privacy.entropy_check;
