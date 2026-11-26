@@ -134,14 +134,14 @@ pub fn clip_row(ui: &mut Ui, cfg: &Config, images: &mut Images, data_dir: &std::
                 ui.painter().text(vec2(x, y0 + l.size.y + 3.0), m, tert);
             }
         }
-        ClipData::Image { file, width, height, .. } => {
+        ClipData::Image { file, width, height, bytes } => {
             let box_h = h - 16.0;
             let path = data_dir.join("images").join(file);
             let ppp = ui.ctx.ppp;
             let max_px = (box_h * 2.4 * ppp) as u32;
             let key = format!("clip:{}", clip.id);
             let thumbs = cfg.plugins.history.thumbnails;
-            let img = if thumbs { images.get(&key, || Source::File(path), max_px, false).map(|i| (i.frame(0.0), i.size)) } else { None };
+            let img = if thumbs { images.get(&key, || Source::File(path.clone()), max_px, false).map(|i| (i.frame(0.0), i.size)) } else { None };
             let aspect = (*width as f32 / (*height).max(1) as f32).clamp(0.3, 4.0);
             let bw = (box_h * aspect).min(text_w * 0.6);
             let br = Rect::from_min_size(vec2(x, r.min.y + 8.0), vec2(bw, box_h));
@@ -154,16 +154,33 @@ pub fn clip_row(ui: &mut Ui, cfg: &Config, images: &mut Images, data_dir: &std::
                 }
             }
             drop(p);
-            let l = ui.layout_text(&format!("Image  {width} × {height}"), &TextStyle::new(body));
-            ui.painter().text(vec2(br.max.x + 12.0, r.min.y + 10.0), &l, fg);
+            // Beside the picture: the text found in it, if any, and the meta line.
+            if let Some(o) = clip.ocr.as_deref().filter(|o| !o.is_empty()) {
+                let chars = ((r.max.x - right - br.max.x - 12.0) / (ui.ctx.theme.caption * 0.55)).max(6.0) as usize;
+                let lo = ui.layout_text(&style::clamp_text(o, 3, chars), &TextStyle::new(ui.ctx.theme.caption));
+                let sec = ui.surface.secondary();
+                ui.painter().text(vec2(br.max.x + 12.0, r.min.y + 10.0), &lo, sec);
+            }
             if let Some(m) = &meta {
                 ui.painter().text(vec2(br.max.x + 12.0, r.max.y - 8.0 - m.size.y), m, tert);
             }
-            if let Some(o) = clip.ocr.as_deref().filter(|o| !o.is_empty()) {
-                let chars = ((r.max.x - right - br.max.x - 12.0) / (ui.ctx.theme.caption * 0.55)).max(6.0) as usize;
-                let lo = ui.layout_text(&style::clamp_text(o, 2, chars), &TextStyle::new(ui.ctx.theme.caption));
-                let sec = ui.surface.secondary();
-                ui.painter().text(vec2(br.max.x + 12.0, r.min.y + 14.0 + l.size.y), &lo, sec);
+            // Resting the pointer on the picture shows the whole image.
+            let since_id = id.with("hover-since");
+            let over = ui.ctx.input.pointer.is_some_and(|p| br.contains(p)) && hovered;
+            if over {
+                let now = ui.ctx.time;
+                let since: f64 = ui.ctx.try_get::<Option<f64>>(since_id).flatten().unwrap_or(now);
+                ui.ctx.set(since_id, Some(since));
+                if now - since < 0.5 {
+                    ui.ctx.request_repaint_at(since + 0.5);
+                } else {
+                    let screen = ui.ctx.screen;
+                    let full_px = (screen.width().max(screen.height()) * ui.ctx.ppp) as u32;
+                    let full = images.get(&format!("full:{}", clip.id), || Source::File(path), full_px, false).map(|i| i.frame(0.0));
+                    preview(ui.ctx, full.or(img.map(|i| i.0)), *width, *height, *bytes);
+                }
+            } else {
+                ui.ctx.set::<Option<f64>>(since_id, None);
             }
         }
     }
@@ -172,4 +189,27 @@ pub fn clip_row(ui: &mut Ui, cfg: &Config, images: &mut Images, data_dir: &std::
         ui.ctx.cursor = rust_glass::context::Cursor::Pointer;
     }
     ev
+}
+
+/// The whole image over the popup, fitted to the window, with its size.
+fn preview(ctx: &mut Context, image: Option<ImageId>, width: u32, height: u32, bytes: usize) {
+    let Some(image) = image else { return };
+    let screen = ctx.screen;
+    let area = screen.shrink(18.0);
+    let caption_h = 26.0;
+    let (w, h) = (width.max(1) as f32, height.max(1) as f32);
+    let scale = ((area.width()) / w).min((area.height() - caption_h) / h).min(1.0 / ctx.ppp * 2.0).min(4.0);
+    let size = vec2(w * scale, h * scale);
+    let r = Rect::from_center_size(vec2(screen.center().x, screen.center().y - caption_h * 0.5), size);
+    let layer = ctx.layer(Id::new("image-preview"), Order::Tooltip);
+    let dark = ctx.theme.dark;
+    let text = format!("{width} × {height}  ·  {}", style::bytes(bytes));
+    let l = ctx.text.layout(&text, &TextStyle::new(ctx.theme.caption).weight(Weight::Medium));
+    let mut p = ctx.painter(layer, Rect::EVERYTHING);
+    p.shadow(r, Corner::Radius(12.0), 24.0, Color::black(0.45));
+    p.fill(r.expand(3.0), Corner::Radius(14.0), if dark { Color::hex(0x1A1D26) } else { Color::WHITE });
+    p.image(r, Corner::Radius(11.0), image, rect(0.0, 0.0, 1.0, 1.0), Color::WHITE);
+    let cap = Rect::from_center_size(vec2(r.center().x, r.max.y + 6.0 + caption_h * 0.5), vec2(l.size.x + 20.0, caption_h - 4.0));
+    p.fill(cap, Corner::Capsule, if dark { Color::hex(0x1A1D26).alpha(0.92) } else { Color::white(0.95) });
+    p.text_centered(cap, &l, if dark { Color::white(0.85) } else { Color::black(0.75) }, 1.0);
 }

@@ -67,6 +67,8 @@ pub struct SettingsApp {
     dirty_at: f64,
     dark: bool,
     offline: bool,
+    /// Rows drawn in the last frame (title, top left, title width).
+    last_rows: Vec<(String, Vec2, f32)>,
 }
 
 /// Corner radius of the settings window.
@@ -104,7 +106,7 @@ pub fn run(page: Page) -> Result<(), String> {
 
 impl SettingsApp {
     pub fn new(cfg: Config, status: Status, page: Page) -> SettingsApp {
-        SettingsApp { dark: style::is_dark(&cfg), cfg, plugins: plugins::all(), status, page, fields: Fields::default(), dirty: false, dirty_at: 0.0, offline: false }
+        SettingsApp { dark: style::is_dark(&cfg), cfg, plugins: plugins::all(), status, page, fields: Fields::default(), dirty: false, dirty_at: 0.0, offline: false, last_rows: Vec::new() }
     }
 
     pub fn offline(mut self) -> Self {
@@ -206,7 +208,8 @@ impl SettingsApp {
             }
             // A reset mark next to each setting that differs from its default.
             let d = Config::default();
-            for (title, top, tw) in style::take_rows() {
+            self.last_rows = style::take_rows();
+            for (title, top, tw) in self.last_rows.clone() {
                 let Some((false, default)) = field(&self.cfg, &d, &title) else { continue };
                 let at = Rect::from_center_size(vec2(top.x + 40.0 + tw + 38.0, top.y + 20.0), vec2(22.0, 22.0));
                 let id = ui.make_id(("reset", &title));
@@ -418,8 +421,8 @@ impl SettingsApp {
         });
         card(ui, "Size and text", |ui| {
             style::row(ui, "Text size", |ui| *c |= ui.add(Slider::new(&mut u.font_size, 11.0..=20.0).step(1.0).width(180.0)).changed());
-            style::row(ui, "Width", |ui| *c |= ui.add(DragValue::new(&mut u.width).range(320.0..=1200.0).speed(2.0).decimals(0).suffix(" pt")).changed());
-            style::row(ui, "Height", |ui| *c |= ui.add(DragValue::new(&mut u.height).range(360.0..=1400.0).speed(2.0).decimals(0).suffix(" pt")).changed());
+            style::row(ui, "Width", |ui| *c |= style::number(ui, "u.width", &mut u.width, 320.0..=1200.0, " pt"));
+            style::row(ui, "Height", |ui| *c |= style::number(ui, "u.height", &mut u.height, 360.0..=1400.0, " pt"));
             toggle(ui, "Show the app a clip came from", &mut u.show_source_app, c);
             toggle(ui, "Show how long ago", &mut u.show_times, c);
             toggle(ui, "Show how often a clip was pasted", &mut u.show_use_count, c);
@@ -446,7 +449,7 @@ impl SettingsApp {
             toggle(ui, "Skip single random-looking tokens", &mut p.entropy_check, c);
             let mut mins = p.keep_secrets_minutes as f32;
             style::row(ui, "Keep keys and tokens for", |ui| {
-                *c |= ui.add(DragValue::new(&mut mins).range(0.0..=1440.0).speed(0.5).decimals(0).suffix(" min")).changed();
+                *c |= style::number(ui, "mins", &mut mins, 0.0..=1440.0, " min");
             });
             p.keep_secrets_minutes = mins.round() as u32;
             let mut remove = None;
@@ -536,7 +539,7 @@ impl SettingsApp {
                 }
             });
             let mut delay = p.delay_ms as f32;
-            style::row(ui, "Wait before pasting", |ui| *c |= ui.add(DragValue::new(&mut delay).range(0.0..=2000.0).speed(5.0).decimals(0).suffix(" ms")).changed());
+            style::row(ui, "Wait before pasting", |ui| *c |= style::number(ui, "delay", &mut delay, 0.0..=2000.0, " ms"));
             p.delay_ms = delay.round() as u64;
             toggle(ui, "Also set the primary selection (middle click)", &mut p.set_primary, c);
             if !paste_ready {
@@ -620,20 +623,20 @@ impl SettingsApp {
         card(ui, "Storage", |ui| {
             ui.caption("Every clip is stored on disk with a search index. Only the newest are also kept in memory.");
             let mut max = h.max_items as f32;
-            style::row(ui, "Clips kept (favorites not counted)", |ui| *c |= ui.add(DragValue::new(&mut max).range(10.0..=100_000.0).speed(10.0).decimals(0)).changed());
+            style::row(ui, "Clips kept (favorites not counted)", |ui| *c |= style::number(ui, "max", &mut max, 10.0..=100_000.0, ""));
             h.max_items = max.round() as usize;
             let mut mem = h.memory_items as i32;
             style::row(ui, "Newest clips kept in memory", |ui| *c |= style::stepper(ui, &mut mem, 0..=500).changed());
             h.memory_items = mem.max(0) as usize;
             let mut days = h.max_age_days as f32;
-            style::row(ui, "Forget after (days, 0 = never)", |ui| *c |= ui.add(DragValue::new(&mut days).range(0.0..=3650.0).speed(0.5).decimals(0).suffix(" d")).changed());
+            style::row(ui, "Forget after (days, 0 = never)", |ui| *c |= style::number(ui, "days", &mut days, 0.0..=3650.0, " d"));
             h.max_age_days = days.round() as u32;
             toggle(ui, "Save images", &mut h.save_images, c);
             let mut mb = (h.max_image_bytes / (1024 * 1024)) as f32;
-            style::row(ui, "Largest image", |ui| *c |= ui.add(DragValue::new(&mut mb).range(1.0..=200.0).decimals(0).suffix(" MB")).changed());
+            style::row(ui, "Largest image", |ui| *c |= style::number(ui, "mb", &mut mb, 1.0..=200.0, " MB"));
             h.max_image_bytes = (mb.round() as usize).max(1) * 1024 * 1024;
             let mut kb = (h.max_text_bytes / 1024) as f32;
-            style::row(ui, "Longest text", |ui| *c |= ui.add(DragValue::new(&mut kb).range(1.0..=65536.0).speed(16.0).decimals(0).suffix(" KB")).changed());
+            style::row(ui, "Longest text", |ui| *c |= style::number(ui, "kb", &mut kb, 1.0..=65536.0, " KB"));
             h.max_text_bytes = (kb.round() as usize).max(1) * 1024;
             toggle(ui, "Pasting an old clip moves it to the top", &mut h.move_to_top_on_paste, c);
             toggle(ui, "Ignore whitespace-only text", &mut h.ignore_blank, c);
@@ -668,7 +671,7 @@ impl SettingsApp {
                 ui.caption("More languages: sudo apt install tesseract-ocr-<code>, for example tesseract-ocr-swe.");
             }
             toggle(ui, "Remove an image whose text looks like a secret", &mut o.filter_secrets, c);
-            style::row(ui, "Largest image for OCR", |ui| *c |= ui.add(DragValue::new(&mut o.max_megapixels).range(1.0..=200.0).decimals(0).suffix(" MP")).changed());
+            style::row(ui, "Largest image for OCR", |ui| *c |= style::number(ui, "o.max_megapixels", &mut o.max_megapixels, 1.0..=200.0, " MP"));
             ui.caption(&format!("Status: {ocr_status}"));
         });
         let fmt = &mut self.cfg.formats;
@@ -1017,5 +1020,37 @@ impl App for SettingsApp {
 impl Drop for SettingsApp {
     fn drop(&mut self) {
         self.save();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rust_glass::headless::Headless;
+    use rust_glass::input::Event;
+
+    /// Typing into a number field changes the setting. Needs a GPU, so it
+    /// runs only on request: `cargo test -p klipp -- --ignored number_field`.
+    #[test]
+    #[ignore]
+    fn number_field_takes_typing() {
+        let mut app = SettingsApp::new(Config::default(), Status::default(), Page::Plugin("history")).offline();
+        let mut hl = Headless::new(960, 680, 1.0).unwrap();
+        app.setup(&mut hl.ctx);
+        hl.settle(&mut app, 1.0);
+        // Find the "Forget after" row and click its field near the right edge.
+        let (_, top, _) = app.last_rows.iter().find(|r| r.0.starts_with("Forget after")).cloned().expect("row drawn");
+        let field = vec2(960.0 - 28.0 - 34.0 - 46.0, top.y + 20.0);
+        for ev in [vec![Event::PointerMoved(field)], vec![Event::PointerDown], vec![Event::PointerUp]] {
+            hl.step(&mut app, 1.0 / 60.0, &ev);
+        }
+        // Select all, type 30, then click somewhere empty to leave the field.
+        hl.step(&mut app, 1.0 / 60.0, &[Event::Modifiers(rust_glass::input::Modifiers { command: true, ctrl: true, ..Default::default() }), Event::Key(rust_glass::input::Key::Char('a'))]);
+        hl.step(&mut app, 1.0 / 60.0, &[Event::Modifiers(Default::default()), Event::Text("30".into())]);
+        for ev in [vec![Event::PointerMoved(vec2(600.0, 8.0))], vec![Event::PointerDown], vec![Event::PointerUp]] {
+            hl.step(&mut app, 1.0 / 60.0, &ev);
+        }
+        hl.settle(&mut app, 0.2);
+        assert_eq!(app.cfg.history.max_age_days, 30);
     }
 }

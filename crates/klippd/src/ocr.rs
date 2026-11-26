@@ -75,6 +75,23 @@ pub fn worker(d: Arc<Daemon>, rx: Receiver<u64>) {
     }
 }
 
+/// The text in an image clip: stored already, or read now (also when OCR is
+/// off in the settings, since the user asked for it).
+pub fn text_of(d: &Daemon, id: u64) -> Result<String, String> {
+    let (cfg, path, stored) = {
+        let g = d.inner.lock().unwrap();
+        let clip = g.store.get(id).ok_or("no such clip")?;
+        let ClipData::Image { file, .. } = &clip.data else { return Err("not an image".into()) };
+        (g.cfg.ocr.clone(), g.store.image_path(file), clip.ocr.clone())
+    };
+    if let Some(t) = stored.filter(|t| !t.trim().is_empty()) {
+        return Ok(t);
+    }
+    let text = run(&cfg, &path)?;
+    d.inner.lock().unwrap().store.set_ocr(id, Some(text.clone()));
+    Ok(text)
+}
+
 /// Runs Tesseract with a 30 second limit. Languages that are not installed
 /// are left out, so a missing pack does not fail the run.
 fn run(cfg: &config::Ocr, path: &Path) -> Result<String, String> {

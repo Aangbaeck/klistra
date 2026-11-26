@@ -96,6 +96,10 @@ impl History {
         match item {
             Item::Clip(i) => {
                 let c = &pool[i];
+                if formats && c.is_image() {
+                    cx.actions.push(Action::ImageFormats(Box::new(c.clone())));
+                    return;
+                }
                 if formats && let Some(t) = super::full_text(c, cx.offline) {
                     cx.actions.push(Action::Formats { text: t, clip: Some(c.id) });
                     return;

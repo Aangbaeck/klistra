@@ -24,6 +24,8 @@ pub enum Action {
     Paste { content: Content, clip: Option<u64>, paste: bool, cursor_back: usize },
     /// Open the Shift+Enter list of formats for this text.
     Formats { text: String, clip: Option<u64> },
+    /// Open the Shift+Enter list for an image clip.
+    ImageFormats(Box<Clip>),
     Pin(u64, bool),
     Reorder(Vec<u64>),
     Delete(u64),
@@ -31,6 +33,8 @@ pub enum Action {
     Edit(u64, String),
     /// Read the text in an image clip.
     Ocr(u64),
+    /// Read the text in an image (if not yet) and paste it.
+    PasteOcr(u64, bool),
     Toast(String),
 }
 

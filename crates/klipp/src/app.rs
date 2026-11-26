@@ -438,8 +438,10 @@ impl KlippApp {
     fn handle_actions(&mut self, ctx: &mut Context) {
         if self.offline {
             for a in std::mem::take(&mut self.actions) {
-                if let Action::Formats { text, clip } = a {
-                    self.picker = Some(Picker::new(text, clip, &self.cfg));
+                match a {
+                    Action::Formats { text, clip } => self.picker = Some(Picker::new(text, clip, &self.cfg)),
+                    Action::ImageFormats(c) => self.picker = Some(Picker::for_image(&c)),
+                    _ => {}
                 }
             }
             return;
@@ -460,6 +462,12 @@ impl KlippApp {
                     _ => ctx.toast(Some(Icon::Warning), "klippd is not running"),
                 },
                 Action::Formats { text, clip } => self.picker = Some(Picker::new(text, clip, &self.cfg)),
+                Action::ImageFormats(c) => self.picker = Some(Picker::for_image(&c)),
+                Action::PasteOcr(id, paste) => match ipc::send(&Request::PasteOcr { id, paste }) {
+                    Ok(Reply::Ok) => self.close(ctx),
+                    Ok(Reply::Error { message }) => ctx.toast(Some(Icon::Warning), message),
+                    _ => ctx.toast(Some(Icon::Warning), "klippd is not running"),
+                },
                 Action::Pin(id, pinned) => {
                     let _ = ipc::send(&Request::Pin { id, pinned });
                     ctx.toast(Some(Icon::Star), if pinned { "Added to favorites" } else { "Removed from favorites" });
@@ -634,9 +642,15 @@ impl App for KlippApp {
                     });
                 }
                 if let Some(p) = &mut self.picker {
-                    if let Some(Picked::Paste(text)) = p.show(ctx, nav, &mut self.cfg, &mut self.dirty) {
-                        let clip = p.clip;
-                        self.actions.push(Action::Paste { content: Content::Text { text }, clip, paste: !nav.copy_only, cursor_back: 0 });
+                    let paste = !nav.copy_only;
+                    match p.show(ctx, nav, &mut self.cfg, &mut self.dirty) {
+                        Some(Picked::Paste(text)) => {
+                            let clip = p.clip;
+                            self.actions.push(Action::Paste { content: Content::Text { text }, clip, paste, cursor_back: 0 });
+                        }
+                        Some(Picked::PasteClip(id)) => self.actions.push(Action::Paste { content: Content::Clip { id }, clip: Some(id), paste, cursor_back: 0 }),
+                        Some(Picked::PasteOcr(id)) => self.actions.push(Action::PasteOcr(id, paste)),
+                        None => {}
                     }
                     if !p.open && !ctx.wants_repaint() {
                         self.picker = None;
@@ -809,6 +823,11 @@ pub fn capture(dir: &std::path::Path, dark: bool) -> Result<(), String> {
     shot("history", &none, &[key(Key::Down)])?;
     shot("search", &none, &[vec![Event::Text("wor".into())]])?;
     shot("formats", &none, &[key(Key::Down), key(Key::Down), key(Key::Down), key(Key::Down), vec![Event::Modifiers(shift)], key(Key::Enter), vec![Event::Modifiers(Modifiers::default())]])?;
+    shot("image-formats", &none, &[key(Key::Down), key(Key::Down), vec![Event::Modifiers(shift)], key(Key::Enter), vec![Event::Modifiers(Modifiers::default())]])?;
+    // Rest the pointer on the image thumbnail (third row).
+    let mut rest = vec![vec![Event::PointerMoved(vec2(110.0, 300.0))]];
+    rest.extend((0..50).map(|_| Vec::new()));
+    shot("image-hover", &none, &rest)?;
     shot("favorites", &|a| a.tab = "favorites", &[])?;
     shot("templates", &|a| a.tab = "templates", &[])?;
     shot("emoji", &|a| a.tab = "emoji", &[])?;

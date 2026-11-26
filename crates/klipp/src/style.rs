@@ -441,3 +441,57 @@ fn info(ui: &mut Ui, top: Vec2, title: &str, help: &str) {
         tooltip(ui.ctx, id, at, help);
     }
 }
+
+/// Text being typed into a number field, kept while the field has focus.
+#[derive(Clone, Default)]
+struct NumberEdit {
+    text: String,
+    editing: bool,
+}
+
+/// A number you type in, with its unit after it. Values in `range` apply
+/// while typing; anything else is clamped when the field loses focus.
+/// Returns true when the value changed.
+pub fn number(ui: &mut Ui, key: &str, value: &mut f32, range: std::ops::RangeInclusive<f32>, unit: &str) -> bool {
+    let id = ui.make_id(("number", key));
+    let mut st: NumberEdit = ui.ctx.get(id);
+    let shown = |v: f32| if v.fract().abs() < 1e-4 { format!("{}", v.round() as i64) } else { format!("{v:.2}") };
+    if !st.editing {
+        st.text = shown(*value);
+    }
+    let before = *value;
+    let r = ui.add(TextEdit::new(&mut st.text).width(92.0));
+    let parsed = st.text.trim().replace(',', ".").parse::<f32>().ok();
+    if r.changed()
+        && let Some(n) = parsed
+        && range.contains(&n)
+    {
+        *value = n;
+    }
+    if st.editing && !r.focused {
+        // Leaving the field: clamp what was typed, or keep the old value.
+        if let Some(n) = parsed {
+            *value = n.clamp(*range.start(), *range.end());
+        }
+        st.text = shown(*value);
+    }
+    st.editing = r.focused;
+    // A fixed slot for the unit, so fields line up with and without one.
+    let at = ui.alloc(vec2(34.0, ui.ctx.theme.control_height));
+    if !unit.is_empty() {
+        let l = ui.layout_text(unit.trim(), &TextStyle::new(ui.ctx.theme.body));
+        let c = ui.surface.secondary();
+        ui.painter().text(vec2(at.min.x + 6.0, at.center().y - l.size.y * 0.5), &l, c);
+    }
+    ui.ctx.set(id, st);
+    (*value - before).abs() > f32::EPSILON
+}
+
+/// Bytes as B, KB or MB.
+pub fn bytes(n: usize) -> String {
+    match n {
+        0..1024 => format!("{n} B"),
+        1024..1_048_576 => format!("{:.0} KB", n as f64 / 1024.0),
+        _ => format!("{:.1} MB", n as f64 / 1_048_576.0),
+    }
+}

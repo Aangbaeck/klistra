@@ -26,6 +26,12 @@ pub enum Request {
     Get { id: u64 },
     /// Read the text in an image clip now.
     Ocr { id: u64 },
+    /// Paste the text in an image clip, reading it first if needed.
+    PasteOcr {
+        id: u64,
+        #[serde(default = "yes")]
+        paste: bool,
+    },
     /// Put content on the clipboard and, unless `paste` is false, send the
     /// paste key to the window that had focus before the popup.
     Paste {

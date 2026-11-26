@@ -1,4 +1,5 @@
-//! The Shift+Enter list: paste the selected text in another format.
+//! The Shift+Enter list: paste the selected clip in another form. For text:
+//! formats and user rules; for an image: the image itself or the text in it.
 //!
 //! Favorites come first in the user's order, then the visible formats, then
 //! user rules. Each row previews its result. Number keys pick the first
@@ -12,16 +13,31 @@ use rust_glass::prelude::*;
 use crate::plugins::Nav;
 use crate::style;
 
+/// What choosing a row pastes.
+#[derive(Clone)]
+enum Out {
+    Text(String),
+    /// The clip as it is (an image).
+    Clip(u64),
+    /// The text in an image, read now if it was not yet.
+    Ocr(u64),
+}
+
 struct Fmt {
     id: String,
     name: String,
+    /// A small picture of what the format does.
+    icon: &'static str,
+    /// Preview shown on the row, or why the format does not apply.
     result: Result<String, String>,
+    out: Option<Out>,
     default_visible: bool,
 }
 
 pub struct Picker {
     pub text: String,
     pub clip: Option<u64>,
+    title: &'static str,
     items: Vec<Fmt>,
     sel: usize,
     show_hidden: bool,
@@ -30,22 +46,80 @@ pub struct Picker {
 
 pub enum Picked {
     Paste(String),
+    PasteClip(u64),
+    PasteOcr(u64),
+}
+
+/// Icon for a format, by id.
+fn icon(id: &str) -> &'static str {
+    match id {
+        "plain" => "📄",
+        "upper" => "🔠",
+        "lower" => "🔡",
+        "pascal" => "🐫",
+        "camel" => "🐪",
+        "snake" => "🐍",
+        "kebab" => "🍢",
+        "constant" => "📢",
+        "title" => "🏷️",
+        "sentence" => "✍️",
+        "trim" => "✂️",
+        "one_line" => "➖",
+        "url_encode" => "🔗",
+        "url_decode" => "🔓",
+        "base64_encode" => "📦",
+        "base64_decode" => "📭",
+        "json_pretty" => "🧾",
+        "json_compact" => "🗜️",
+        "quote" => "💬",
+        "code_block" => "💻",
+        _ => "⚙️",
+    }
 }
 
 impl Picker {
     pub fn new(text: String, clip: Option<u64>, cfg: &Config) -> Picker {
+        let text_fmt = |id: String, name: String, icon: &'static str, result: Result<String, String>, default_visible: bool| {
+            let out = result.as_ref().ok().map(|t| Out::Text(t.clone()));
+            Fmt { id, name, icon, result, out, default_visible }
+        };
         let mut items: Vec<Fmt> = BUILTINS
             .iter()
-            .map(|b| Fmt { id: b.id.into(), name: b.name.into(), result: (b.apply)(&text).ok_or_else(|| "does not apply".to_string()), default_visible: b.default_visible })
+            .map(|b| text_fmt(b.id.into(), b.name.into(), icon(b.id), (b.apply)(&text).ok_or_else(|| "does not apply".to_string()), b.default_visible))
             .collect();
         for r in cfg.rules.iter().filter(|r| r.enabled) {
             let result = rules::apply(r, &text, rules::DEFAULT_TIMEOUT).map_err(|e| match e {
                 RuleError::NoMatch => "no match".to_string(),
                 e => e.to_string(),
             });
-            items.push(Fmt { id: r.id(), name: r.name.clone(), result, default_visible: true });
+            items.push(text_fmt(r.id(), r.name.clone(), "⚙️", result, true));
         }
-        Picker { text, clip, items, sel: 0, show_hidden: false, open: true }
+        Picker { text, clip, title: "Paste as", items, sel: 0, show_hidden: false, open: true }
+    }
+
+    /// The list for an image: the image itself, or the text in it (read
+    /// now if it was not yet). More choices can join later.
+    pub fn for_image(clip: &klipp_core::Clip) -> Picker {
+        let size = match &clip.data {
+            klipp_core::ClipData::Image { width, height, bytes, .. } => format!("{width} × {height}, {}", style::bytes(*bytes)),
+            _ => String::new(),
+        };
+        let ocr = clip.ocr.clone().filter(|o| !o.trim().is_empty());
+        let items = vec![
+            Fmt { id: "img:image".into(), name: "Image".into(), icon: "🖼️", result: Ok(size.clone()), out: Some(Out::Clip(clip.id)), default_visible: true },
+            Fmt {
+                id: "img:ocr".into(),
+                name: "Text in image (OCR)".into(),
+                icon: "🔍",
+                result: Ok(ocr.clone().unwrap_or_else(|| "reads the text now".into())),
+                out: Some(match ocr {
+                    Some(t) => Out::Text(t),
+                    None => Out::Ocr(clip.id),
+                }),
+                default_visible: true,
+            },
+        ];
+        Picker { text: format!("Image  {size}"), clip: Some(clip.id), title: "Paste image as", items, sel: 0, show_hidden: false, open: true }
     }
 
     /// Indexes into `items` in display order.
@@ -73,7 +147,7 @@ impl Picker {
         let mut open = self.open;
         let preview_text = style::clamp_text(&self.text, 1, 60);
         modal(ctx, Id::new("formats"), &mut open, width, |ui| {
-            ui.subheading("Paste as");
+            ui.subheading(self.title);
             ui.caption(&preview_text);
             ui.space(4.0);
             let h = 36.0;
@@ -94,6 +168,9 @@ impl Picker {
                         style::badge(ui, vec2(x + 9.0, r.center().y), &(pos + 1).to_string());
                     }
                     x += 26.0;
+                    let ic = ui.layout_text(it.icon, &TextStyle::new(17.0).emoji());
+                    ui.painter().text(vec2(x, r.center().y - ic.size.y * 0.5), &ic, Color::WHITE);
+                    x += 28.0;
                     let fav = cfg.formats.is_favorite(&it.id);
                     let visible = cfg.formats.is_visible(&it.id, it.default_visible);
                     let star_r = Rect::from_center_size(vec2(r.max.x - 46.0, r.center().y), vec2(24.0, 24.0));
@@ -135,10 +212,14 @@ impl Picker {
         self.open = open;
         if let Some(pos) = pick
             && let Some(&i) = order.get(pos)
-            && let Ok(s) = &self.items[i].result
+            && let Some(out) = self.items[i].out.clone()
         {
             self.open = false;
-            return Some(Picked::Paste(s.clone()));
+            return Some(match out {
+                Out::Text(s) => Picked::Paste(s),
+                Out::Clip(id) => Picked::PasteClip(id),
+                Out::Ocr(id) => Picked::PasteOcr(id),
+            });
         }
         None
     }

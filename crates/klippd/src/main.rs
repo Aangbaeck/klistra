@@ -376,6 +376,20 @@ impl Daemon {
                 Reply::Clips { clips }
             }
             Request::Get { id } => Reply::Clip { clip: self.secret(id).or_else(|| self.inner.lock().unwrap().store.get(id)) },
+            Request::PasteOcr { id, paste } => {
+                // Reading can take a moment: answer now, paste when done.
+                let me = self.clone();
+                std::thread::spawn(move || match ocr::text_of(&me, id) {
+                    Ok(text) if !text.trim().is_empty() => {
+                        if let Err(e) = me.paste(Content::Text { text }, None, paste, 0) {
+                            log::warn!("pasting the text of an image: {e}");
+                        }
+                    }
+                    Ok(_) => log::info!("no text found in image {id}"),
+                    Err(e) => log::warn!("reading image {id}: {e}"),
+                });
+                Reply::Ok
+            }
             Request::Ocr { id } => {
                 if self.ocr.get().is_none() || !self.ocr_state.lock().unwrap().available {
                     return Reply::Error { message: "OCR needs Tesseract (sudo apt install tesseract-ocr)".into() };
