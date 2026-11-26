@@ -85,6 +85,68 @@ pub fn available_languages() -> Vec<String> {
     v
 }
 
+/// Swedish and English names of a CLDR language code, for search.
+pub fn language_name_sv(code: &str) -> &str {
+    match code {
+        "en" => "engelska",
+        "sv" => "svenska",
+        "da" => "danska",
+        "no" => "norska",
+        "fi" => "finska",
+        "is" => "isländska",
+        "et" => "estniska",
+        "de" => "tyska",
+        "fr" => "franska",
+        "es" => "spanska",
+        "it" => "italienska",
+        "nl" => "nederländska",
+        "pl" => "polska",
+        "pt" => "portugisiska",
+        "ru" => "ryska",
+        "uk" => "ukrainska",
+        "el" => "grekiska",
+        "tr" => "turkiska",
+        "ar" => "arabiska",
+        "ja" => "japanska",
+        "ko" => "koreanska",
+        "zh" => "kinesiska",
+        other => other,
+    }
+}
+
+pub fn language_name_en(code: &str) -> &str {
+    match code {
+        "en" => "English",
+        "sv" => "Swedish",
+        "da" => "Danish",
+        "no" => "Norwegian",
+        "fi" => "Finnish",
+        "is" => "Icelandic",
+        "et" => "Estonian",
+        "de" => "German",
+        "fr" => "French",
+        "es" => "Spanish",
+        "it" => "Italian",
+        "nl" => "Dutch",
+        "pl" => "Polish",
+        "pt" => "Portuguese",
+        "ru" => "Russian",
+        "uk" => "Ukrainian",
+        "el" => "Greek",
+        "tr" => "Turkish",
+        "ar" => "Arabic",
+        "ja" => "Japanese",
+        "ko" => "Korean",
+        "zh" => "Chinese",
+        other => other,
+    }
+}
+
+/// True if `query` (lowercase) is in the code or the native, English or Swedish name.
+pub fn language_matches(code: &str, query: &str) -> bool {
+    [code, language_name(code), language_name_en(code), language_name_sv(code)].iter().any(|n| n.to_lowercase().contains(query))
+}
+
 /// Native name of a CLDR language code, for the settings list.
 pub fn language_name(code: &str) -> &str {
     match code {
@@ -187,6 +249,15 @@ mod tests {
         assert!(heart.search.contains("heart"));
         let grin = d.list.iter().find(|e| e.ch == "😀").unwrap();
         assert_eq!(grin.name, "ansikte med stort leende");
+    }
+
+    #[test]
+    fn language_search() {
+        assert!(language_matches("de", "tysk"));
+        assert!(language_matches("de", "german"));
+        assert!(language_matches("de", "deutsch"));
+        assert!(language_matches("ja", "日本"));
+        assert!(!language_matches("fr", "tysk"));
     }
 
     #[test]

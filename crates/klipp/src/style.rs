@@ -312,7 +312,8 @@ pub fn meta(title: &str) -> (Icon, Color, &'static str) {
         "Newest clips kept in memory" => (I::Flash, o, "The newest clips are held whole in the daemon's memory; the rest are read from disk when needed. Default: 10."),
         "Forget after (days, 0 = never)" => (I::Calendar, gray, "Drop clips older than this. 0 keeps them until the count limit. Default: 0."),
         "Save images" => (I::Photo, g, "Keep copied images in the history. Default: on."),
-        "Largest image" => (I::Photo, o, "Larger images are not saved (or not read with OCR). Default: 25 MB, OCR 40 MP."),
+        "Largest image" => (I::Photo, o, "Larger images are not saved. Default: 25 MB."),
+        "Largest image for OCR" => (I::Photo, o, "Larger images are not read with OCR. Default: 40 megapixels."),
         "Longest text" => (I::Pencil, o, "Longer texts are not saved. Default: 512 KB."),
         "Pasting an old clip moves it to the top" => (I::ChevronUp, b, "A clip you paste becomes the newest. Default: on."),
         "Ignore whitespace-only text" => (I::Minus, gray, "Do not save clips that are only spaces and line breaks. Default: on."),
@@ -351,12 +352,24 @@ pub fn row(ui: &mut Ui, title: &str, trailing: impl FnOnce(&mut Ui)) {
     info(ui, top, title, help);
 }
 
+thread_local! {
+    /// Rows drawn this frame: title, top left, title width. The settings page
+    /// reads them to place reset marks next to changed settings.
+    static ROWS: std::cell::RefCell<Vec<(String, Vec2, f32)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Rows drawn since the last call.
+pub fn take_rows() -> Vec<(String, Vec2, f32)> {
+    ROWS.with(|r| std::mem::take(&mut *r.borrow_mut()))
+}
+
 /// The info mark after a row title, with `help` as its tooltip.
 fn info(ui: &mut Ui, top: Vec2, title: &str, help: &str) {
+    let tw = ui.layout_text(title, &TextStyle::new(ui.ctx.theme.body)).size.x;
+    ROWS.with(|r| r.borrow_mut().push((title.to_string(), top, tw)));
     if help.is_empty() {
         return;
     }
-    let tw = ui.layout_text(title, &TextStyle::new(ui.ctx.theme.body)).size.x;
     let at = Rect::from_center_size(vec2(top.x + 40.0 + tw + 14.0, top.y + 20.0), vec2(18.0, 18.0));
     let id = ui.make_id(("info", title));
     let r = ui.interact(id, at, Sense::Hover);

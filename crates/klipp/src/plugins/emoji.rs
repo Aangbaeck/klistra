@@ -23,6 +23,8 @@ pub struct EmojiPlugin {
     loaded_for: Vec<String>,
     sel: usize,
     available: Option<Vec<String>>,
+    /// Text in the language search field of the settings.
+    lang_query: String,
 }
 
 const RECENT: usize = usize::MAX;
@@ -245,17 +247,35 @@ impl Plugin for EmojiPlugin {
                 });
             });
         }
-        ui.collapsing("More languages", |ui| {
+        ui.space(4.0);
+        let w = ui.available_width().min(360.0);
+        ui.add(TextEdit::new(&mut self.lang_query).hint("Search languages, such as tyska, german or de").search().icon(Icon::Search).width(w));
+        let q = self.lang_query.trim().to_lowercase();
+        let searching = !q.is_empty();
+        if searching {
+            rest.retain(|l| emoji::language_matches(l, &q));
+            if rest.is_empty() {
+                ui.caption("No other language matches.");
+            }
+        }
+        let list = |ui: &mut Ui, rest: &mut Vec<String>, new_order: &mut Vec<String>, changed: &mut bool| {
             for lang in rest.drain(..) {
                 ui.scope_id(Id::new(("lang-off", lang.as_str())), |ui| {
                     let mut on = false;
-                    if ui.checkbox(&mut on, &format!("{}  ({lang})", emoji::language_name(&lang))).changed() && on {
+                    let label = format!("{}  ·  {}  ({lang})", emoji::language_name(&lang), emoji::language_name_sv(&lang));
+                    if ui.checkbox(&mut on, &label).changed() && on {
                         new_order.push(lang.clone());
-                        changed = true;
+                        *changed = true;
                     }
                 });
             }
-        });
+        };
+        // While searching, matches show directly; otherwise they fold away.
+        if searching {
+            list(ui, &mut rest, &mut new_order, &mut changed);
+        } else {
+            ui.collapsing("More languages", |ui| list(ui, &mut rest, &mut new_order, &mut changed));
+        }
         order = new_order;
         if changed {
             e.languages = order;
@@ -271,7 +291,13 @@ impl Plugin for EmojiPlugin {
         });
         style::row(ui, "Cell size", |ui| {
             changed |= ui.add(Slider::new(&mut e.cell_size, 30.0..=72.0).step(2.0).width(160.0)).changed();
+            let st = TextStyle::new(ui.ctx.theme.body).weight(Weight::Medium);
+            let l = ui.layout_text(&format!("{:.0} pt", e.cell_size), &st);
+            let r = ui.alloc(vec2(52.0, ui.ctx.theme.control_height));
+            let c = ui.surface.text();
+            ui.painter().text(vec2(r.max.x - l.size.x, r.center().y - l.size.y * 0.5), &l, c);
         });
+        cell_preview(ui, e.cell_size, e.skin_tone);
         style::row(ui, "Show recently used first", |ui| changed |= ui.add(Toggle::new(&mut e.recents)).changed());
         let mut max = e.recent_max as i32;
         style::row(ui, "Recent emoji kept", |ui| changed |= style::stepper(ui, &mut max, 4..=64).changed());
@@ -281,5 +307,26 @@ impl Plugin for EmojiPlugin {
             changed = true;
         }
         changed
+    }
+}
+
+/// A row of emoji at the chosen cell size, as the grid in the popup draws them.
+fn cell_preview(ui: &mut Ui, cell: f32, tone: SkinTone) {
+    let cell = cell.clamp(30.0, 72.0);
+    let samples = [("😀", false), ("👋", true), ("🐻", false), ("🍔", false), ("🚗", false), ("⚽", false), ("💡", false), ("❤️", false), ("🎉", false), ("👍", true)];
+    let w = ui.available_width();
+    let n = ((w - 40.0) / cell).floor().clamp(1.0, samples.len() as f32) as usize;
+    let r = ui.alloc(vec2(w, cell + 12.0));
+    let x0 = r.min.x + 40.0;
+    let line = ui.surface.separator();
+    for (i, (ch, toned)) in samples.iter().take(n).enumerate() {
+        let cr = Rect::from_min_size(vec2(x0 + i as f32 * cell, r.min.y + 6.0), vec2(cell, cell));
+        if i == 0 {
+            style::row_fill(ui, cr.shrink(1.5), true, false);
+        } else {
+            ui.painter().stroke(cr.shrink(1.5), Corner::Radius(12.0), 1.0, line);
+        }
+        let l = ui.layout_text(&emoji::with_tone(ch, *toned, tone), &TextStyle::new(cell * 0.6).emoji());
+        ui.painter().text_centered(cr, &l, Color::WHITE, 1.0);
     }
 }

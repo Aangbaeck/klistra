@@ -51,6 +51,10 @@ struct Fields {
     pattern_test: String,
     rule_test: String,
     confirm_clear: bool,
+    /// Page whose defaults the user asked to restore, waiting for confirmation.
+    confirm_reset: Option<Page>,
+    /// Settings before the last restore, and when it happened, for Undo.
+    undo: Option<(Config, f64)>,
 }
 
 pub struct SettingsApp {
@@ -172,6 +176,7 @@ impl SettingsApp {
 
     fn content(&mut self, ui: &mut Ui) -> bool {
         let mut c = false;
+        style::take_rows();
         let page = self.page;
         ScrollArea::new().id("settings-page").fade(10.0, 18.0).show(ui, |ui| {
             ui.spacing = 10.0;
@@ -183,10 +188,21 @@ impl SettingsApp {
                 Page::About => self.about(ui),
                 Page::Plugin(id) => self.plugin(ui, id, &mut c),
             }
-            if page != Page::About {
-                ui.space(10.0);
-                if ui.add(Button::new("Reset this page to defaults").icon(Icon::Backward).plain()).tip(ui, "Your own content stays: templates, rules, patterns you added and API keys.").clicked() {
-                    self.reset(page);
+            // A reset mark next to each setting that differs from its default.
+            let d = Config::default();
+            for (title, top, tw) in style::take_rows() {
+                let Some((false, default)) = field(&self.cfg, &d, &title) else { continue };
+                let at = Rect::from_center_size(vec2(top.x + 40.0 + tw + 38.0, top.y + 20.0), vec2(22.0, 22.0));
+                let id = ui.make_id(("reset", &title));
+                let r = ui.interact(id, at, Sense::Click);
+                let accent = ui.ctx.theme.accent;
+                if r.hovered {
+                    ui.painter().fill(at, Corner::Capsule, accent.alpha(0.18));
+                    tooltip(ui.ctx, id, at, &format!("Changed. Click to reset to the default: {default}"));
+                }
+                ui.painter().icon(at.center(), 14.0, Icon::Reset, accent);
+                if r.clicked() {
+                    reset_field(&mut self.cfg, &d, &title);
                     self.fields.ignored = None;
                     self.fields.terminals = None;
                     c = true;
@@ -266,7 +282,9 @@ impl SettingsApp {
     }
 
     fn general(&mut self, ui: &mut Ui, c: &mut bool) {
-        header(ui, "General", "How klipp starts and behaves. Each plugin has its own page in the sidebar.");
+        if header(ui, "General", "How klipp starts and behaves. Each plugin has its own page in the sidebar.") {
+            self.fields.confirm_reset = Some(Page::General);
+        }
         let u = &mut self.cfg.ui;
         card(ui, "Performance", |ui| {
             let modes = [Performance::Fast, Performance::Balanced, Performance::Pretty];
@@ -343,7 +361,9 @@ impl SettingsApp {
     }
 
     fn appearance(&mut self, ui: &mut Ui, c: &mut bool) {
-        header(ui, "Appearance", "Look of the popup.");
+        if header(ui, "Appearance", "Look of the popup.") {
+            self.fields.confirm_reset = Some(Page::Appearance);
+        }
         let u = &mut self.cfg.ui;
         card(ui, "Colors", |ui| {
             let themes = [ThemeMode::Auto, ThemeMode::Light, ThemeMode::Dark];
@@ -390,7 +410,9 @@ impl SettingsApp {
     }
 
     fn privacy(&mut self, ui: &mut Ui, c: &mut bool) {
-        header(ui, "Privacy", "Passwords and keys never reach the history: password manager flags, ignored apps, patterns, and text found in images.");
+        if header(ui, "Privacy", "Passwords and keys never reach the history: password manager flags, ignored apps, patterns, and text found in images.") {
+            self.fields.confirm_reset = Some(Page::Privacy);
+        }
         let p = &mut self.cfg.privacy;
         let f = &mut self.fields;
         card(ui, "Password managers", |ui| {
@@ -462,7 +484,9 @@ impl SettingsApp {
     }
 
     fn pasting(&mut self, ui: &mut Ui, c: &mut bool) {
-        header(ui, "Shortcut & pasting", "How the popup opens and how klipp pastes into the app you came from.");
+        if header(ui, "Shortcut & pasting", "How the popup opens and how klipp pastes into the app you came from.") {
+            self.fields.confirm_reset = Some(Page::Pasting);
+        }
         let status_hotkey = self.status.hotkey.clone();
         let paste_ready = self.status.paste_ready;
         let h = &mut self.cfg.hotkey;
@@ -503,7 +527,9 @@ impl SettingsApp {
     }
 
     fn about(&mut self, ui: &mut Ui) {
-        header(ui, "About", "klipp, a clipboard history for Linux.");
+        ui.heading("About");
+        ui.secondary("klipp, a clipboard history for Linux.");
+        ui.space(6.0);
         let s = &self.status;
         card(ui, "Status", |ui| {
             let rows = [
@@ -536,15 +562,18 @@ impl SettingsApp {
         let (title, desc) = (self.plugins[idx].title(), self.plugins[idx].description());
         ui.horizontal(|ui| {
             ui.heading(title);
-            if id != "history" {
-                ui.horizontal_right(|ui| {
+            ui.horizontal_right(|ui| {
+                if page_menu(ui) {
+                    self.fields.confirm_reset = Some(Page::Plugin(id));
+                }
+                if id != "history" {
                     let mut on = self.cfg.plugins.enabled(id);
                     if ui.add(Toggle::new(&mut on)).changed() {
                         self.cfg.plugins.set_enabled(id, on);
                         *c = true;
                     }
-                });
-            }
+                }
+            });
         });
         ui.secondary(desc);
         ui.space(6.0);
@@ -616,7 +645,7 @@ impl SettingsApp {
                 ui.caption("More languages: sudo apt install tesseract-ocr-<code>, for example tesseract-ocr-swe.");
             }
             toggle(ui, "Remove an image whose text looks like a secret", &mut o.filter_secrets, c);
-            style::row(ui, "Largest image", |ui| *c |= ui.add(DragValue::new(&mut o.max_megapixels).range(1.0..=200.0).decimals(0).suffix(" MP")).changed());
+            style::row(ui, "Largest image for OCR", |ui| *c |= ui.add(DragValue::new(&mut o.max_megapixels).range(1.0..=200.0).decimals(0).suffix(" MP")).changed());
             ui.caption(&format!("Status: {ocr_status}"));
         });
         let fmt = &mut self.cfg.formats;
@@ -691,10 +720,141 @@ fn spawn(args: &[&str]) {
     let _ = std::process::Command::new(exe).args(args).spawn();
 }
 
-fn header(ui: &mut Ui, title: &str, detail: &str) {
-    ui.heading(title);
+/// Page title with a "…" menu at the right. Returns true when the user
+/// chose to restore the page's defaults.
+fn header(ui: &mut Ui, title: &str, detail: &str) -> bool {
+    let mut restore = false;
+    ui.horizontal(|ui| {
+        ui.heading(title);
+        ui.horizontal_right(|ui| restore = page_menu(ui));
+    });
     ui.secondary(detail);
     ui.space(6.0);
+    restore
+}
+
+/// The "…" menu of a page.
+fn page_menu(ui: &mut Ui) -> bool {
+    let mut restore = false;
+    let m = MenuButton::new("").icon(Icon::Ellipsis).menu_width(250.0).show(ui, |ui| {
+        if ui.add(MenuItem::new("Restore page defaults…").icon(Icon::Reset)).clicked() {
+            restore = true;
+        }
+    });
+    if restore {
+        ui.ctx.set_popup(m.id, false);
+    }
+    m.tip(ui, "More");
+    restore
+}
+
+/// Shows a value for a tooltip: on/off, numbers without trailing zeros, names in words.
+fn describe(title: &str, debug: String) -> String {
+    let v = debug.trim_matches('"').to_string();
+    match title {
+        "Longest text" => return format!("{} KB", v.parse::<usize>().unwrap_or(0) / 1024),
+        "Largest image" => return format!("{} MB", v.parse::<usize>().unwrap_or(0) / (1024 * 1024)),
+        "Wait before pasting" => return format!("{v} ms"),
+        "Width" | "Height" | "Corner radius" | "Text size" | "Cell size" => return format!("{} pt", v.trim_end_matches(".0")),
+        _ => {}
+    }
+    match v.as_str() {
+        "true" => "on".into(),
+        "false" => "off".into(),
+        _ if v.ends_with(".0") => v.trim_end_matches(".0").into(),
+        _ if v.chars().next().is_some_and(char::is_uppercase) && !v.contains(' ') => {
+            // Enum names: CtrlShiftV -> Ctrl Shift V
+            let mut out = String::new();
+            for (i, ch) in v.chars().enumerate() {
+                if i > 0 && ch.is_uppercase() {
+                    out.push(' ');
+                }
+                out.push(ch);
+            }
+            out
+        }
+        _ if v.is_empty() => "empty".into(),
+        _ => v,
+    }
+}
+
+/// Settings that can be reset one by one, by row title.
+macro_rules! fields {
+    ($($title:literal => $($path:ident).+;)*) => {
+        /// Whether the setting is at its default, and the default described.
+        fn field(c: &Config, d: &Config, title: &str) -> Option<(bool, String)> {
+            match title {
+                $($title => Some((c.$($path).+ == d.$($path).+, describe(title, format!("{:?}", d.$($path).+)))),)*
+                _ => None,
+            }
+        }
+        fn reset_field(c: &mut Config, d: &Config, title: &str) {
+            match title {
+                $($title => c.$($path).+ = d.$($path).+.clone(),)*
+                _ => {}
+            }
+        }
+    };
+}
+
+fields! {
+    "Mode" => ui.performance;
+    "Animation speed" => ui.animation_speed;
+    "Prefer the integrated GPU" => ui.low_power_gpu;
+    "Open at the mouse pointer" => ui.follow_mouse;
+    "Close when focus moves away" => ui.close_on_blur;
+    "Icon in the system tray" => ui.tray_icon;
+    "Tab shown first" => plugins.start_tab;
+    "Theme" => ui.theme;
+    "Accent" => ui.accent;
+    "Increased contrast" => ui.high_contrast;
+    "Rounded, translucent window" => ui.window_glass;
+    "Corner radius" => ui.corner_radius;
+    "Window opacity" => ui.window_opacity;
+    "Glass tint of controls" => ui.frost;
+    "Text size" => ui.font_size;
+    "Width" => ui.width;
+    "Height" => ui.height;
+    "Show the app a clip came from" => ui.show_source_app;
+    "Show how long ago" => ui.show_times;
+    "Skip clips flagged by password managers" => privacy.respect_password_hints;
+    "Skip text that looks like keys and tokens" => privacy.filter_patterns;
+    "Skip single random-looking tokens" => privacy.entropy_check;
+    "Preferred" => hotkey.trigger;
+    "Fallback (X11)" => hotkey.fallback;
+    "Register through the desktop portal (Wayland)" => hotkey.use_portal;
+    "Paste right away (off: only copy)" => paste.auto_paste;
+    "Paste key" => paste.key;
+    "Wait before pasting" => paste.delay_ms;
+    "Also set the primary selection (middle click)" => paste.set_primary;
+    "Clips kept (favorites not counted)" => history.max_items;
+    "Newest clips kept in memory" => history.memory_items;
+    "Forget after (days, 0 = never)" => history.max_age_days;
+    "Save images" => history.save_images;
+    "Largest image" => history.max_image_bytes;
+    "Longest text" => history.max_text_bytes;
+    "Pasting an old clip moves it to the top" => history.move_to_top_on_paste;
+    "Ignore whitespace-only text" => history.ignore_blank;
+    "Read text in copied images" => ocr.enabled;
+    "Remove an image whose text looks like a secret" => ocr.filter_secrets;
+    "Largest image for OCR" => ocr.max_megapixels;
+    "Number keys for the first nine" => plugins.history.quick_keys;
+    "Image thumbnails" => plugins.history.thumbnails;
+    "Fuzzy search" => plugins.history.fuzzy_search;
+    "Templates in search results" => plugins.history.include_templates;
+    "Preview lines" => plugins.history.preview_lines;
+    "Also keep them on top of the clipboard tab" => plugins.favorites.show_in_history;
+    "Search prefix" => plugins.templates.prefix;
+    "Skin tone" => plugins.emoji.skin_tone;
+    "Cell size" => plugins.emoji.cell_size;
+    "Show recently used first" => plugins.emoji.recents;
+    "Recent emoji kept" => plugins.emoji.recent_max;
+    "Provider" => plugins.gifs.provider;
+    "Content rating" => plugins.gifs.rating;
+    "Locale" => plugins.gifs.locale;
+    "Paste as" => plugins.gifs.paste_as;
+    "Results per page" => plugins.gifs.limit;
+    "Play the selected GIF" => plugins.gifs.autoplay;
 }
 
 /// A titled group of settings on a card.
@@ -728,7 +888,7 @@ impl App for SettingsApp {
         ctx.theme.spacing = 8.0;
         let body = style::Body { glass: self.cfg.ui.window_glass, radius: if self.cfg.ui.window_glass { RADIUS } else { 0.0 }, opacity: self.cfg.ui.window_opacity.max(0.82) };
         style::backdrop(ctx, &body);
-        let close_key = ctx.input.take_key(Key::Escape) && !self.fields.confirm_clear;
+        let close_key = !self.fields.confirm_clear && self.fields.confirm_reset.is_none() && ctx.input.take_key(Key::Escape);
         if close_key || (ctx.input.modifiers.command && ctx.input.take_key(Key::Char('w'))) {
             self.save();
             ctx.host.push(HostCmd::Close);
@@ -737,7 +897,8 @@ impl App for SettingsApp {
         // Borderless: drag by the top strip, close with the button, resize
         // from the bottom right corner.
         let top = Rect::from_min_size(s.min, vec2(s.width(), 22.0));
-        let close_r = Rect::from_center_size(vec2(s.max.x - 26.0, 26.0), vec2(26.0, 26.0));
+        // In the sidebar header, clear of the page's own controls.
+        let close_r = Rect::from_center_size(vec2(12.0 + 240.0 - 26.0, 12.0 + 30.0), vec2(26.0, 26.0));
         let grip = Rect::from_min_size(s.max - vec2(22.0, 22.0), vec2(22.0, 22.0));
         let mut drag = false;
         let mut close = false;
@@ -788,6 +949,45 @@ impl App for SettingsApp {
         let mut open = self.fields.confirm_clear;
         let picked = alert(ctx, Id::new("confirm-clear"), &mut open, "Clear the history?", "Favorites are kept. This cannot be undone.", &["Cancel", "Clear"]);
         self.fields.confirm_clear = open;
+        // Restoring a page's defaults: confirm, then offer Undo for a while.
+        let mut open = self.fields.confirm_reset.is_some();
+        let pick = alert(ctx, Id::new("confirm-reset"), &mut open, "Restore this page's defaults?", "Your own templates, rules, patterns, ignored apps and keys stay. You can undo this.", &["Cancel", "Restore"]);
+        if pick == Some(1)
+            && let Some(page) = self.fields.confirm_reset
+        {
+            self.fields.undo = Some((self.cfg.clone(), ctx.time));
+            self.reset(page);
+            self.fields.ignored = None;
+            self.fields.terminals = None;
+            self.dirty = true;
+        }
+        if !open {
+            self.fields.confirm_reset = None;
+        }
+        if let Some((before, at)) = &self.fields.undo {
+            if ctx.time - at < 8.0 {
+                let bar = Rect::from_center_size(vec2((252.0 + s.max.x) * 0.5, s.max.y - 44.0), vec2(320.0, 48.0));
+                let mut undo = false;
+                Panel::new("undo-bar", bar).corner(Corner::Capsule).padding(8.0).order(Order::Popup).show(ctx, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.space(8.0);
+                        ui.label("Defaults restored");
+                        ui.horizontal_right(|ui| undo = ui.add(Button::new("Undo").icon(Icon::Reset)).clicked());
+                    });
+                });
+                if undo {
+                    self.cfg = before.clone();
+                    self.fields.undo = None;
+                    self.fields.ignored = None;
+                    self.fields.terminals = None;
+                    self.dirty = true;
+                } else {
+                    ctx.request_repaint();
+                }
+            } else {
+                self.fields.undo = None;
+            }
+        }
         if picked == Some(1) && !self.offline {
             let _ = ipc::send_with_timeout(&Request::Clear { keep_pinned: true }, Duration::from_secs(3));
             self.status = status();

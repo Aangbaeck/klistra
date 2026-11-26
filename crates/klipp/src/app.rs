@@ -778,6 +778,9 @@ pub fn capture(dir: &std::path::Path, dark: bool) -> Result<(), String> {
     cfg.onboarded = true;
     cfg.ui.theme = if dark { klipp_core::config::ThemeMode::Dark } else { klipp_core::config::ThemeMode::Light };
     cfg.plugins.gifs.enabled = true;
+    // Two changed settings, so the settings shots show their reset marks.
+    cfg.ui.performance = klipp_core::config::Performance::Fast;
+    cfg.history.max_items = 250;
     cfg.plugins.emoji.recent = ["👍", "😂", "❤️", "🎉", "🙏", "🔥"].map(String::from).to_vec();
     let status = Status { backend: "wayland".into(), items: clips.len(), hotkey: "Meta+V".into(), paste_ready: true, version: env!("CARGO_PKG_VERSION").into(), ..Default::default() };
     let (w, h, ppp) = (cfg.ui.width as u32, cfg.ui.height as u32, 2.0);
