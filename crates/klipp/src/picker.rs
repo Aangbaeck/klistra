@@ -51,7 +51,7 @@ pub enum Picked {
 }
 
 /// Icon for a format, by id.
-fn icon(id: &str) -> &'static str {
+pub fn icon(id: &str) -> &'static str {
     match id {
         "plain" => "📄",
         "upper" => "🔠",
@@ -126,7 +126,11 @@ impl Picker {
     fn order(&self, cfg: &Config) -> Vec<usize> {
         let f = &cfg.formats;
         let mut out: Vec<usize> = f.favorites.iter().filter_map(|id| self.items.iter().position(|i| &i.id == id)).collect();
-        for (i, it) in self.items.iter().enumerate() {
+        // The rest in the order set in the settings.
+        let ids = f.ordered(self.items.iter().map(|i| i.id.as_str()));
+        for id in ids {
+            let Some(i) = self.items.iter().position(|x| x.id == id) else { continue };
+            let it = &self.items[i];
             if out.contains(&i) {
                 continue;
             }
@@ -141,7 +145,7 @@ impl Picker {
         let order = self.order(cfg);
         let n = order.len();
         crate::plugins::move_selection(&mut self.sel, n, &nav, 8, 1);
-        let mut pick = nav.digit.filter(|d| *d < n).or((nav.enter || nav.formats).then_some(self.sel).filter(|_| n > 0));
+        let mut pick = (nav.enter || nav.formats).then_some(self.sel).filter(|_| n > 0);
         // As large as the window allows, so every format shows without scrolling.
         let width = ctx.screen.width() - 24.0;
         let mut open = self.open;
@@ -163,11 +167,7 @@ impl Picker {
                     if resp.hovered && ui.ctx.input.delta != Vec2::ZERO {
                         self.sel = pos;
                     }
-                    let mut x = r.min.x + 10.0;
-                    if pos < 9 {
-                        style::badge(ui, vec2(x + 9.0, r.center().y), &(pos + 1).to_string());
-                    }
-                    x += 26.0;
+                    let mut x = r.min.x + 12.0;
                     let ic = ui.layout_text(it.icon, &TextStyle::new(17.0).emoji());
                     ui.painter().text(vec2(x, r.center().y - ic.size.y * 0.5), &ic, Color::WHITE);
                     x += 28.0;
@@ -207,7 +207,7 @@ impl Picker {
             ui.horizontal(|ui| {
                 ui.toggle(&mut self.show_hidden, "Show hidden");
             });
-            ui.caption("Enter pastes · 1–9 pick · ★ pin to top · eye hides · Esc closes");
+            ui.caption("Enter pastes · ★ pin to top · eye hides · order in Settings → Clipboard · Esc closes");
         });
         self.open = open;
         if let Some(pos) = pick

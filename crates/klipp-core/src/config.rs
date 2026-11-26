@@ -202,6 +202,9 @@ pub struct Formats {
     pub hidden: Vec<String>,
     /// Ids of formats that start hidden but were turned on.
     pub shown: Vec<String>,
+    /// Order of the formats in the Shift+Enter list, by id. Formats not
+    /// listed follow in their built in order.
+    pub order: Vec<String>,
 }
 
 impl Formats {
@@ -217,6 +220,22 @@ impl Formats {
         } else {
             self.hidden.push(id.to_string());
         }
+    }
+
+    /// `ids` sorted by the user's order; unlisted ones keep their place after.
+    pub fn ordered<'a>(&self, ids: impl IntoIterator<Item = &'a str>) -> Vec<&'a str> {
+        let mut v: Vec<&str> = ids.into_iter().collect();
+        v.sort_by_key(|id| self.order.iter().position(|o| o == id).unwrap_or(usize::MAX));
+        v
+    }
+
+    /// Moves `id` one step up (`-1`) or down (`1`) among `all`.
+    pub fn move_format(&mut self, all: &[&str], id: &str, step: i32) {
+        let mut v: Vec<String> = self.ordered(all.iter().copied()).into_iter().map(String::from).collect();
+        let Some(i) = v.iter().position(|x| x == id) else { return };
+        let j = (i as i32 + step).clamp(0, v.len() as i32 - 1) as usize;
+        v.swap(i, j);
+        self.order = v;
     }
 
     pub fn is_favorite(&self, id: &str) -> bool {

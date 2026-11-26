@@ -674,27 +674,48 @@ impl SettingsApp {
             style::row(ui, "Largest image for OCR", |ui| *c |= style::number(ui, "o.max_megapixels", &mut o.max_megapixels, 1.0..=200.0, " MP"));
             ui.caption(&format!("Status: {ocr_status}"));
         });
+        let rule_ids: Vec<(String, String)> = self.cfg.rules.iter().filter(|r| r.enabled).map(|r| (r.id(), r.name.clone())).collect();
         let fmt = &mut self.cfg.formats;
         card(ui, "Paste formats", |ui| {
-            ui.caption("Shift+Enter lists these. Starred ones come first; hidden ones are left out.");
-            for b in BUILTINS {
-                ui.scope_id(Id::new(("fmt-set", b.id)), |ui| {
+            ui.caption("Shift+Enter lists these, in this order. Starred ones come first; turned off ones are left out.");
+            // Built in formats and enabled rules, in the user's order.
+            let mut all: Vec<(String, String, bool)> = BUILTINS.iter().map(|b| (b.id.to_string(), b.name.to_string(), b.default_visible)).collect();
+            all.extend(rule_ids.iter().map(|(id, name)| (id.clone(), name.clone(), true)));
+            let ids: Vec<&str> = all.iter().map(|a| a.0.as_str()).collect();
+            let ordered: Vec<String> = fmt.ordered(ids.iter().copied()).into_iter().map(String::from).collect();
+            let mut moves: Option<(String, i32)> = None;
+            for (pos, id) in ordered.iter().enumerate() {
+                let Some((_, name, default_visible)) = all.iter().find(|a| &a.0 == id) else { continue };
+                ui.scope_id(Id::new(("fmt-set", id.as_str())), |ui| {
                     ui.horizontal(|ui| {
-                        let mut vis = fmt.is_visible(b.id, b.default_visible);
+                        let mut vis = fmt.is_visible(id, *default_visible);
                         if ui.add(Toggle::new(&mut vis).scale(0.8)).changed() {
-                            fmt.set_visible(b.id, vis);
+                            fmt.set_visible(id, vis);
                             *c = true;
                         }
-                        ui.label(b.name);
+                        let ic = ui.layout_text(crate::picker::icon(id), &TextStyle::new(16.0).emoji());
+                        let at = ui.alloc(vec2(26.0, ui.ctx.theme.control_height));
+                        ui.painter().text(vec2(at.min.x + 4.0, at.center().y - ic.size.y * 0.5), &ic, Color::WHITE);
+                        ui.label(name);
                         ui.horizontal_right(|ui| {
-                            let btn = Button::icon_only(Icon::Star).plain().small().selected(fmt.is_favorite(b.id));
+                            let btn = Button::icon_only(Icon::Star).plain().small().selected(fmt.is_favorite(id));
                             if ui.add(btn).tip(ui, "Pin to top").clicked() {
-                                fmt.toggle_favorite(b.id);
+                                fmt.toggle_favorite(id);
                                 *c = true;
+                            }
+                            if pos + 1 < ordered.len() && ui.add(Button::icon_only(Icon::ChevronDown).plain().small()).tip(ui, "Move down").clicked() {
+                                moves = Some((id.clone(), 1));
+                            }
+                            if pos > 0 && ui.add(Button::icon_only(Icon::ChevronUp).plain().small()).tip(ui, "Move up").clicked() {
+                                moves = Some((id.clone(), -1));
                             }
                         });
                     });
                 });
+            }
+            if let Some((id, step)) = moves {
+                fmt.move_format(&ids, &id, step);
+                *c = true;
             }
         });
         let rules_list = &mut self.cfg.rules;

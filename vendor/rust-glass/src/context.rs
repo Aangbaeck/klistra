@@ -202,6 +202,9 @@ pub struct Context {
     pub waker: Option<crate::app::Waker>,
     /// Tab and Shift+Tab move keyboard focus. Off: the keys reach the app. (klipp fork)
     pub tab_moves_focus: bool,
+    /// Corner radius of a transparent, rounded window. Dialogs dim only the
+    /// rounded shape, so the corners outside it stay clear. (klipp fork)
+    pub window_corner: f32,
     next_image: u32,
     states: HashMap<(Id, TypeId), (Box<dyn Any>, u64)>,
     layers: Vec<Layer>,
@@ -276,6 +279,7 @@ impl Context {
             active: None,
             waker: None,
             tab_moves_focus: true,
+            window_corner: 0.0,
             focus: None,
             focus_by_key: false,
             focus_list: Vec::new(),

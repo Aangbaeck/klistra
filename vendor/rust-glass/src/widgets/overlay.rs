@@ -473,8 +473,11 @@ pub fn modal(ctx: &mut Context, id: Id, open: &mut bool, width: f32, f: impl FnO
     let mut g = Glass::new(r, Corner::Radius(30.0), ctx.theme.thick).presence(k);
     g.material.blur *= 1.4;
     let a = ctx.prepare_glass(id, &mut g, false);
+    let ctx_corner = ctx.window_corner;
     let mut p = ctx.painter(layer, screen.expand(64.0));
-    p.fill(screen.expand(64.0), 0.0, Color::black(0.28 * k));
+    // Dim the window's own shape; outside rounded corners stays clear. (klipp fork)
+    let (dim_r, dim_c) = if ctx_corner > 0.0 { (screen, ctx_corner) } else { (screen.expand(64.0), 0.0) };
+    p.fill(dim_r, dim_c, Color::black(0.28 * k));
     p.glass(&g);
     let inner = Rect::from_center_size(screen.center(), vec2(width, h)).shrink(20.0);
     let mut ui = Ui::new(ctx, layer, id, inner);
@@ -545,8 +548,11 @@ pub fn sheet(ctx: &mut Context, id: Id, open: &mut bool, width: f32, height: f32
     let body = Rect { min: r.min, max: vec2(r.max.x, r.max.y + stretch) };
     let mut g = Glass::new(body, Corner::Radius(34.0), ctx.theme.thick).presence(k.max(0.4));
     let a = ctx.prepare_glass(id, &mut g, false);
+    let ctx_corner = ctx.window_corner;
     let mut p = ctx.painter(layer, screen.expand(64.0));
-    p.fill(screen.expand(64.0), 0.0, Color::black(0.22 * k));
+    // Dim the window's own shape; outside rounded corners stays clear. (klipp fork)
+    let (dim_r, dim_c) = if ctx_corner > 0.0 { (screen, ctx_corner) } else { (screen.expand(64.0), 0.0) };
+    p.fill(dim_r, dim_c, Color::black(0.22 * k));
     p.glass(&g);
     let c = a.surface().tertiary();
     p.fill(Rect::from_center_size(vec2(r.center().x, r.min.y + 12.0), vec2(40.0, 5.0)), Corner::Capsule, c);

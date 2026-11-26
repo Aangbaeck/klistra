@@ -102,6 +102,7 @@ pub fn backdrop(ctx: &mut Context, body: &Body) {
     let accent = ctx.theme.accent;
     let s = ctx.screen;
     let a = if body.glass { body.opacity } else { 1.0 };
+    ctx.window_corner = body.radius;
     ctx.clear = if body.glass { Color::TRANSPARENT } else if dark { Color::hex(0x070A14) } else { Color::hex(0xE9ECF5) };
     let shape = if body.glass { s } else { s.expand(64.0) };
     let corner = Corner::Radius(body.radius);
