@@ -288,7 +288,7 @@ impl Daemon {
             // focus is back on the window the user came from.
             // A resident popup only hides, so wait for it to report closed
             // (UiClosed) rather than for the process to end.
-            let until = Instant::now() + Duration::from_millis(800);
+            let until = Instant::now() + Duration::from_millis(250);
             while let Some((pid, _)) = *me.ui.lock().unwrap() {
                 if !alive(pid) || Instant::now() >= until {
                     break;
@@ -455,6 +455,7 @@ impl Daemon {
                 Reply::Ok
             }
             Request::UiClosed { pid } => {
+                log::debug!("popup {pid} closed");
                 let mut ui = self.ui.lock().unwrap();
                 if ui.is_some_and(|(p, _)| p == pid) {
                     *ui = None;

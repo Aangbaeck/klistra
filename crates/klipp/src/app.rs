@@ -449,7 +449,15 @@ impl KlippApp {
         let mut refresh = false;
         for a in std::mem::take(&mut self.actions) {
             match a {
-                Action::Paste { content, clip, paste, cursor_back } => match ipc::send(&Request::Paste { content, clip, paste, cursor_back }) {
+                Action::Paste { content, clip, paste, cursor_back } => {
+                    // Hide the window and say so before asking for the paste:
+                    // the daemon then only waits for focus to return.
+                    if !self.offline {
+                        self.visible.store(false, Ordering::SeqCst);
+                        ctx.host.push(HostCmd::Hide);
+                        let _ = ipc::send_with_timeout(&Request::UiClosed { pid: std::process::id() }, Duration::from_millis(300));
+                    }
+                    match ipc::send(&Request::Paste { content, clip, paste, cursor_back }) {
                     Ok(Reply::Ok) => {
                         if paste || self.cfg.paste.auto_paste {
                             self.close(ctx);
@@ -460,7 +468,8 @@ impl KlippApp {
                     }
                     Ok(Reply::Error { message }) => ctx.toast(Some(Icon::Warning), message),
                     _ => ctx.toast(Some(Icon::Warning), "klippd is not running"),
-                },
+                    }
+                }
                 Action::Formats { text, clip } => self.picker = Some(Picker::new(text, clip, &self.cfg)),
                 Action::ImageFormats(c) => self.picker = Some(Picker::for_image(&c)),
                 Action::PasteOcr(id, paste) => match ipc::send(&Request::PasteOcr { id, paste }) {

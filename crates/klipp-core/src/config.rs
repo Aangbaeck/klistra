@@ -196,8 +196,6 @@ impl Default for Paste {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Default)]
 #[serde(default)]
 pub struct Formats {
-    /// Ids of formats pulled to the top, in this order.
-    pub favorites: Vec<String>,
     /// Ids of formats not shown in the list.
     pub hidden: Vec<String>,
     /// Ids of formats that start hidden but were turned on.
@@ -238,17 +236,6 @@ impl Formats {
         self.order = v;
     }
 
-    pub fn is_favorite(&self, id: &str) -> bool {
-        self.favorites.iter().any(|f| f == id)
-    }
-
-    pub fn toggle_favorite(&mut self, id: &str) {
-        if self.is_favorite(id) {
-            self.favorites.retain(|f| f != id);
-        } else {
-            self.favorites.push(id.to_string());
-        }
-    }
 }
 
 /// How the popup trades speed for looks.
