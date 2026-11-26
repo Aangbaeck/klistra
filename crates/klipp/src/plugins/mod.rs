@@ -29,7 +29,24 @@ pub enum Action {
     Delete(u64),
     /// Open the editor for a text clip.
     Edit(u64, String),
+    /// Read the text in an image clip.
+    Ocr(u64),
     Toast(String),
+}
+
+/// The whole text of a clip: lists carry previews, so a cut text is fetched
+/// from the daemon. For an image, the text read from it by OCR.
+pub fn full_text(c: &Clip, offline: bool) -> Option<String> {
+    if c.is_image() {
+        return c.ocr.clone().filter(|o| !o.is_empty());
+    }
+    if !c.truncated || offline {
+        return c.text().map(String::from);
+    }
+    match klipp_core::ipc::send(&klipp_core::ipc::Request::Get { id: c.id }) {
+        Ok(klipp_core::ipc::Reply::Clip { clip: Some(full) }) => full.text().map(String::from),
+        _ => c.text().map(String::from),
+    }
 }
 
 /// Navigation keys of this frame, taken by the app before the search field.
@@ -67,6 +84,10 @@ pub struct Cx<'a> {
     pub query: &'a str,
     pub query_changed: bool,
     pub clips: &'a [Clip],
+    /// Newest text in whole, for the `{clipboard}` template variable.
+    pub latest: &'a str,
+    /// Capture mode: no daemon.
+    pub offline: bool,
     pub data_dir: &'a Path,
     pub nav: Nav,
     pub images: &'a mut Images,
@@ -81,7 +102,10 @@ impl Cx<'_> {
 
     /// Newest text in the history, for the `{clipboard}` template variable.
     pub fn latest_text(&self) -> String {
-        self.clips.iter().filter(|c| !c.pinned).find_map(|c| c.text()).or_else(|| self.clips.iter().find_map(|c| c.text())).unwrap_or("").to_string()
+        if !self.latest.is_empty() {
+            return self.latest.to_string();
+        }
+        self.clips.iter().filter(|c| !c.pinned).find_map(|c| c.text()).unwrap_or("").to_string()
     }
 }
 

@@ -36,6 +36,8 @@ pub struct KlippApp {
     dirty_at: f64,
     dark: bool,
     clips: Vec<Clip>,
+    /// Newest text in whole, for templates.
+    latest: String,
     status: Status,
     data_dir: PathBuf,
     daemon_ok: bool,
@@ -63,9 +65,9 @@ pub struct KlippApp {
     opened_at: Option<f64>,
 }
 
-fn fetch() -> Option<(Vec<Clip>, Status, PathBuf)> {
+fn fetch() -> Option<(Vec<Clip>, Status, PathBuf, String)> {
     match ipc::send(&Request::List) {
-        Ok(Reply::List { clips, status, data_dir }) => Some((clips, status, data_dir.into())),
+        Ok(Reply::List { clips, status, data_dir, latest_text }) => Some((clips, status, data_dir.into(), latest_text.unwrap_or_default())),
         _ => None,
     }
 }
@@ -165,7 +167,7 @@ pub fn run(page: Page, hidden: bool) -> Result<(), String> {
             }
         }
     }
-    let (clips, status, data_dir) = fetch().unwrap_or_else(|| (Vec::new(), Status::default(), paths::data_dir()));
+    let (clips, status, data_dir, latest) = fetch().unwrap_or_else(|| (Vec::new(), Status::default(), paths::data_dir(), String::new()));
     let page = if !cfg.onboarded && page == Page::Main { Page::Onboarding } else { page };
     let body = style::Body::from(&cfg);
     let options = Options {
@@ -184,6 +186,7 @@ pub fn run(page: Page, hidden: bool) -> Result<(), String> {
         position: None,
     };
     let mut app = KlippApp::new(page, cfg, clips, status, data_dir, daemon_ok);
+    app.latest = latest;
     app.resident = resident;
     app.visible.store(!hidden, Ordering::SeqCst);
     let r = rust_glass::run(options, app);
@@ -205,6 +208,7 @@ impl KlippApp {
             dirty: false,
             dirty_at: 0.0,
             clips,
+            latest: String::new(),
             status,
             data_dir,
             daemon_ok,
@@ -238,8 +242,9 @@ impl KlippApp {
         if self.offline {
             return;
         }
-        if let Some((clips, status, dir)) = fetch() {
+        if let Some((clips, status, dir, latest)) = fetch() {
             self.clips = clips;
+            self.latest = latest;
             self.status = status;
             self.data_dir = dir;
             self.daemon_ok = true;
@@ -479,6 +484,10 @@ impl KlippApp {
                     self.edit_open = true;
                 }
                 Action::Toast(t) => ctx.toast(None, t),
+                Action::Ocr(id) => match ipc::send(&Request::Ocr { id }) {
+                    Ok(Reply::Error { message }) => ctx.toast(Some(Icon::Warning), message),
+                    _ => ctx.toast(Some(Icon::Search), "Reading the text…"),
+                },
             }
         }
         if refresh {
@@ -632,7 +641,7 @@ impl App for KlippApp {
                 let query = self.query.as_str();
                 if let Some(p) = self.plugins.iter_mut().find(|p| p.id() == tab) {
                     region(ctx, ("content", tab), content, |ui| {
-                        let mut cx = Cx { cfg, dirty, query, query_changed, clips, data_dir, nav: if picker_open { Nav::default() } else { nav }, images, actions };
+                        let mut cx = Cx { cfg, dirty, query, query_changed, clips, latest: &self.latest, offline: self.offline, data_dir, nav: if picker_open { Nav::default() } else { nav }, images, actions };
                         p.show(ui, &mut cx);
                     });
                 }
@@ -771,6 +780,8 @@ pub fn capture(dir: &std::path::Path, dark: bool) -> Result<(), String> {
         pinned,
         pin_order: id as i64,
         source: Some(src.into()),
+        truncated: false,
+        ocr: None,
     };
     let sample_png = dir.join("sample.png");
     let img = image::RgbaImage::from_fn(320, 200, |x, y| image::Rgba([(x * 255 / 320) as u8, (y * 255 / 200) as u8, 180, 255]));
@@ -781,7 +792,7 @@ pub fn capture(dir: &std::path::Path, dark: bool) -> Result<(), String> {
     let clips = vec![
         text(9, "Meeting moved to Thursday 14:00, room Älvsjö", "org.kde.kmail2", 40, true),
         text(8, "https://github.com/MasterKPG/rust-glass", "firefox", 90, false),
-        Clip { id: 7, data: ClipData::Image { file: "sample.png".into(), width: 320, height: 200, bytes: 1000 }, hash: 7, created: now - 300_000, last_used: now - 300_000, uses: 0, pinned: false, pin_order: 0, source: Some("spectacle".into()) },
+        Clip { id: 7, data: ClipData::Image { file: "sample.png".into(), width: 320, height: 200, bytes: 1000 }, hash: 7, created: now - 300_000, last_used: now - 300_000, uses: 0, pinned: false, pin_order: 0, source: Some("spectacle".into()), truncated: false, ocr: Some("Quarterly report draft, invoice 4711 due Thursday".into()) },
         text(6, "fn main() {\n    println!(\"Hello, världen\");\n}", "code", 600, false),
         text(5, "hello world", "konsole", 4000, false),
         text(4, "Björn Ångbäck\nStorgatan 1\n123 45 Stockholm", "thunderbird", 9000, true),

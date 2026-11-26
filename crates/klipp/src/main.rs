@@ -8,7 +8,7 @@ mod gif_api;
 mod onboarding;
 mod picker;
 mod plugins;
-mod search;
+
 mod settings;
 mod style;
 mod thumbs;

@@ -6,7 +6,8 @@ use rust_glass::prelude::*;
 
 use super::rows::clip_row;
 use super::{Action, Cx, Plugin, move_selection};
-use crate::{search, style};
+use crate::style;
+use klipp_core::search;
 
 #[derive(Default)]
 pub struct Favorites {
@@ -46,8 +47,8 @@ impl Plugin for Favorites {
         let pick = nav.digit.filter(|d| *d < n).or((nav.enter || nav.formats || nav.copy_only).then_some(self.sel).filter(|_| n > 0));
         if let Some(i) = pick {
             let c = &cx.clips[pinned[i]];
-            match c.text() {
-                Some(t) if nav.formats => cx.actions.push(Action::Formats { text: t.to_string(), clip: Some(c.id) }),
+            match super::full_text(c, cx.offline) {
+                Some(t) if nav.formats => cx.actions.push(Action::Formats { text: t, clip: Some(c.id) }),
                 _ => cx.actions.push(Action::Paste { content: Content::Clip { id: c.id }, clip: Some(c.id), paste: !nav.copy_only, cursor_back: 0 }),
             }
         }

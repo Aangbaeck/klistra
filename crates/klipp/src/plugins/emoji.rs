@@ -7,7 +7,8 @@ use rust_glass::widgets::scroll::{scroll_offset, set_scroll_offset};
 
 use super::{Cx, Plugin, move_selection};
 use crate::emoji::{self, EmojiData, GROUPS};
-use crate::{search, style};
+use crate::style;
+use klipp_core::search;
 
 #[derive(Clone, Copy)]
 enum Line {

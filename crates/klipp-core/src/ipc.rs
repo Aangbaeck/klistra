@@ -89,6 +89,9 @@ pub struct Status {
     /// Bytes of history on disk (database and images).
     #[serde(default)]
     pub disk_bytes: u64,
+    /// Tesseract languages installed on this machine.
+    #[serde(default)]
+    pub ocr_languages: Vec<String>,
     /// Problems the onboarding guide can help with.
     pub problems: Vec<String>,
 }

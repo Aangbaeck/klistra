@@ -7,7 +7,7 @@ rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
-klipp-core.workspace = true
+klipp-core = { workspace = true, features = ["store"] }
 log.workspace = true
 env_logger.workspace = true
 serde_json.workspace = true

@@ -6,6 +6,7 @@
 
 mod clipboard;
 mod dbus;
+mod ocr;
 mod paste;
 mod wayland;
 mod x11;
@@ -24,15 +25,15 @@ use klipp_core::{ClipData, paths};
 
 use clipboard::{Capture, Data, Offer};
 
-struct Inner {
-    cfg: Config,
-    store: Store,
-    filter: SecretFilter,
+pub struct Inner {
+    pub cfg: Config,
+    pub store: Store,
+    pub filter: SecretFilter,
     paused: bool,
 }
 
 pub struct Daemon {
-    inner: Mutex<Inner>,
+    pub inner: Mutex<Inner>,
     clip: OnceLock<clipboard::Handle>,
     keyboard: Mutex<Option<paste::Keyboard>>,
     /// Window class of the active window, from KWin or X11.
@@ -41,6 +42,9 @@ pub struct Daemon {
     hotkey: Mutex<String>,
     backend: Mutex<String>,
     problems: Mutex<Vec<String>>,
+    /// Images waiting for text recognition.
+    ocr: OnceLock<std::sync::mpsc::Sender<u64>>,
+    ocr_state: Mutex<ocr::State>,
 }
 
 impl Daemon {
@@ -48,7 +52,9 @@ impl Daemon {
         let cfg = Config::load();
         let filter = SecretFilter::new(&cfg.privacy.patterns, cfg.privacy.entropy_check);
         let mut store = Store::open(&paths::data_dir());
+        store.set_memory_items(cfg.history.memory_items);
         store.prune(&cfg.history);
+        let ocr_state = ocr::State::probe(&cfg.ocr);
         Daemon {
             inner: Mutex::new(Inner { cfg, store, filter, paused: false }),
             clip: OnceLock::new(),
@@ -58,6 +64,29 @@ impl Daemon {
             hotkey: Mutex::new(String::new()),
             backend: Mutex::new("none".into()),
             problems: Mutex::new(Vec::new()),
+            ocr: OnceLock::new(),
+            ocr_state: Mutex::new(ocr_state),
+        }
+    }
+
+    /// Queues an image for text recognition, if OCR is on.
+    fn queue_ocr(&self, id: u64) {
+        if let Some(tx) = self.ocr.get() {
+            let _ = tx.send(id);
+        }
+    }
+
+    /// Queues every image without text yet (after OCR is turned on).
+    fn backfill_ocr(&self) {
+        let ids: Vec<u64> = {
+            let g = self.inner.lock().unwrap();
+            if !g.cfg.ocr.enabled {
+                return;
+            }
+            g.store.images_without_ocr(500).into_iter().map(|(id, _)| id).collect()
+        };
+        for id in ids {
+            self.queue_ocr(id);
         }
     }
 
@@ -105,16 +134,25 @@ impl Daemon {
                     return;
                 }
                 let Some((w, h)) = clipboard::png_size(&png) else { return };
-                if let Err(e) = inner.store.add_image(&png, w, h, content_hash(&png), source, &inner.cfg.history) {
-                    log::error!("saving image: {e}");
+                match inner.store.add_image(&png, w, h, content_hash(&png), source, &inner.cfg.history) {
+                    Ok(klipp_core::store::Added::New(id)) if inner.cfg.ocr.enabled => {
+                        drop(g);
+                        self.queue_ocr(id);
+                    }
+                    Ok(_) => {}
+                    Err(e) => log::error!("saving image: {e}"),
                 }
             }
         }
     }
 
     fn status(&self) -> Status {
+        let ocr = self.ocr_state.lock().unwrap().clone();
         let g = self.inner.lock().unwrap();
         Status {
+            ocr: ocr.describe(g.cfg.ocr.enabled),
+            ocr_languages: ocr.languages,
+            disk_bytes: g.store.disk_bytes(),
             paused: g.paused,
             backend: self.backend.lock().unwrap().clone(),
             items: g.store.len(),
@@ -240,9 +278,24 @@ impl Daemon {
         match req {
             Request::List => {
                 let g = self.inner.lock().unwrap();
-                let clips = g.store.sorted();
+                let clips = g.store.list(500);
+                let latest_text = g.store.latest_text().map(|t| t.chars().take(64 * 1024).collect());
                 drop(g);
-                Reply::List { clips, status: self.status(), data_dir: paths::data_dir().to_string_lossy().into_owned() }
+                Reply::List { clips, status: self.status(), data_dir: paths::data_dir().to_string_lossy().into_owned(), latest_text }
+            }
+            Request::Search { query, limit, fuzzy } => {
+                let clips = self.inner.lock().unwrap().store.search(&query, limit.clamp(1, 5000), fuzzy);
+                Reply::Clips { clips }
+            }
+            Request::Get { id } => Reply::Clip { clip: self.inner.lock().unwrap().store.get(id) },
+            Request::Ocr { id } => {
+                if self.ocr.get().is_none() || !self.ocr_state.lock().unwrap().available {
+                    return Reply::Error { message: "OCR needs Tesseract (sudo apt install tesseract-ocr)".into() };
+                }
+                if let Some(tx) = self.ocr.get() {
+                    let _ = tx.send(id);
+                }
+                Reply::Ok
             }
             Request::Paste { content, clip, paste, cursor_back } => match self.paste(content, clip, paste, cursor_back) {
                 Ok(()) => Reply::Ok,
@@ -300,8 +353,10 @@ impl Daemon {
             }
             Request::Reload => {
                 let cfg = Config::load();
+                *self.ocr_state.lock().unwrap() = ocr::State::probe(&cfg.ocr);
                 let mut g = self.inner.lock().unwrap();
                 g.filter = SecretFilter::new(&cfg.privacy.patterns, cfg.privacy.entropy_check);
+                g.store.set_memory_items(cfg.history.memory_items);
                 g.store.prune(&cfg.history);
                 let fast = cfg.ui.performance.resident();
                 g.cfg = cfg;
@@ -309,6 +364,7 @@ impl Daemon {
                 if fast {
                     preload_popup();
                 }
+                self.backfill_ocr();
                 log::info!("configuration reloaded");
                 Reply::Ok
             }
@@ -427,6 +483,14 @@ fn main() {
     match paste::Keyboard::new() {
         Ok(k) => *d.keyboard.lock().unwrap() = Some(k),
         Err(e) => d.problem(format!("uinput: {e}. Pasting needs write access to /dev/uinput; klipp will only copy.")),
+    }
+
+    {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let _ = d.ocr.set(tx);
+        let d2 = d.clone();
+        std::thread::Builder::new().name("ocr".into()).spawn(move || ocr::worker(d2, rx)).unwrap();
+        d.backfill_ocr();
     }
 
     let (handle, cmds) = clipboard::channel();

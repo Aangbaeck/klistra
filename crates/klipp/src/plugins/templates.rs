@@ -5,7 +5,8 @@ use klipp_core::templates::{self, Template};
 use rust_glass::prelude::*;
 
 use super::{Action, Cx, Plugin, keep_visible, move_selection};
-use crate::{search, style};
+use crate::style;
+use klipp_core::search;
 
 #[derive(Default)]
 pub struct Templates {

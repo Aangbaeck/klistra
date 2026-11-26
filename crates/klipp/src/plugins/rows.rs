@@ -108,6 +108,12 @@ pub fn clip_row(ui: &mut Ui, cfg: &Config, images: &mut Images, data_dir: &std::
             let l = ui.layout_text(&format!("Image  {width} × {height}"), &TextStyle::new(body));
             ui.painter().text(vec2(br.max.x + 12.0, r.min.y + 10.0), &l, fg);
             meta_x = Some(br.max.x + 12.0);
+            if let Some(o) = clip.ocr.as_deref().filter(|o| !o.is_empty()) {
+                let chars = ((r.max.x - right - br.max.x - 12.0) / (ui.ctx.theme.caption * 0.55)).max(6.0) as usize;
+                let lo = ui.layout_text(&style::clamp_text(o, 2, chars), &TextStyle::new(ui.ctx.theme.caption));
+                let sec = ui.surface.secondary();
+                ui.painter().text(vec2(br.max.x + 12.0, r.min.y + 14.0 + l.size.y), &lo, sec);
+            }
         }
     }
 

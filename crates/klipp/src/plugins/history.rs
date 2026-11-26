@@ -10,7 +10,8 @@ use rust_glass::prelude::*;
 
 use super::rows::{self, clip_row};
 use super::{Action, Cx, Plugin, keep_visible, move_selection};
-use crate::{search, style};
+use crate::style;
+use klipp_core::search;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Item {
@@ -25,25 +26,40 @@ pub struct History {
     /// clip is indexed again), capped in length.
     hay: HashMap<(u64, u64), String>,
     menu_clip: Option<u64>,
+    /// Results of the daemon's full text search for `searched`.
+    results: Vec<klipp_core::Clip>,
+    searched: Option<(String, bool)>,
 }
 
 impl History {
-    fn items(&mut self, cx: &Cx) -> Vec<Item> {
-        let prefix = cx.cfg.plugins.templates.prefix.clone();
-        let templates_on = cx.cfg.plugins.templates.enabled;
+    /// The clip part of the query, and whether it searches only templates.
+    fn query<'q>(cx: &'q Cx) -> (&'q str, bool) {
+        let prefix = &cx.cfg.plugins.templates.prefix;
         let q = cx.query.trim_start();
-        let only_templates = templates_on && !prefix.is_empty() && q.starts_with(&prefix);
-        let q = if only_templates { &q[prefix.len()..] } else { q };
+        let only_templates = cx.cfg.plugins.templates.enabled && !prefix.is_empty() && q.starts_with(prefix.as_str());
+        (if only_templates { &q[prefix.len()..] } else { q }, only_templates)
+    }
+
+    /// `pool` is the history, or the daemon's search results when `remote`
+    /// (already filtered and ordered).
+    fn items(&mut self, cx: &Cx, pool: &[klipp_core::Clip], remote: bool) -> Vec<Item> {
+        let templates_on = cx.cfg.plugins.templates.enabled;
+        let (q, only_templates) = Self::query(cx);
         let words = search::words(q);
         let fuzzy = cx.cfg.plugins.history.fuzzy_search;
         let show_pinned = !cx.cfg.plugins.favorites.enabled || cx.cfg.plugins.favorites.show_in_history;
         let mut scored: Vec<(i32, usize, Item)> = Vec::new();
         if !only_templates {
-            for (i, c) in cx.clips.iter().enumerate() {
+            for (i, c) in pool.iter().enumerate() {
                 if c.pinned && !show_pinned {
                     continue;
                 }
-                if words.is_empty() {
+                if words.is_empty() || remote {
+                    // The daemon's order: pinned, then newest. Rank above templates.
+                    if remote {
+                        scored.push((1_000_000, i, Item::Clip(i)));
+                        continue;
+                    }
                     scored.push((0, i, Item::Clip(i)));
                     continue;
                 }
@@ -76,12 +92,12 @@ impl History {
         scored.into_iter().map(|s| s.2).collect()
     }
 
-    fn activate(&self, cx: &mut Cx, item: Item, formats: bool) {
+    fn activate(&self, cx: &mut Cx, pool: &[klipp_core::Clip], item: Item, formats: bool) {
         match item {
             Item::Clip(i) => {
-                let c = &cx.clips[i];
-                if formats && let Some(t) = c.text() {
-                    cx.actions.push(Action::Formats { text: t.to_string(), clip: Some(c.id) });
+                let c = &pool[i];
+                if formats && let Some(t) = super::full_text(c, cx.offline) {
+                    cx.actions.push(Action::Formats { text: t, clip: Some(c.id) });
                     return;
                 }
                 cx.actions.push(Action::Paste { content: Content::Clip { id: c.id }, clip: Some(c.id), paste: !cx.nav.copy_only, cursor_back: 0 });
@@ -117,7 +133,25 @@ impl Plugin for History {
         if cx.query_changed {
             self.sel = 0;
         }
-        let items = self.items(cx);
+        // Text queries go to the daemon's full text index (all of the history,
+        // not just what was loaded); capture mode searches locally.
+        let (q, only_templates) = Self::query(cx);
+        let remote = !cx.offline && !q.trim().is_empty() && !only_templates;
+        let fuzzy = cx.cfg.plugins.history.fuzzy_search;
+        if remote && self.searched.as_ref() != Some(&(q.to_string(), fuzzy)) {
+            self.results = match klipp_core::ipc::send(&klipp_core::ipc::Request::Search { query: q.to_string(), limit: 500, fuzzy }) {
+                Ok(klipp_core::ipc::Reply::Clips { clips }) => clips,
+                _ => Vec::new(),
+            };
+            self.searched = Some((q.to_string(), fuzzy));
+        }
+        if !remote {
+            self.searched = None;
+        }
+        let results = std::mem::take(&mut self.results);
+        let clips = cx.clips;
+        let pool: &[klipp_core::Clip] = if remote { &results } else { clips };
+        let items = self.items(cx, pool, remote);
         let n = items.len();
         let row_h = rows::height(cx.cfg);
         let stride = row_h + ui.spacing;
@@ -132,20 +166,20 @@ impl Plugin for History {
             && cx.cfg.plugins.history.quick_keys
             && d < n
         {
-            self.activate(cx, items[d], nav.formats);
+            self.activate(cx, pool, items[d], nav.formats);
         } else if (nav.enter || nav.formats || nav.copy_only) && n > 0 {
-            self.activate(cx, items[self.sel], nav.formats);
+            self.activate(cx, pool, items[self.sel], nav.formats);
         }
         if let Some(Item::Clip(i)) = items.get(self.sel).copied() {
-            let c = &cx.clips[i];
+            let c = &pool[i];
             if nav.delete {
                 cx.actions.push(Action::Delete(c.id));
             }
             if nav.pin {
                 cx.actions.push(Action::Pin(c.id, !c.pinned));
             }
-            if nav.edit && let Some(t) = c.text() {
-                cx.actions.push(Action::Edit(c.id, t.to_string()));
+            if nav.edit && c.text().is_some() && let Some(t) = super::full_text(c, cx.offline) {
+                cx.actions.push(Action::Edit(c.id, t));
             }
         }
 
@@ -155,6 +189,7 @@ impl Plugin for History {
             } else {
                 style::empty(ui, "No matches", "Try fewer letters, or turn on fuzzy search in the settings.");
             }
+            self.results = results;
             return;
         }
 
@@ -169,7 +204,7 @@ impl Plugin for History {
                 let number = (quick && i < 9).then_some(i + 1);
                 match items[i] {
                     Item::Clip(ci) => {
-                        let clip = &cx.clips[ci];
+                        let clip = &pool[ci];
                         let ev = clip_row(ui, cx.cfg, cx.images, cx.data_dir, clip, number, selected);
                         if ev.hovered && ui.ctx.input.delta != Vec2::ZERO {
                             self.sel = i;
@@ -201,22 +236,39 @@ impl Plugin for History {
         });
         if let Some(i) = clicked {
             self.sel = i;
-            self.activate(cx, items[i], ui.ctx.input.modifiers.shift);
+            self.activate(cx, pool, items[i], ui.ctx.input.modifiers.shift);
         }
         if let Some((cid, resp)) = menu {
             let mut close = false;
-            let clip = cx.clips.iter().find(|c| c.id == cid).cloned();
+            let clip = pool.iter().find(|c| c.id == cid).cloned();
             context_menu(ui.ctx, &resp, 220.0, |ui| {
                 let Some(clip) = &clip else { return };
                 if ui.add(MenuItem::new("Paste").icon(Icon::Check).shortcut("Enter")).clicked() {
                     cx.actions.push(Action::Paste { content: Content::Clip { id: clip.id }, clip: Some(clip.id), paste: true, cursor_back: 0 });
                     close = true;
                 }
-                if let Some(t) = clip.text()
-                    && ui.add(MenuItem::new("Paste as…").icon(Icon::ChevronRight).shortcut("Shift+Enter")).clicked()
-                {
-                    cx.actions.push(Action::Formats { text: t.to_string(), clip: Some(clip.id) });
+                let has_text = clip.text().is_some() || clip.ocr.as_deref().is_some_and(|o| !o.is_empty());
+                if has_text && ui.add(MenuItem::new("Paste as…").icon(Icon::ChevronRight).shortcut("Shift+Enter")).clicked() {
+                    if let Some(t) = super::full_text(clip, cx.offline) {
+                        cx.actions.push(Action::Formats { text: t, clip: Some(clip.id) });
+                    }
                     close = true;
+                }
+                if clip.is_image() {
+                    match clip.ocr.as_deref() {
+                        Some(o) if !o.is_empty() => {
+                            if ui.add(MenuItem::new("Copy text from image").icon(Icon::Copy)).clicked() {
+                                cx.actions.push(Action::Paste { content: Content::Text { text: o.to_string() }, clip: None, paste: false, cursor_back: 0 });
+                                close = true;
+                            }
+                        }
+                        _ => {
+                            if ui.add(MenuItem::new("Read text in image (OCR)").icon(Icon::Search)).clicked() {
+                                cx.actions.push(Action::Ocr(clip.id));
+                                close = true;
+                            }
+                        }
+                    }
                 }
                 if ui.add(MenuItem::new("Copy only").icon(Icon::Copy).shortcut("Ctrl+Enter")).clicked() {
                     cx.actions.push(Action::Paste { content: Content::Clip { id: clip.id }, clip: Some(clip.id), paste: false, cursor_back: 0 });
@@ -227,10 +279,10 @@ impl Plugin for History {
                     cx.actions.push(Action::Pin(clip.id, !clip.pinned));
                     close = true;
                 }
-                if let Some(t) = clip.text()
-                    && ui.add(MenuItem::new("Edit").icon(Icon::Pencil).shortcut("Ctrl+E")).clicked()
-                {
-                    cx.actions.push(Action::Edit(clip.id, t.to_string()));
+                if clip.text().is_some() && ui.add(MenuItem::new("Edit").icon(Icon::Pencil).shortcut("Ctrl+E")).clicked() {
+                    if let Some(t) = super::full_text(clip, cx.offline) {
+                        cx.actions.push(Action::Edit(clip.id, t));
+                    }
                     close = true;
                 }
                 ui.separator();
@@ -244,6 +296,7 @@ impl Plugin for History {
                 self.menu_clip = None;
             }
         }
+        self.results = results;
     }
 
     fn settings(&mut self, ui: &mut Ui, cfg: &mut Config) -> bool {
