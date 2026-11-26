@@ -281,6 +281,17 @@ pub fn badge(ui: &mut Ui, center: Vec2, text: &str) {
     p.text_centered(r, &l, fg, 1.0);
 }
 
+/// A clip picked among several: its place in the order, on the accent color.
+pub fn mark_badge(ui: &mut Ui, center: Vec2, n: usize) {
+    let st = TextStyle::new(11.0).weight(Weight::Bold);
+    let l = ui.layout_text(&n.to_string(), &st);
+    let r = Rect::from_center_size(center, vec2(20.0, 20.0));
+    let a = ui.ctx.theme.accent;
+    let mut p = ui.painter();
+    p.fill(r, Corner::Capsule, a);
+    p.text_centered(r, &l, Color::WHITE, 1.0);
+}
+
 /// "now", "5 min", "3 h", "2 d", or a date.
 pub fn ago(ms: i64) -> String {
     let s = (klipp_core::now_ms() - ms).max(0) / 1000;
@@ -397,6 +408,7 @@ pub fn meta(title: &str) -> (Icon, Color, &'static str) {
         "Paste right away (off: only copy)" => (I::Check, g, "After choosing a clip, press the paste key in the app you came from. Off: the clip is only copied. Default: on."),
         "Paste key" => (I::Keyboard, o, "The key klipp presses to paste. Terminals listed below always get Ctrl+Shift+V. Default: Ctrl+V."),
         "Wait before pasting" => (I::Calendar, p, "Pause between closing the popup and pasting, so focus is back in the app. Default: 60 ms."),
+        "Between picked clips" => (I::Layers, b, "Put between clips pasted together (picked with Ctrl+click or Shift+Up/Down). \\n is a new line, \\t a tab. Default: \\n."),
         "Also set the primary selection (middle click)" => (I::Copy, gray, "Also put the clip where middle click pastes from. Default: off."),
         "Clips kept (favorites not counted)" => (I::Layers, b, "How many clips the history keeps; the oldest are dropped. Favorites are always kept. Default: 100."),
         "Newest clips kept in memory" => (I::Flash, o, "The newest clips are held whole in the daemon's memory; the rest are read from disk when needed. Default: 10."),

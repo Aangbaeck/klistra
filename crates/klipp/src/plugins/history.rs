@@ -29,6 +29,8 @@ pub struct History {
     /// Results of the daemon's full text search for `searched`.
     results: Vec<klipp_core::Clip>,
     searched: Option<(String, bool)>,
+    /// Clips picked with Ctrl+click or Shift+Up/Down, in the order picked.
+    marked: Vec<u64>,
 }
 
 impl History {
@@ -92,6 +94,58 @@ impl History {
         scored.into_iter().map(|s| s.2).collect()
     }
 
+    fn toggle_mark(&mut self, id: u64) {
+        if let Some(k) = self.marked.iter().position(|m| *m == id) {
+            self.marked.remove(k);
+        } else {
+            self.marked.push(id);
+        }
+    }
+
+    /// Texts of the picked clips in the order picked, and how many have no
+    /// text (pictures not read).
+    fn marked_texts(&self, cx: &Cx, pool: &[klipp_core::Clip]) -> (Vec<String>, usize) {
+        let mut texts = Vec::new();
+        let mut missing = 0;
+        for id in &self.marked {
+            let clip = pool.iter().chain(cx.clips.iter()).find(|c| c.id == *id).cloned().or_else(|| {
+                match klipp_core::ipc::send(&klipp_core::ipc::Request::Get { id: *id }) {
+                    Ok(klipp_core::ipc::Reply::Clip { clip }) => clip,
+                    _ => None,
+                }
+            });
+            match clip.as_ref().and_then(|c| super::full_text(c, cx.offline)) {
+                Some(t) => texts.push(t),
+                None => missing += 1,
+            }
+        }
+        (texts, missing)
+    }
+
+    /// Enter or Shift+Enter with several clips picked.
+    fn activate_marked(&mut self, cx: &mut Cx, pool: &[klipp_core::Clip], formats: bool) {
+        let (texts, missing) = self.marked_texts(cx, pool);
+        if texts.is_empty() {
+            cx.actions.push(Action::Toast("None of the picked clips has text".into()));
+            return;
+        }
+        if formats {
+            if missing > 0 {
+                let what = if missing == 1 { "1 picked clip has" } else { "Some picked clips have" };
+                cx.actions.push(Action::Toast(format!("{what} no text to format")));
+                return;
+            }
+            cx.actions.push(Action::FormatsMany(texts));
+            return;
+        }
+        if missing > 0 {
+            cx.actions.push(Action::Toast(format!("Skipped {missing} without text")));
+        }
+        let sep = klipp_core::config::unescape_separator(&cx.cfg.formats.separator);
+        cx.paste_text(texts.join(&sep), 0);
+        self.marked.clear();
+    }
+
     fn activate(&self, cx: &mut Cx, pool: &[klipp_core::Clip], item: Item, formats: bool) {
         match item {
             Item::Clip(i) => {
@@ -116,6 +170,32 @@ impl History {
                 }
             }
         }
+    }
+}
+
+impl History {
+    /// Below the list while clips are picked: how many, the keys, and Clear.
+    fn selection_bar(&mut self, ui: &mut Ui, h: f32) {
+        let w = ui.available_width() - 12.0;
+        let r = Rect::from_min_size(vec2(ui.next_pos().x, ui.next_pos().y + 4.0), vec2(w, h - 6.0));
+        let a = ui.ctx.theme.accent;
+        ui.painter().fill(r, Corner::Radius(10.0), a.alpha(0.16));
+        let n = self.marked.len();
+        let label = format!("{n} picked  ·  Enter pastes them  ·  Shift+Enter formats  ·  Esc clears");
+        let l = ui.layout_text(&label, &TextStyle::new(ui.ctx.theme.caption).weight(Weight::Medium));
+        let c = ui.surface.text();
+        ui.painter().text(vec2(r.min.x + 12.0, r.center().y - l.size.y * 0.5), &l, c);
+        let x_r = Rect::from_center_size(vec2(r.max.x - 16.0, r.center().y), vec2(22.0, 22.0));
+        let x = ui.interact(ui.make_id("clear-picked"), x_r, Sense::Click);
+        let xc = if x.hovered { a } else { ui.surface.secondary() };
+        ui.painter().icon(x_r.center(), 13.0, Icon::Close, xc);
+        if x.hovered {
+            tooltip(ui.ctx, x.id, x_r, "Clear the picked clips");
+        }
+        if x.clicked {
+            self.marked.clear();
+        }
+        ui.alloc(vec2(w, h));
     }
 }
 
@@ -161,16 +241,44 @@ impl Plugin for History {
         let stride = row_h + ui.spacing;
         let view = ui.available_height();
         let per_page = (view / stride).floor().max(1.0) as usize;
+        let bar_h = if self.marked.is_empty() { 0.0 } else { 34.0 };
+        let view = view - bar_h;
         let nav = cx.nav;
+        let before = self.sel.min(n.saturating_sub(1));
         if move_selection(&mut self.sel, n, &nav, per_page, 1) || nav.moved() {
             keep_visible(ui, "history", self.sel, stride, view);
         }
         self.sel = self.sel.min(n.saturating_sub(1));
+        // Shift+Up/Down picks the rows passed over; going back drops them again.
+        if nav.extend && self.sel != before {
+            let clip_id = |k: usize| match items.get(k) {
+                Some(Item::Clip(ci)) => Some(pool[*ci].id),
+                _ => None,
+            };
+            let (from, to) = (clip_id(before), clip_id(self.sel));
+            if let Some(f) = from
+                && !self.marked.contains(&f)
+            {
+                self.marked.push(f);
+            }
+            if let Some(t) = to {
+                if self.marked.contains(&t) {
+                    if let Some(f) = from {
+                        self.marked.retain(|m| *m != f);
+                    }
+                } else {
+                    self.marked.push(t);
+                }
+            }
+        }
         if let Some(d) = nav.digit
             && cx.cfg.plugins.history.quick_keys
+            && self.marked.is_empty()
             && d < n
         {
             self.activate(cx, pool, items[d], nav.formats);
+        } else if (nav.enter || nav.formats || nav.copy_only) && !self.marked.is_empty() {
+            self.activate_marked(cx, pool, nav.formats);
         } else if (nav.enter || nav.formats || nav.copy_only) && n > 0 {
             self.activate(cx, pool, items[self.sel], nav.formats);
         }
@@ -199,21 +307,27 @@ impl Plugin for History {
 
         // Number keys type into the search field once it has text (unless
         // Alt is held), so the badges only show while it is empty.
-        let quick = cx.cfg.plugins.history.quick_keys && cx.query.is_empty();
+        let quick = cx.cfg.plugins.history.quick_keys && cx.query.is_empty() && self.marked.is_empty();
         let mut clicked = None;
         let mut menu: Option<(u64, Response)> = None;
-        ScrollArea::new().id("history").gutter(12.0).fade(8.0, 12.0).show_rows(ui, row_h, n, |ui, range| {
+        let m = ui.ctx.input.modifiers;
+        let marking = m.ctrl || m.command;
+        ScrollArea::new().id("history").gutter(12.0).height(view).fade(8.0, 12.0).show_rows(ui, row_h, n, |ui, range| {
             for i in range {
                 let selected = i == self.sel;
                 let number = (quick && i < 9).then_some(i + 1);
                 match items[i] {
                     Item::Clip(ci) => {
                         let clip = &pool[ci];
-                        let ev = clip_row(ui, cx.cfg, cx.images, cx.data_dir, clip, number, selected);
+                        let mark = self.marked.iter().position(|m| *m == clip.id).map(|k| k + 1);
+                        let ev = clip_row(ui, cx.cfg, cx.images, cx.data_dir, clip, number, mark, selected);
                         if ev.hovered && ui.ctx.input.delta != Vec2::ZERO {
                             self.sel = i;
                         }
-                        if ev.clicked {
+                        if ev.clicked && marking {
+                            self.sel = i;
+                            self.toggle_mark(clip.id);
+                        } else if ev.clicked {
                             clicked = Some(i);
                         }
                         if ev.pin {
@@ -240,7 +354,15 @@ impl Plugin for History {
         });
         if let Some(i) = clicked {
             self.sel = i;
-            self.activate(cx, pool, items[i], ui.ctx.input.modifiers.shift);
+            let on_marked = matches!(items[i], Item::Clip(ci) if self.marked.contains(&pool[ci].id));
+            if on_marked {
+                self.activate_marked(cx, pool, m.shift);
+            } else {
+                self.activate(cx, pool, items[i], m.shift);
+            }
+        }
+        if !self.marked.is_empty() {
+            self.selection_bar(ui, bar_h);
         }
         if let Some((cid, resp)) = menu {
             let mut close = false;
@@ -301,6 +423,10 @@ impl Plugin for History {
             }
         }
         self.results = results;
+    }
+
+    fn clear_selection(&mut self) -> bool {
+        !std::mem::take(&mut self.marked).is_empty()
     }
 
     fn settings(&mut self, ui: &mut Ui, cfg: &mut Config) -> bool {

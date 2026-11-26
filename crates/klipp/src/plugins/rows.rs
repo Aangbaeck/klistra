@@ -24,7 +24,7 @@ pub fn height(cfg: &Config) -> f32 {
     (lines * line + if meta { 18.0 } else { 0.0 } + 18.0).max(44.0)
 }
 
-pub fn clip_row(ui: &mut Ui, cfg: &Config, images: &mut Images, data_dir: &std::path::Path, clip: &Clip, number: Option<usize>, selected: bool) -> RowEvents {
+pub fn clip_row(ui: &mut Ui, cfg: &Config, images: &mut Images, data_dir: &std::path::Path, clip: &Clip, number: Option<usize>, mark: Option<usize>, selected: bool) -> RowEvents {
     let h = height(cfg);
     let w = ui.available_width();
     let r = ui.alloc(vec2(w, h));
@@ -32,6 +32,10 @@ pub fn clip_row(ui: &mut Ui, cfg: &Config, images: &mut Images, data_dir: &std::
     let resp = ui.interact(id, r, Sense::Click);
     let hovered = style::pointer_hover(ui, resp.hovered);
     style::row_fill(ui, r, selected, hovered);
+    if mark.is_some() && !selected {
+        let a = ui.ctx.theme.accent;
+        ui.painter().fill(r, Corner::Radius(12.0), a.alpha(0.12));
+    }
 
     // The source and age line.
     let mut meta = Vec::new();
@@ -67,7 +71,10 @@ pub fn clip_row(ui: &mut Ui, cfg: &Config, images: &mut Images, data_dir: &std::
     let first = y0 + line_h * 0.5;
 
     let mut x = r.min.x + 12.0;
-    if let Some(n) = number {
+    if let Some(n) = mark {
+        style::mark_badge(ui, vec2(x + 10.0, first), n);
+        x += 28.0;
+    } else if let Some(n) = number {
         style::badge(ui, vec2(x + 9.0, first), &n.to_string());
         x += 26.0;
     }

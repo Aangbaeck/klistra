@@ -49,6 +49,11 @@ pub struct Picker {
     image: Option<(std::path::PathBuf, u32, u32)>,
     /// Text being read from the image in the background.
     reading: Option<std::sync::mpsc::Receiver<Result<String, String>>>,
+    /// Several clips at once: each format applies to each, joined by the
+    /// separator the list was built with.
+    many: Option<(Vec<String>, String)>,
+    /// The separator as typed in the Custom field.
+    custom_sep: Option<String>,
 }
 
 pub enum Picked {
@@ -113,25 +118,57 @@ pub fn about(id: &str) -> &'static str {
     }
 }
 
-impl Picker {
-    pub fn new(text: String, clip: Option<u64>, cfg: &Config) -> Picker {
-        let text_fmt = |id: String, name: String, icon: &'static str, about: String, result: Result<String, String>, default_visible: bool| {
-            let out = result.as_ref().ok().map(|t| Out::Text(t.clone()));
-            Fmt { id, name, icon, about, result, out, default_visible }
-        };
-        let mut items: Vec<Fmt> = BUILTINS
-            .iter()
-            .map(|b| text_fmt(b.id.into(), b.name.into(), icon(b.id), about(b.id).into(), (b.apply)(&text).ok_or_else(|| "does not apply".to_string()), b.default_visible))
-            .collect();
-        for r in cfg.rules.iter().filter(|r| r.enabled) {
-            let result = rules::apply(r, &text, rules::DEFAULT_TIMEOUT).map_err(|e| match e {
+/// The formats and rules for texts; with several, each applies to each and
+/// the results are joined by `sep`. A format that fails on one fails.
+fn text_items(texts: &[String], sep: &str, cfg: &Config) -> Vec<Fmt> {
+    let text_fmt = |id: String, name: String, icon: &'static str, about: String, result: Result<String, String>, default_visible: bool| {
+        let out = result.as_ref().ok().map(|t| Out::Text(t.clone()));
+        Fmt { id, name, icon, about, result, out, default_visible }
+    };
+    let many = texts.len() > 1;
+    let each = |f: &dyn Fn(&str) -> Result<String, String>| -> Result<String, String> {
+        let mut parts = Vec::with_capacity(texts.len());
+        for (k, t) in texts.iter().enumerate() {
+            match f(t) {
+                Ok(r) => parts.push(r),
+                Err(e) if many => return Err(format!("{e} for clip {}", k + 1)),
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(parts.join(sep))
+    };
+    let mut items: Vec<Fmt> = BUILTINS
+        .iter()
+        .map(|b| {
+            let r = each(&|t| (b.apply)(t).ok_or_else(|| "does not apply".to_string()));
+            text_fmt(b.id.into(), b.name.into(), icon(b.id), about(b.id).into(), r, b.default_visible)
+        })
+        .collect();
+    for r in cfg.rules.iter().filter(|r| r.enabled) {
+        let result = each(&|t| {
+            rules::apply(r, t, rules::DEFAULT_TIMEOUT).map_err(|e| match e {
                 RuleError::NoMatch => "no match".to_string(),
                 e => e.to_string(),
-            });
-            let about = format!("Your rule: {} → {}", r.pattern, if r.replacement.is_empty() { "(removed)" } else { &r.replacement });
-            items.push(text_fmt(r.id(), r.name.clone(), "⚙️", about, result, true));
-        }
-        Picker { text, clip, title: "Paste as", items, sel: 0, show_hidden: false, open: true, image: None, reading: None }
+            })
+        });
+        let about = format!("Your rule: {} → {}", r.pattern, if r.replacement.is_empty() { "(removed)" } else { &r.replacement });
+        items.push(text_fmt(r.id(), r.name.clone(), "⚙️", about, result, true));
+    }
+    items
+}
+
+impl Picker {
+    pub fn new(text: String, clip: Option<u64>, cfg: &Config) -> Picker {
+        let items = text_items(std::slice::from_ref(&text), "", cfg);
+        Picker { text, clip, title: "Paste as", items, sel: 0, show_hidden: false, open: true, image: None, reading: None, many: None, custom_sep: None }
+    }
+
+    /// The list for several texts, pasted together.
+    pub fn new_many(texts: Vec<String>, cfg: &Config) -> Picker {
+        let sep = klipp_core::config::unescape_separator(&cfg.formats.separator);
+        let items = text_items(&texts, &sep, cfg);
+        let text = format!("{} clips  ·  {}", texts.len(), texts.first().map(|t| style::clamp_text(t, 1, 40)).unwrap_or_default());
+        Picker { text, clip: None, title: "Paste clips as", items, sel: 0, show_hidden: false, open: true, image: None, reading: None, many: Some((texts, sep)), custom_sep: None }
     }
 
     /// The list for an image: the image itself, or the text in it (read
@@ -179,7 +216,7 @@ impl Picker {
                 default_visible: true,
             },
         ];
-        Picker { text: format!("Image  {size}"), clip: Some(clip.id), title: "Paste image as", items, sel: 0, show_hidden: false, open: true, image, reading }
+        Picker { text: format!("Image  {size}"), clip: Some(clip.id), title: "Paste image as", items, sel: 0, show_hidden: false, open: true, image, reading, many: None, custom_sep: None }
     }
 
     /// Visible formats in the saved order, and hidden ones apart (indexes into `items`).
@@ -221,6 +258,14 @@ impl Picker {
                 }
             }
         }
+        // The separator changed: join again.
+        if let Some((texts, built)) = &mut self.many {
+            let sep = klipp_core::config::unescape_separator(&cfg.formats.separator);
+            if sep != *built {
+                self.items = text_items(texts, &sep, cfg);
+                *built = sep;
+            }
+        }
         let (shown, hidden) = self.split(cfg);
         if hidden.is_empty() {
             self.show_hidden = false;
@@ -243,12 +288,19 @@ impl Picker {
         let sel = self.sel;
         let show_hidden = &mut self.show_hidden;
         let title = self.title;
+        let many = self.many.is_some();
+        let custom_sep = &mut self.custom_sep;
+        let mut sep_changed = false;
         modal(ctx, Id::new("formats"), &mut open, width, |ui| {
             ui.subheading(title);
             ui.caption(&preview_text);
             ui.space(4.0);
+            if many {
+                sep_changed = separator_row(ui, &mut cfg.formats.separator, custom_sep);
+                ui.space(4.0);
+            }
             ui.spacing = 4.0;
-            let list_h = ui.ctx.screen.height() - 170.0;
+            let list_h = ui.ctx.screen.height() - if many { 208.0 } else { 170.0 };
             let total = ui.available_width();
             let list_w = (total * 0.55).max(220.0).min(total - 140.0);
             let preview_w = total - list_w - 12.0;
@@ -358,6 +410,9 @@ impl Picker {
         if let Some(h) = hover_sel {
             self.sel = h;
         }
+        if sep_changed {
+            *dirty = true;
+        }
         if let Some((id, v)) = toggled {
             cfg.formats.set_visible(&id, v);
             *dirty = true;
@@ -386,6 +441,37 @@ impl Picker {
         }
         None
     }
+}
+
+/// What goes between the clips: a few common ones, or typed.
+fn separator_row(ui: &mut Ui, sep: &mut String, custom: &mut Option<String>) -> bool {
+    use klipp_core::config::{SEPARATORS, escape_separator, unescape_separator};
+    let mut changed = false;
+    let mut names: Vec<&str> = SEPARATORS.iter().map(|s| s.0).collect();
+    names.push("Custom");
+    let current = unescape_separator(sep);
+    let mut k = if custom.is_some() { SEPARATORS.len() } else { SEPARATORS.iter().position(|s| s.1 == current).unwrap_or(SEPARATORS.len()) };
+    ui.horizontal(|ui| {
+        ui.label("Between clips");
+        let before = k;
+        if ui.add(Segmented::new(&mut k, &names).width(500.0)).changed() && k != before {
+            if k < SEPARATORS.len() {
+                *custom = None;
+                *sep = escape_separator(SEPARATORS[k].1);
+            } else {
+                *custom = Some(sep.clone());
+            }
+            changed = true;
+        }
+        if k == SEPARATORS.len() {
+            let field = custom.get_or_insert_with(|| sep.clone());
+            if ui.add(TextEdit::new(field).hint("\\n is a new line").width(110.0)).changed() {
+                *sep = field.clone();
+                changed = true;
+            }
+        }
+    });
+    changed
 }
 
 struct RowEvents {
@@ -436,4 +522,26 @@ fn row(ui: &mut Ui, it: &Fmt, selected: bool, visible: bool) -> RowEvents {
     p.text(vec2(x, r.center().y - name.size.y * 0.5), &name, fg);
     p.icon(eye_r.center(), 14.0, Icon::Eye, if visible { ter } else { Color::RED.alpha(0.75) });
     ev
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn result(p: &Picker, id: &str) -> Result<String, String> {
+        p.items.iter().find(|i| i.id == id).unwrap().result.clone()
+    }
+
+    #[test]
+    fn several_texts_are_formatted_each_and_joined() {
+        let mut cfg = Config::default();
+        let p = Picker::new_many(vec!["Hello World".into(), "foo bar".into()], &cfg);
+        assert_eq!(result(&p, "snake"), Ok("hello_world\nfoo_bar".into()));
+        cfg.formats.separator = ", ".into();
+        let p = Picker::new_many(vec!["a b".into(), "c d".into()], &cfg);
+        assert_eq!(result(&p, "upper"), Ok("A B, C D".into()));
+        // A format that fails on one clip fails for all, naming the clip.
+        let p = Picker::new_many(vec!["eyJhIjoxfQ==".into(), "not base64!".into()], &cfg);
+        assert!(result(&p, "base64_decode").unwrap_err().contains("clip 2"));
+    }
 }

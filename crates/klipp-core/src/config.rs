@@ -193,7 +193,7 @@ impl Default for Paste {
     }
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Default)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Formats {
     /// Ids of formats not shown in the list.
@@ -203,6 +203,27 @@ pub struct Formats {
     /// Order of the formats in the Shift+Enter list, by id. Formats not
     /// listed follow in their built in order.
     pub order: Vec<String>,
+    /// Put between clips when several are pasted at once.
+    pub separator: String,
+}
+
+impl Default for Formats {
+    fn default() -> Self {
+        Formats { hidden: Vec::new(), shown: Vec::new(), order: Vec::new(), separator: "\\n".into() }
+    }
+}
+
+/// Separators offered for joining several clips: label and value.
+pub const SEPARATORS: [(&str, &str); 5] = [("New line", "\n"), ("Blank line", "\n\n"), ("Space", " "), ("Comma", ", "), ("Tab", "\t")];
+
+/// A separator as typed (`\n` and `\t` stand for a new line and a tab).
+pub fn unescape_separator(s: &str) -> String {
+    s.replace("\\n", "\n").replace("\\t", "\t")
+}
+
+/// The separator with new lines and tabs written as `\n` and `\t`.
+pub fn escape_separator(s: &str) -> String {
+    s.replace('\n', "\\n").replace('\t', "\\t")
 }
 
 impl Formats {

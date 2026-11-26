@@ -24,6 +24,8 @@ pub enum Action {
     Paste { content: Content, clip: Option<u64>, paste: bool, cursor_back: usize },
     /// Open the Shift+Enter list of formats for this text.
     Formats { text: String, clip: Option<u64> },
+    /// Open the Shift+Enter list for several texts at once.
+    FormatsMany(Vec<String>),
     /// Open the Shift+Enter list for an image clip.
     ImageFormats(Box<Clip>),
     Pin(u64, bool),
@@ -58,6 +60,8 @@ pub fn full_text(c: &Clip, offline: bool) -> Option<String> {
 pub struct Nav {
     /// Rows to move, negative is up. Page keys move by a page.
     pub rows: i32,
+    /// Shift was held with Up or Down: extend the selection of several clips.
+    pub extend: bool,
     pub page: i32,
     /// Columns to move in grids.
     pub cols: i32,
@@ -130,6 +134,10 @@ pub trait Plugin {
         false
     }
     fn show(&mut self, ui: &mut Ui, cx: &mut Cx);
+    /// Escape: drops a selection of several items. True if there was one.
+    fn clear_selection(&mut self) -> bool {
+        false
+    }
     /// The plugin's section in the settings. Returns true if anything changed.
     fn settings(&mut self, ui: &mut Ui, cfg: &mut Config) -> bool;
 }

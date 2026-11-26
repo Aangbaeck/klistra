@@ -331,6 +331,9 @@ impl KlippApp {
                 self.edit_open = false;
             } else if self.page != Page::Main {
                 self.page = Page::Main;
+            } else if let Some(p) = self.plugins.iter_mut().find(|p| p.id() == self.tab)
+                && p.clear_selection()
+            {
             } else if !self.query.is_empty() {
                 self.query.clear();
             } else {
@@ -373,6 +376,7 @@ impl KlippApp {
         while inp.take_key(Key::Down) {
             nav.rows += 1;
         }
+        nav.extend = m.shift && nav.rows != 0;
         while inp.take_key(Key::PageUp) {
             nav.page -= 1;
         }
@@ -467,6 +471,7 @@ impl KlippApp {
             for a in std::mem::take(&mut self.actions) {
                 match a {
                     Action::Formats { text, clip } => self.picker = Some(Picker::new(text, clip, &self.cfg)),
+                    Action::FormatsMany(texts) => self.picker = Some(Picker::new_many(texts, &self.cfg)),
                     Action::ImageFormats(c) => self.picker = Some(Picker::for_image(&c, &self.data_dir, None)),
                     _ => {}
                 }
@@ -498,6 +503,7 @@ impl KlippApp {
                     }
                 }
                 Action::Formats { text, clip } => self.picker = Some(Picker::new(text, clip, &self.cfg)),
+                Action::FormatsMany(texts) => self.picker = Some(Picker::new_many(texts, &self.cfg)),
                 Action::ImageFormats(c) => self.picker = Some(Picker::for_image(&c, &self.data_dir, ctx.waker.clone())),
                 Action::PasteOcr(id, paste) => match ipc::send(&Request::PasteOcr { id, paste }) {
                     Ok(Reply::Ok) => self.close(ctx),
@@ -863,6 +869,8 @@ pub fn capture(dir: &std::path::Path, dark: bool) -> Result<(), String> {
     let (w, h, ppp) = (cfg.ui.width as u32, cfg.ui.height as u32, 2.0);
     let suffix = if dark { "dark" } else { "light" };
     let shot = |name: &str, setup: &dyn Fn(&mut KlippApp), events: &[Vec<Event>]| -> Result<(), String> {
+        // The format list widens the popup to 780 pt.
+        let w = if name.starts_with("formats-many") { 780 } else { w };
         let mut app = KlippApp::new(Page::Main, cfg.clone(), clips.clone(), status.clone(), data_dir.clone(), true);
         app.offline = true;
         setup(&mut app);
@@ -888,6 +896,11 @@ pub fn capture(dir: &std::path::Path, dark: bool) -> Result<(), String> {
     shot("search", &none, &[vec![Event::Text("wor".into())]])?;
     shot("formats", &none, &[key(Key::Down), key(Key::Down), key(Key::Down), key(Key::Down), vec![Event::Modifiers(shift)], key(Key::Enter), vec![Event::Modifiers(Modifiers::default())]])?;
     shot("formats-moved", &none, &[key(Key::Down), key(Key::Down), key(Key::Down), key(Key::Down), vec![Event::Modifiers(shift)], key(Key::Enter), vec![Event::Modifiers(Modifiers::default())], vec![], key(Key::Down), key(Key::Down), key(Key::Down)])?;
+    let pick = vec![vec![Event::Modifiers(shift)], key(Key::Down), key(Key::Down), key(Key::Down), vec![Event::Modifiers(Modifiers::default())]];
+    shot("picked", &none, &pick)?;
+    let mut many = pick.clone();
+    many.extend([vec![Event::Modifiers(shift)], key(Key::Enter), vec![Event::Modifiers(Modifiers::default())]]);
+    shot("formats-many", &none, &many)?;
     shot("image-formats", &none, &[key(Key::Down), key(Key::Down), vec![Event::Modifiers(shift)], key(Key::Enter), vec![Event::Modifiers(Modifiers::default())]])?;
     // Rest the pointer on the image thumbnail (third row).
     let mut rest = vec![vec![Event::PointerMoved(vec2(110.0, 300.0))]];

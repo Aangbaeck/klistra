@@ -74,7 +74,7 @@ impl Plugin for Favorites {
             let reordered = ui.reorder("fav-order", &mut ids, |ui, id| {
                 let Some(clip) = clips.iter().find(|c| c.id == *id) else { return };
                 let pos = before.iter().position(|b| b == id).unwrap_or(0);
-                let ev = clip_row(ui, cfg, images, data_dir, clip, (quick && pos < 9).then_some(pos + 1), pos == sel);
+                let ev = clip_row(ui, cfg, images, data_dir, clip, (quick && pos < 9).then_some(pos + 1), None, pos == sel);
                 if ev.clicked {
                     clicked = Some(pos);
                 }

@@ -678,6 +678,8 @@ impl SettingsApp {
         let fmt = &mut self.cfg.formats;
         card(ui, "Paste formats", |ui| {
             ui.caption("Shift+Enter lists these. Drag a row to change the order; the switch shows or hides a format.");
+            style::row(ui, "Between picked clips", |ui| *c |= ui.add(TextEdit::new(&mut fmt.separator).hint("\\n").width(120.0)).changed());
+            ui.caption("Pick several clips with Ctrl+click or Shift+Up/Down; Enter pastes them with this between. \\n is a new line, \\t a tab.");
             // Built in formats and enabled rules, in the user's order.
             let mut all: Vec<(String, String, bool)> = BUILTINS.iter().map(|b| (b.id.to_string(), b.name.to_string(), b.default_visible)).collect();
             all.extend(rule_ids.iter().map(|(id, name)| (id.clone(), name.clone(), true)));
@@ -878,6 +880,7 @@ fields! {
     "Paste key" => paste.key;
     "Wait before pasting" => paste.delay_ms;
     "Also set the primary selection (middle click)" => paste.set_primary;
+    "Between picked clips" => formats.separator;
     "Clips kept (favorites not counted)" => history.max_items;
     "Newest clips kept in memory" => history.memory_items;
     "Forget after (days, 0 = never)" => history.max_age_days;
