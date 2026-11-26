@@ -302,12 +302,12 @@ impl Plugin for History {
     fn settings(&mut self, ui: &mut Ui, cfg: &mut Config) -> bool {
         let h = &mut cfg.plugins.history;
         let mut changed = false;
-        Row { icon: None, title: "Number keys for the first nine" }.show(ui, |ui| changed |= ui.add(Toggle::new(&mut h.quick_keys)).changed());
-        Row { icon: None, title: "Image thumbnails" }.show(ui, |ui| changed |= ui.add(Toggle::new(&mut h.thumbnails)).changed());
-        Row { icon: None, title: "Fuzzy search" }.show(ui, |ui| changed |= ui.add(Toggle::new(&mut h.fuzzy_search)).changed());
-        Row { icon: None, title: "Templates in search results" }.show(ui, |ui| changed |= ui.add(Toggle::new(&mut h.include_templates)).changed());
+        style::row(ui, "Number keys for the first nine", |ui| changed |= ui.add(Toggle::new(&mut h.quick_keys)).changed());
+        style::row(ui, "Image thumbnails", |ui| changed |= ui.add(Toggle::new(&mut h.thumbnails)).changed());
+        style::row(ui, "Fuzzy search", |ui| changed |= ui.add(Toggle::new(&mut h.fuzzy_search)).changed());
+        style::row(ui, "Templates in search results", |ui| changed |= ui.add(Toggle::new(&mut h.include_templates)).changed());
         let mut lines = h.preview_lines as i32;
-        Row { icon: None, title: "Preview lines" }.show(ui, |ui| {
+        style::row(ui, "Preview lines", |ui| {
             if style::stepper(ui, &mut lines, 1..=4).changed() {
                 changed = true;
             }

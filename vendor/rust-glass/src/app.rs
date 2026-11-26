@@ -318,12 +318,21 @@ impl<A: App> Host<A> {
     /// time and `shown` after a hide, draws the first frame and shows it.
     fn open(&mut self, el: &ActiveEventLoop) {
         let t0 = Instant::now();
+        // `shown` runs before the window exists, so a size it asks for is the
+        // size the window is created with.
+        if self.set_up {
+            self.app.shown(&mut self.ctx);
+            for c in std::mem::take(&mut self.ctx.host) {
+                match c {
+                    HostCmd::Resize(w, h) => self.options.size = (w, h),
+                    other => self.ctx.host.push(other),
+                }
+            }
+        }
         match self.create(el) {
             Ok(l) => {
                 self.live = Some(l);
-                if self.set_up {
-                    self.app.shown(&mut self.ctx);
-                } else {
+                if !self.set_up {
                     self.app.setup(&mut self.ctx);
                     self.set_up = true;
                 }
@@ -641,6 +650,17 @@ impl<A: App> ApplicationHandler<UserEvent> for Host<A> {
                     }
                 }
                 HostCmd::Hide => self.hide(),
+                HostCmd::Resize(w, h) => {
+                    self.options.size = (w, h);
+                    if let Some(l) = &self.live {
+                        let _ = l.window.request_inner_size(LogicalSize::new(w, h));
+                    }
+                }
+                HostCmd::DragResize => {
+                    if let Some(l) = &self.live {
+                        let _ = l.window.drag_resize_window(winit::window::ResizeDirection::SouthEast);
+                    }
+                }
             }
         }
     }
@@ -668,6 +688,17 @@ impl<A: App> ApplicationHandler<UserEvent> for Host<A> {
                     }
                 }
                 HostCmd::Hide => self.hide(),
+                HostCmd::Resize(w, h) => {
+                    self.options.size = (w, h);
+                    if let Some(l) = &self.live {
+                        let _ = l.window.request_inner_size(LogicalSize::new(w, h));
+                    }
+                }
+                HostCmd::DragResize => {
+                    if let Some(l) = &self.live {
+                        let _ = l.window.drag_resize_window(winit::window::ResizeDirection::SouthEast);
+                    }
+                }
             }
         }
         let Some(live) = &mut self.live else { return };

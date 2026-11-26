@@ -269,11 +269,13 @@ impl KlippApp {
         self.save_now();
         // Stay loaded only while the mode is still Fast; a change in the
         // settings takes effect here.
-        if self.resident && self.cfg.ui.performance.resident() {
-            self.visible.store(false, Ordering::SeqCst);
-            ctx.host.push(HostCmd::Hide);
-            send_later(Request::UiClosed { pid: std::process::id() });
-        } else {
+        // The window goes first: focus returns to the app the user came from
+        // at once, and the daemon may paste. A popup that exits tears down
+        // its GPU device afterwards, which can take a few hundred ms.
+        self.visible.store(false, Ordering::SeqCst);
+        ctx.host.push(HostCmd::Hide);
+        send_later(Request::UiClosed { pid: std::process::id() });
+        if !(self.resident && self.cfg.ui.performance.resident()) {
             ctx.host.push(HostCmd::Close);
         }
     }
@@ -526,9 +528,11 @@ impl App for KlippApp {
         }
     }
 
-    fn shown(&mut self, _ctx: &mut Context) {
+    fn shown(&mut self, ctx: &mut Context) {
         self.visible.store(true, Ordering::SeqCst);
         self.reset();
+        // A changed size in the settings applies to the reopened window.
+        ctx.host.push(HostCmd::Resize(self.cfg.ui.width.clamp(320.0, 1200.0), self.cfg.ui.height.clamp(360.0, 1400.0)));
         send_later(Request::UiOpened { pid: std::process::id() });
     }
 
@@ -591,7 +595,7 @@ impl App for KlippApp {
                 }
                 let mut top = header.max.y + 10.0;
                 if tabs.len() > 1 {
-                    let titles: Vec<&str> = tabs.iter().filter_map(|id| self.plugins.iter().find(|p| p.id() == *id).map(|p| p.title())).collect();
+                    let titles: Vec<&str> = tabs.iter().filter_map(|id| self.plugins.iter().find(|p| p.id() == *id).map(|p| p.tab_label())).collect();
                     let mut idx = tabs.iter().position(|t| *t == self.tab).unwrap_or(0);
                     let tr = Rect::from_min_size(vec2(pad, top), vec2(w, 34.0));
                     region(ctx, "tabs", tr, |ui| {

@@ -183,7 +183,7 @@ impl Default for Paste {
             terminal_apps: ["konsole", "kitty", "alacritty", "foot", "wezterm", "gnome-terminal", "ptyxis", "xterm", "terminator", "tilix", "ghostty", "yakuake"]
                 .map(String::from)
                 .to_vec(),
-            delay_ms: 140,
+            delay_ms: 60,
             set_primary: false,
         }
     }

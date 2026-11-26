@@ -38,7 +38,7 @@ fn plugin_icon(id: &str) -> Icon {
         "history" => Icon::Copy,
         "favorites" => Icon::Star,
         "templates" => Icon::Layers,
-        "emoji" => Icon::Heart,
+        "emoji" => Icon::Smile,
         _ => Icon::Play,
     }
 }
@@ -65,6 +65,9 @@ pub struct SettingsApp {
     offline: bool,
 }
 
+/// Corner radius of the settings window.
+const RADIUS: f32 = 22.0;
+
 fn status() -> Status {
     match ipc::send(&Request::Status) {
         Ok(Reply::Status(s)) => s,
@@ -76,16 +79,16 @@ pub fn run(page: Page) -> Result<(), String> {
     let cfg = Config::load();
     let options = Options {
         title: "klipp settings".into(),
-        size: (920.0, 660.0),
-        min_size: (720.0, 480.0),
+        size: (960.0, 680.0),
+        min_size: (760.0, 500.0),
         vsync: true,
         low_power: cfg.ui.low_power_gpu,
-        decorations: true,
+        decorations: false,
         always_on_top: false,
         resizable: true,
         app_id: Some("klipp-settings".into()),
-        transparent: false,
-        blur_behind: None,
+        transparent: cfg.ui.window_glass,
+        blur_behind: cfg.ui.window_glass.then_some(RADIUS),
         start_hidden: false,
         position: None,
     };
@@ -116,13 +119,13 @@ impl SettingsApp {
         self.dark = style::is_dark(&self.cfg);
     }
 
-    fn sidebar(&mut self, ctx: &mut Context, r: Rect) {
+    fn sidebar(&mut self, ctx: &mut Context, r: Rect, quick: &mut bool) {
         let page = self.page;
         let order = self.cfg.plugins.ordered();
         let titles: Vec<(&'static str, &'static str)> =
             order.iter().filter_map(|id| self.plugins.iter().find(|p| p.id() == *id).map(|p| (*id, p.title()))).collect();
         let mut picked = None;
-        Panel::new("sidebar", r).padding(14.0).show(ctx, |ui| {
+        Panel::new("sidebar", r).padding(14.0).corner(Corner::Radius(RADIUS - 6.0)).show(ctx, |ui| {
             ui.horizontal(|ui| {
                 let at = ui.next_pos() + vec2(12.0, 16.0);
                 let accent = ui.ctx.theme.accent;
@@ -144,6 +147,23 @@ impl SettingsApp {
             if nav_list(ui, &mut sel, &items) && sel < titles.len() {
                 picked = Some(Page::Plugin(titles[sel].0));
             }
+            // Quick look controls at the bottom, as in the rust-glass showcase.
+            let bottom = ui.available_height() - 104.0;
+            {
+                ui.space(bottom.max(6.0));
+                ui.separator();
+                ui.caption("Glass: clear to tinted");
+                if ui.add(Slider::new(&mut self.cfg.ui.frost, 0.0..=1.0)).changed() {
+                    *quick = true;
+                }
+                let themes = [ThemeMode::Auto, ThemeMode::Light, ThemeMode::Dark];
+                let mut t = themes.iter().position(|x| *x == self.cfg.ui.theme).unwrap_or(0);
+                let w = ui.available_width();
+                if ui.add(Segmented::new(&mut t, &["Auto", "Light", "Dark"]).width(w)).changed() {
+                    self.cfg.ui.theme = themes[t];
+                    *quick = true;
+                }
+            }
         });
         if let Some(p) = picked {
             self.page = p;
@@ -163,9 +183,86 @@ impl SettingsApp {
                 Page::About => self.about(ui),
                 Page::Plugin(id) => self.plugin(ui, id, &mut c),
             }
+            if page != Page::About {
+                ui.space(10.0);
+                if ui.add(Button::new("Reset this page to defaults").icon(Icon::Backward).plain()).tip(ui, "Your own content stays: templates, rules, patterns you added and API keys.").clicked() {
+                    self.reset(page);
+                    self.fields.ignored = None;
+                    self.fields.terminals = None;
+                    c = true;
+                }
+            }
             ui.space(40.0);
         });
         c
+    }
+
+    /// Restores the defaults of one page; the user's own content stays.
+    fn reset(&mut self, page: Page) {
+        let d = Config::default();
+        let cfg = &mut self.cfg;
+        match page {
+            Page::General => {
+                cfg.ui.performance = d.ui.performance;
+                cfg.ui.animation_speed = d.ui.animation_speed;
+                cfg.ui.low_power_gpu = d.ui.low_power_gpu;
+                cfg.ui.follow_mouse = d.ui.follow_mouse;
+                cfg.ui.close_on_blur = d.ui.close_on_blur;
+                cfg.ui.tray_icon = d.ui.tray_icon;
+                cfg.plugins.order = d.plugins.order;
+                cfg.plugins.start_tab = d.plugins.start_tab;
+            }
+            Page::Appearance => {
+                let keep = (cfg.ui.performance, cfg.ui.animation_speed, cfg.ui.low_power_gpu, cfg.ui.follow_mouse, cfg.ui.close_on_blur, cfg.ui.tray_icon);
+                cfg.ui = d.ui;
+                (cfg.ui.performance, cfg.ui.animation_speed, cfg.ui.low_power_gpu, cfg.ui.follow_mouse, cfg.ui.close_on_blur, cfg.ui.tray_icon) = keep;
+            }
+            Page::Privacy => {
+                let own: Vec<_> = cfg.privacy.patterns.iter().filter(|p| !d.privacy.patterns.iter().any(|q| q.name == p.name)).cloned().collect();
+                let apps = cfg.privacy.ignored_apps.clone();
+                cfg.privacy = d.privacy;
+                cfg.privacy.patterns.extend(own);
+                for a in apps {
+                    if !cfg.privacy.ignored_apps.contains(&a) {
+                        cfg.privacy.ignored_apps.push(a);
+                    }
+                }
+            }
+            Page::Pasting => {
+                cfg.hotkey = d.hotkey;
+                let terms = cfg.paste.terminal_apps.clone();
+                cfg.paste = d.paste;
+                for t in terms {
+                    if !cfg.paste.terminal_apps.contains(&t) {
+                        cfg.paste.terminal_apps.push(t);
+                    }
+                }
+            }
+            Page::About => {}
+            Page::Plugin(id) => match id {
+                "history" => {
+                    cfg.plugins.history = d.plugins.history;
+                    cfg.history = d.history;
+                    let langs = cfg.ocr.languages.clone();
+                    cfg.ocr = d.ocr;
+                    cfg.ocr.languages = langs;
+                    cfg.formats = d.formats;
+                }
+                "favorites" => cfg.plugins.favorites = d.plugins.favorites,
+                "templates" => cfg.plugins.templates.prefix = d.plugins.templates.prefix,
+                "emoji" => {
+                    let recent = std::mem::take(&mut cfg.plugins.emoji.recent);
+                    cfg.plugins.emoji = d.plugins.emoji;
+                    cfg.plugins.emoji.recent = recent;
+                }
+                _ => {
+                    let g = &mut cfg.plugins.gifs;
+                    let (key, url, id) = (std::mem::take(&mut g.api_key), std::mem::take(&mut g.base_url), std::mem::take(&mut g.customer_id));
+                    *g = d.plugins.gifs;
+                    (g.api_key, g.base_url, g.customer_id) = (key, url, id);
+                }
+            },
+        }
     }
 
     fn general(&mut self, ui: &mut Ui, c: &mut bool) {
@@ -185,7 +282,7 @@ impl SettingsApp {
                 Performance::Balanced => "Opens in about 0.2 s: started on each use and gone afterwards. Quick animations.",
                 Performance::Pretty => "Opens in about 0.2 s, with liquid animations and a short opening animation.",
             });
-            Row { icon: None, title: "Animation speed" }.show(ui, |ui| *c |= ui.add(Slider::new(&mut u.animation_speed, 0.5..=3.0).width(180.0)).changed());
+            style::row(ui, "Animation speed", |ui| *c |= ui.add(Slider::new(&mut u.animation_speed, 0.5..=3.0).width(180.0)).changed());
             toggle(ui, "Prefer the integrated GPU", &mut u.low_power_gpu, c);
         });
         card(ui, "Window", |ui| {
@@ -226,7 +323,7 @@ impl SettingsApp {
             let ids: Vec<&str> = order.iter().copied().filter(|id| pcfg.enabled(id)).collect();
             let titles: Vec<&str> = ids.iter().filter_map(|id| plugins.iter().find(|p| p.id() == *id).map(|p| p.title())).collect();
             let mut start = ids.iter().position(|i| *i == pcfg.start_tab).unwrap_or(0);
-            Row { icon: None, title: "Tab shown first" }.show(ui, |ui| {
+            style::row(ui, "Tab shown first", |ui| {
                 if (ComboBox { selected: &mut start, options: &titles, width: 160.0 }).show(ui) {
                     pcfg.start_tab = ids[start].to_string();
                     *c = true;
@@ -257,7 +354,7 @@ impl SettingsApp {
                     *c = true;
                 }
             });
-            Row { icon: None, title: "Accent" }.show(ui, |ui| {
+            style::row(ui, "Accent", |ui| {
                 for (name, col) in ACCENTS {
                     let r = ui.alloc_interact(vec2(22.0, 22.0), Sense::Click);
                     let mut p = ui.painter();
@@ -276,16 +373,16 @@ impl SettingsApp {
         card(ui, "Glass window", |ui| {
             toggle(ui, "Rounded, translucent window", &mut u.window_glass, c);
             ui.add_enabled(u.window_glass, |ui| {
-                Row { icon: None, title: "Corner radius" }.show(ui, |ui| *c |= ui.add(Slider::new(&mut u.corner_radius, 0.0..=32.0).step(1.0).width(180.0)).changed());
-                Row { icon: None, title: "Window opacity" }.show(ui, |ui| *c |= ui.add(Slider::new(&mut u.window_opacity, 0.3..=1.0).width(180.0)).changed());
+                style::row(ui, "Corner radius", |ui| *c |= ui.add(Slider::new(&mut u.corner_radius, 0.0..=32.0).step(1.0).width(180.0)).changed());
+                style::row(ui, "Window opacity", |ui| *c |= ui.add(Slider::new(&mut u.window_opacity, 0.3..=1.0).width(180.0)).changed());
             });
-            Row { icon: None, title: "Glass tint of controls" }.show(ui, |ui| *c |= ui.add(Slider::new(&mut u.frost, 0.0..=1.0).width(180.0)).changed());
+            style::row(ui, "Glass tint of controls", |ui| *c |= ui.add(Slider::new(&mut u.frost, 0.0..=1.0).width(180.0)).changed());
             ui.caption("On KDE Plasma the desktop behind the window is blurred.");
         });
         card(ui, "Size and text", |ui| {
-            Row { icon: None, title: "Text size" }.show(ui, |ui| *c |= ui.add(Slider::new(&mut u.font_size, 11.0..=20.0).step(1.0).width(180.0)).changed());
-            Row { icon: None, title: "Width" }.show(ui, |ui| *c |= ui.add(DragValue::new(&mut u.width).range(320.0..=1200.0).speed(2.0).decimals(0).suffix(" pt")).changed());
-            Row { icon: None, title: "Height" }.show(ui, |ui| *c |= ui.add(DragValue::new(&mut u.height).range(360.0..=1400.0).speed(2.0).decimals(0).suffix(" pt")).changed());
+            style::row(ui, "Text size", |ui| *c |= ui.add(Slider::new(&mut u.font_size, 11.0..=20.0).step(1.0).width(180.0)).changed());
+            style::row(ui, "Width", |ui| *c |= ui.add(DragValue::new(&mut u.width).range(320.0..=1200.0).speed(2.0).decimals(0).suffix(" pt")).changed());
+            style::row(ui, "Height", |ui| *c |= ui.add(DragValue::new(&mut u.height).range(360.0..=1400.0).speed(2.0).decimals(0).suffix(" pt")).changed());
             toggle(ui, "Show the app a clip came from", &mut u.show_source_app, c);
             toggle(ui, "Show how long ago", &mut u.show_times, c);
             ui.caption("Size applies the next time the popup opens.");
@@ -370,8 +467,8 @@ impl SettingsApp {
         let paste_ready = self.status.paste_ready;
         let h = &mut self.cfg.hotkey;
         card(ui, "Shortcut", |ui| {
-            Row { icon: None, title: "Preferred" }.show(ui, |ui| *c |= ui.add(TextEdit::new(&mut h.trigger).width(150.0)).changed());
-            Row { icon: None, title: "Fallback (X11)" }.show(ui, |ui| *c |= ui.add(TextEdit::new(&mut h.fallback).width(150.0)).changed());
+            style::row(ui, "Preferred", |ui| *c |= ui.add(TextEdit::new(&mut h.trigger).width(150.0)).changed());
+            style::row(ui, "Fallback (X11)", |ui| *c |= ui.add(TextEdit::new(&mut h.fallback).width(150.0)).changed());
             toggle(ui, "Register through the desktop portal (Wayland)", &mut h.use_portal, c);
             ui.caption(&if status_hotkey.is_empty() {
                 "No shortcut is active. Bind the command `klipp toggle` to a key in the system settings.".to_string()
@@ -392,7 +489,7 @@ impl SettingsApp {
                 }
             });
             let mut delay = p.delay_ms as f32;
-            Row { icon: None, title: "Wait before pasting" }.show(ui, |ui| *c |= ui.add(DragValue::new(&mut delay).range(0.0..=2000.0).speed(5.0).decimals(0).suffix(" ms")).changed());
+            style::row(ui, "Wait before pasting", |ui| *c |= ui.add(DragValue::new(&mut delay).range(0.0..=2000.0).speed(5.0).decimals(0).suffix(" ms")).changed());
             p.delay_ms = delay.round() as u64;
             toggle(ui, "Also set the primary selection (middle click)", &mut p.set_primary, c);
             if !paste_ready {
@@ -471,20 +568,20 @@ impl SettingsApp {
         card(ui, "Storage", |ui| {
             ui.caption("Every clip is stored on disk with a search index. Only the newest are also kept in memory.");
             let mut max = h.max_items as f32;
-            Row { icon: None, title: "Clips kept (favorites not counted)" }.show(ui, |ui| *c |= ui.add(DragValue::new(&mut max).range(10.0..=100_000.0).speed(10.0).decimals(0)).changed());
+            style::row(ui, "Clips kept (favorites not counted)", |ui| *c |= ui.add(DragValue::new(&mut max).range(10.0..=100_000.0).speed(10.0).decimals(0)).changed());
             h.max_items = max.round() as usize;
             let mut mem = h.memory_items as i32;
-            Row { icon: None, title: "Newest clips kept in memory" }.show(ui, |ui| *c |= style::stepper(ui, &mut mem, 0..=500).changed());
+            style::row(ui, "Newest clips kept in memory", |ui| *c |= style::stepper(ui, &mut mem, 0..=500).changed());
             h.memory_items = mem.max(0) as usize;
             let mut days = h.max_age_days as f32;
-            Row { icon: None, title: "Forget after (days, 0 = never)" }.show(ui, |ui| *c |= ui.add(DragValue::new(&mut days).range(0.0..=3650.0).speed(0.5).decimals(0).suffix(" d")).changed());
+            style::row(ui, "Forget after (days, 0 = never)", |ui| *c |= ui.add(DragValue::new(&mut days).range(0.0..=3650.0).speed(0.5).decimals(0).suffix(" d")).changed());
             h.max_age_days = days.round() as u32;
             toggle(ui, "Save images", &mut h.save_images, c);
             let mut mb = (h.max_image_bytes / (1024 * 1024)) as f32;
-            Row { icon: None, title: "Largest image" }.show(ui, |ui| *c |= ui.add(DragValue::new(&mut mb).range(1.0..=200.0).decimals(0).suffix(" MB")).changed());
+            style::row(ui, "Largest image", |ui| *c |= ui.add(DragValue::new(&mut mb).range(1.0..=200.0).decimals(0).suffix(" MB")).changed());
             h.max_image_bytes = (mb.round() as usize).max(1) * 1024 * 1024;
             let mut kb = (h.max_text_bytes / 1024) as f32;
-            Row { icon: None, title: "Longest text" }.show(ui, |ui| *c |= ui.add(DragValue::new(&mut kb).range(1.0..=65536.0).speed(16.0).decimals(0).suffix(" KB")).changed());
+            style::row(ui, "Longest text", |ui| *c |= ui.add(DragValue::new(&mut kb).range(1.0..=65536.0).speed(16.0).decimals(0).suffix(" KB")).changed());
             h.max_text_bytes = (kb.round() as usize).max(1) * 1024;
             toggle(ui, "Pasting an old clip moves it to the top", &mut h.move_to_top_on_paste, c);
             toggle(ui, "Ignore whitespace-only text", &mut h.ignore_blank, c);
@@ -519,7 +616,7 @@ impl SettingsApp {
                 ui.caption("More languages: sudo apt install tesseract-ocr-<code>, for example tesseract-ocr-swe.");
             }
             toggle(ui, "Remove an image whose text looks like a secret", &mut o.filter_secrets, c);
-            Row { icon: None, title: "Largest image" }.show(ui, |ui| *c |= ui.add(DragValue::new(&mut o.max_megapixels).range(1.0..=200.0).decimals(0).suffix(" MP")).changed());
+            style::row(ui, "Largest image", |ui| *c |= ui.add(DragValue::new(&mut o.max_megapixels).range(1.0..=200.0).decimals(0).suffix(" MP")).changed());
             ui.caption(&format!("Status: {ocr_status}"));
         });
         let fmt = &mut self.cfg.formats;
@@ -603,16 +700,15 @@ fn header(ui: &mut Ui, title: &str, detail: &str) {
 /// A titled group of settings on a card.
 fn card(ui: &mut Ui, title: &str, f: impl FnOnce(&mut Ui)) {
     ui.scope_id(Id::new(("card", title)), |ui| {
-        ui.card(|ui| {
-            ui.subheading(title);
-            ui.space(2.0);
-            f(ui);
-        });
+        ui.space(6.0);
+        let c = ui.surface.secondary();
+        ui.text_with(title, TextStyle::new(ui.ctx.theme.body).weight(Weight::Semibold), c);
+        ui.card(f);
     });
 }
 
 fn toggle(ui: &mut Ui, title: &str, v: &mut bool, changed: &mut bool) {
-    Row { icon: None, title }.show(ui, |ui| *changed |= ui.add(Toggle::new(v)).changed());
+    style::row(ui, title, |ui| *changed |= ui.add(Toggle::new(v)).changed());
 }
 
 fn list_editor(ui: &mut Ui, buf: &mut Option<String>, list: &mut Vec<String>, hint: &str, changed: &mut bool) {
@@ -626,20 +722,68 @@ fn list_editor(ui: &mut Ui, buf: &mut Option<String>, list: &mut Vec<String>, hi
 
 impl App for SettingsApp {
     fn update(&mut self, ctx: &mut Context, _: &FrameInfo) {
+        use rust_glass::context::{Cursor, HostCmd};
+        use rust_glass::input::Key;
         style::apply(ctx, &self.cfg, self.dark);
         ctx.theme.spacing = 8.0;
-        style::backdrop(ctx, &style::Body { glass: false, radius: 0.0, opacity: 1.0 });
-        if ctx.input.modifiers.command && ctx.input.take_key(rust_glass::input::Key::Char('w')) {
+        let body = style::Body { glass: self.cfg.ui.window_glass, radius: if self.cfg.ui.window_glass { RADIUS } else { 0.0 }, opacity: self.cfg.ui.window_opacity.max(0.82) };
+        style::backdrop(ctx, &body);
+        let close_key = ctx.input.take_key(Key::Escape) && !self.fields.confirm_clear;
+        if close_key || (ctx.input.modifiers.command && ctx.input.take_key(Key::Char('w'))) {
             self.save();
-            ctx.host.push(rust_glass::context::HostCmd::Close);
+            ctx.host.push(HostCmd::Close);
         }
         let s = ctx.screen;
-        let side = rect(14.0, 14.0, 236.0, s.height() - 28.0);
-        self.sidebar(ctx, side);
-        let content = Rect { min: vec2(side.max.x + 28.0, 22.0), max: vec2(s.max.x - 28.0, s.max.y) };
+        // Borderless: drag by the top strip, close with the button, resize
+        // from the bottom right corner.
+        let top = Rect::from_min_size(s.min, vec2(s.width(), 22.0));
+        let close_r = Rect::from_center_size(vec2(s.max.x - 26.0, 26.0), vec2(26.0, 26.0));
+        let grip = Rect::from_min_size(s.max - vec2(22.0, 22.0), vec2(22.0, 22.0));
+        let mut drag = false;
+        let mut close = false;
+        let mut resize = false;
+        region(ctx, "chrome", s, |ui| {
+            let r = ui.interact(ui.make_id("drag"), top, Sense::Drag);
+            drag = r.pressed;
+            if r.hovered {
+                ui.ctx.cursor = Cursor::Grab;
+            }
+            let g = ui.interact(ui.make_id("grip"), grip, Sense::Drag);
+            resize = g.pressed;
+            let tc = ui.surface.tertiary();
+            for k in 0..3 {
+                let o = 6.0 + k as f32 * 4.0;
+                ui.painter().line(grip.max - vec2(o, 4.0), grip.max - vec2(4.0, o), 1.2, tc);
+            }
+        });
+        let changed_quick = {
+            let mut q = false;
+            let side = rect(12.0, 12.0, 240.0, s.height() - 24.0);
+            self.sidebar(ctx, side, &mut q);
+            q
+        };
+        let content = Rect { min: vec2(252.0 + 28.0, 26.0), max: vec2(s.max.x - 24.0, s.max.y - 6.0) };
         let changed = region(ctx, ("settings", format!("{:?}", self.page)), content, |ui| self.content(ui));
-        if changed {
+        if changed || changed_quick {
             self.dirty = true;
+        }
+        region(ctx, "close", close_r.expand(4.0), |ui| {
+            let r = ui.interact(ui.make_id("close"), close_r, Sense::Click);
+            let c = if r.hovered { Color::RED.alpha(0.85) } else { ui.surface.fill_strong() };
+            ui.painter().fill(close_r, Corner::Capsule, c);
+            let ic = if r.hovered { Color::WHITE } else { ui.surface.secondary() };
+            ui.painter().icon(close_r.center(), 13.0, Icon::Close, ic);
+            close = r.clicked();
+        });
+        if drag {
+            ctx.drag_window();
+        }
+        if resize {
+            ctx.host.push(HostCmd::DragResize);
+        }
+        if close {
+            self.save();
+            ctx.host.push(HostCmd::Close);
         }
         let mut open = self.fields.confirm_clear;
         let picked = alert(ctx, Id::new("confirm-clear"), &mut open, "Clear the history?", "Favorites are kept. This cannot be undone.", &["Cancel", "Clear"]);

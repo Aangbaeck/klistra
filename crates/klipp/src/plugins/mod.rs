@@ -117,6 +117,10 @@ pub trait Plugin {
     fn hint(&self) -> &'static str {
         "Search"
     }
+    /// Label of the tab in the popup.
+    fn tab_label(&self) -> &'static str {
+        self.title()
+    }
     /// Grids use Left and Right; lists leave them to the search field.
     fn grid(&self) -> bool {
         false

@@ -102,22 +102,53 @@ pub fn backdrop(ctx: &mut Context, body: &Body) {
     let accent = ctx.theme.accent;
     let s = ctx.screen;
     let a = if body.glass { body.opacity } else { 1.0 };
-    ctx.clear = if body.glass { Color::TRANSPARENT } else if dark { Color::hex(0x0C0E14) } else { Color::hex(0xE4E8F1) };
-    let (top, bottom) = if dark { (Color::hex(0x161A24), Color::hex(0x0C0E14)) } else { (Color::hex(0xF6F8FC), Color::hex(0xE2E7F0)) };
+    ctx.clear = if body.glass { Color::TRANSPARENT } else if dark { Color::hex(0x070A14) } else { Color::hex(0xE9ECF5) };
     let shape = if body.glass { s } else { s.expand(64.0) };
     let corner = Corner::Radius(body.radius);
+    let (w, h) = (s.width(), s.height());
+    let at = |x: f32, y: f32| vec2(s.min.x + w * x, s.min.y + h * y);
     let mut p = ctx.background();
     let mask = p.add_mask(s, corner, false, rust_glass::paint::Feather::default());
     p.with_mask(if body.glass { mask } else { 0 }, |p| {
-        p.gradient(shape, corner, top.alpha(a), bottom.alpha(a), vec2(0.0, 1.0));
-        let glow = |c: Color, k: f32| c.alpha(k * if dark { 1.0 } else { 0.7 } * a.max(0.6));
-        let w = s.width();
-        p.shadow(Rect::from_center_size(vec2(s.min.x + w * 0.2, s.min.y + 120.0), vec2(w * 0.7, 160.0)), Corner::Capsule, 120.0, glow(accent, 0.45));
-        p.shadow(Rect::from_center_size(vec2(s.max.x - w * 0.15, s.max.y - 140.0), vec2(w * 0.6, 160.0)), Corner::Capsule, 130.0, glow(Color::PURPLE.lerp(accent, 0.3), 0.30));
+        if dark {
+            // Night sky with an aurora, after the rust-glass showcase.
+            p.gradient(shape, corner, Color::hex(0x0B1026).alpha(a), Color::hex(0x05060D).alpha(a), vec2(0.0, 1.0));
+            let k = a.max(0.65);
+            let band = |p: &mut rust_glass::Painter<'_>, x: f32, y: f32, bw: f32, bh: f32, soft: f32, c: Color, alpha: f32| {
+                p.shadow(Rect::from_center_size(at(x, y), vec2(w * bw, h * bh)), Corner::Capsule, soft, c.alpha(alpha * k));
+            };
+            band(p, 0.30, 0.42, 0.9, 0.08, 70.0, Color::hex(0x2EE6A6), 0.55);
+            band(p, 0.65, 0.36, 0.8, 0.07, 80.0, Color::TEAL, 0.50);
+            band(p, 0.55, 0.52, 1.1, 0.10, 90.0, Color::hex(0x7A5CFF), 0.55);
+            band(p, 0.20, 0.60, 0.7, 0.08, 90.0, Color::PINK, 0.35);
+            band(p, 0.85, 0.58, 0.6, 0.08, 80.0, accent, 0.40);
+            // Stars: a fixed pattern, denser at the top.
+            let mut seed = 0x9E3779B9u32;
+            let mut next = || {
+                seed ^= seed << 13;
+                seed ^= seed >> 17;
+                seed ^= seed << 5;
+                (seed % 10_000) as f32 / 10_000.0
+            };
+            for _ in 0..70 {
+                let (x, y, r, l) = (next(), next() * next() * 0.6, 0.5 + next() * 0.9, 0.25 + next() * 0.6);
+                p.fill(Rect::from_center_size(at(x, y), Vec2::splat(r * 2.0)), Corner::Round(r), Color::white(l * a));
+            }
+            // A dark hill along the bottom.
+            let hill = Rect::from_center_size(at(0.35, 1.18), vec2(w * 1.9, h * 0.62));
+            p.fill(hill, Corner::Capsule, Color::hex(0x03040A).alpha(0.92 * a));
+        } else {
+            // Soft daylight with pastel glows.
+            p.gradient(shape, corner, Color::hex(0xF7F4FF).alpha(a), Color::hex(0xE3ECF8).alpha(a), vec2(0.0, 1.0));
+            let k = a.max(0.6);
+            p.shadow(Rect::from_center_size(at(0.15, 0.20), vec2(w * 0.8, h * 0.25)), Corner::Capsule, 110.0, Color::hex(0xFFB38A).alpha(0.45 * k));
+            p.shadow(Rect::from_center_size(at(0.85, 0.35), vec2(w * 0.7, h * 0.25)), Corner::Capsule, 120.0, accent.alpha(0.35 * k));
+            p.shadow(Rect::from_center_size(at(0.40, 0.80), vec2(w * 0.9, h * 0.25)), Corner::Capsule, 120.0, Color::hex(0x8EE3C8).alpha(0.40 * k));
+            p.shadow(Rect::from_center_size(at(0.90, 0.95), vec2(w * 0.6, h * 0.2)), Corner::Capsule, 110.0, Color::PURPLE.alpha(0.25 * k));
+        }
         if body.glass {
-            // Light along the top edge and a thin rim, like a pane of glass.
-            let sheen = Rect::from_min_size(s.min, vec2(s.width(), 90.0));
-            p.gradient(sheen, corner, Color::white(if dark { 0.06 } else { 0.35 }), Color::white(0.0), vec2(0.0, 1.0));
+            let sheen = Rect::from_min_size(s.min, vec2(w, 90.0));
+            p.gradient(sheen, corner, Color::white(if dark { 0.05 } else { 0.30 }), Color::white(0.0), vec2(0.0, 1.0));
         }
     });
     if body.glass {
@@ -224,13 +255,114 @@ pub fn stepper(ui: &mut Ui, value: &mut i32, range: std::ops::RangeInclusive<i32
 /// left and the picker at its own width on the right. (A `Row` sizes its end
 /// from the previous frame, which squeezes a picker that has no width yet.)
 pub fn segmented_row(ui: &mut Ui, title: &str, width: f32, f: impl FnOnce(&mut Ui)) {
+    let (icon, color, help) = meta(title);
+    let top = ui.next_pos();
     let w = ui.available_width();
     let r = ui.alloc(vec2(w, 40.0));
+    let ib = Rect::from_center_size(vec2(r.min.x + 14.0, r.center().y), Vec2::splat(28.0));
     let l = ui.layout_text(title, &TextStyle::new(ui.ctx.theme.body));
     let c = ui.surface.text();
-    ui.painter().text(vec2(r.min.x, r.center().y - l.size.y * 0.5), &l, c);
-    let width = width.min(w - l.size.x - 16.0).max(80.0);
+    let mut p = ui.painter();
+    p.gradient(ib, 8.0, color.lerp(Color::WHITE, 0.14), color, vec2(0.0, 1.0));
+    p.icon(ib.center(), 17.0, icon, Color::WHITE);
+    p.text(vec2(r.min.x + 40.0, r.center().y - l.size.y * 0.5), &l, c);
+    drop(p);
+    let width = width.min(w - l.size.x - 80.0).max(80.0);
     let h = ui.ctx.theme.control_height;
     let at = Rect::from_min_size(vec2(r.max.x - width, r.center().y - h * 0.5), vec2(width, h));
     ui.in_rect(("segmented-row", title), at, f);
+    info(ui, top, title, help);
+}
+
+/// Icon, icon color and explanation of a setting, by its title.
+pub fn meta(title: &str) -> (Icon, Color, &'static str) {
+    use Icon as I;
+    let (b, g, o, p, r, t, y, i, k, gray) = (Color::BLUE, Color::GREEN, Color::ORANGE, Color::PURPLE, Color::RED, Color::TEAL, Color::YELLOW, Color::INDIGO, Color::PINK, Color::gray(0.55));
+    match title {
+        "Mode" => (I::Flash, o, "Fast keeps the popup loaded in the background so it opens in about 30 ms. Balanced starts it on each use (about 0.2 s). Pretty adds liquid animations. Default: Balanced."),
+        "Animation speed" => (I::Play, p, "How fast animations run, on top of the mode. 1 is normal, 2 twice as fast. Default: 1."),
+        "Prefer the integrated GPU" => (I::Layers, gray, "On machines with two GPUs, draw on the integrated one to save power. Default: off."),
+        "Open at the mouse pointer" => (I::ChevronsUpDown, b, "Place the popup at the mouse pointer (X11, and on KDE through klipp's KWin script). Default: on."),
+        "Close when focus moves away" => (I::Close, gray, "Close the popup when you click another window. Default: on."),
+        "Icon in the system tray" => (I::Bell, t, "Show klipp in the system tray, with Open, Settings, Setup guide and Quit. Takes effect when klippd restarts. Default: on."),
+        "Tab shown first" => (I::Home, b, "The tab the popup opens on. Default: Clipboard."),
+        "Theme" => (I::Moon, i, "Follow the desktop's light or dark setting, or choose one. Default: System."),
+        "Accent" => (I::Palette, k, "Color of selections, links and prominent buttons. Default: blue."),
+        "Increased contrast" => (I::Sun, y, "Stronger edges on glass and controls. Default: off."),
+        "Rounded, translucent window" => (I::Drop, t, "Rounded corners and a see-through background; on KDE Plasma the desktop behind is blurred. Off: an opaque rectangle. Default: on."),
+        "Corner radius" => (I::Window, b, "Roundness of the window corners in points. Default: 18."),
+        "Window opacity" => (I::Eye, i, "How much of the desktop shows through the window, 0.3 (much) to 1 (none). Default: 0.72."),
+        "Glass tint of controls" => (I::Drop, p, "0 is clear glass, 1 fully tinted, for the search field, tabs and buttons. Default: 0.35."),
+        "Text size" => (I::Pencil, o, "Body text size in points. Default: 14."),
+        "Width" => (I::ChevronRight, b, "Width of the popup window in points. Applies the next time it opens. Default: 400."),
+        "Height" => (I::ChevronDown, b, "Height of the popup window in points. Applies the next time it opens. Default: 560."),
+        "Show the app a clip came from" => (I::Window, gray, "Show the source app (such as firefox) under each clip. Default: on."),
+        "Show how long ago" => (I::Calendar, gray, "Show the age of each clip (now, 5 min, 2 d). Default: on."),
+        "Skip clips flagged by password managers" => (I::Eye, r, "Password managers mark copied passwords; such clips are never even read. Default: on."),
+        "Skip text that looks like keys and tokens" => (I::Warning, r, "Patterns for API keys, tokens, private keys and URLs with passwords. Default: on."),
+        "Skip single random-looking tokens" => (I::Warning, o, "Skip one-word texts that look like generated passwords (mixed characters, high randomness). Default: on."),
+        "Preferred" | "Shortcut" => (I::Keyboard, i, "Key that opens klipp, such as SUPER+V. Applies when klippd restarts. Default: SUPER+V."),
+        "Fallback (X11)" => (I::Keyboard, gray, "Used on X11 when the preferred key is taken. Default: CTRL+ALT+V."),
+        "Register through the desktop portal (Wayland)" => (I::Link, b, "Ask the desktop for the shortcut through the XDG GlobalShortcuts portal. Default: on."),
+        "Paste right away (off: only copy)" => (I::Check, g, "After choosing a clip, press the paste key in the app you came from. Off: the clip is only copied. Default: on."),
+        "Paste key" => (I::Keyboard, o, "The key klipp presses to paste. Terminals listed below always get Ctrl+Shift+V. Default: Ctrl+V."),
+        "Wait before pasting" => (I::Calendar, p, "Pause between closing the popup and pasting, so focus is back in the app. Default: 60 ms."),
+        "Also set the primary selection (middle click)" => (I::Copy, gray, "Also put the clip where middle click pastes from. Default: off."),
+        "Clips kept (favorites not counted)" => (I::Layers, b, "How many clips the history keeps; the oldest are dropped. Favorites are always kept. Default: 100."),
+        "Newest clips kept in memory" => (I::Flash, o, "The newest clips are held whole in the daemon's memory; the rest are read from disk when needed. Default: 10."),
+        "Forget after (days, 0 = never)" => (I::Calendar, gray, "Drop clips older than this. 0 keeps them until the count limit. Default: 0."),
+        "Save images" => (I::Photo, g, "Keep copied images in the history. Default: on."),
+        "Largest image" => (I::Photo, o, "Larger images are not saved (or not read with OCR). Default: 25 MB, OCR 40 MP."),
+        "Longest text" => (I::Pencil, o, "Longer texts are not saved. Default: 512 KB."),
+        "Pasting an old clip moves it to the top" => (I::ChevronUp, b, "A clip you paste becomes the newest. Default: on."),
+        "Ignore whitespace-only text" => (I::Minus, gray, "Do not save clips that are only spaces and line breaks. Default: on."),
+        "Read text in copied images" => (I::Search, t, "Run OCR (Tesseract) on copied images so their text is searchable and can be pasted. Default: off."),
+        "Remove an image whose text looks like a secret" => (I::Warning, r, "If OCR finds a key or password in a screenshot, the image is removed. Default: on."),
+        "Number keys for the first nine" => (I::Grid, b, "Keys 1 to 9 paste the first nine clips while the search is empty (Alt+1 to 9 always). Default: on."),
+        "Image thumbnails" => (I::Photo, g, "Show small previews of image clips. Default: on."),
+        "Fuzzy search" => (I::Search, p, "If nothing matches, also match letters in order with gaps (hlwd finds hello world). Default: on."),
+        "Templates in search results" => (I::Layers, i, "Templates show up when you search the clipboard tab. Default: on."),
+        "Preview lines" => (I::ChevronsUpDown, gray, "Lines of text shown per clip. Default: 2."),
+        "Also keep them on top of the clipboard tab" => (I::Star, y, "Favorites also appear first in the clipboard tab. Default: on."),
+        "Search prefix" => (I::Search, i, "Typing this first in the clipboard tab searches only templates. Default: /."),
+        "Skin tone" => (I::User, o, "Skin tone used for emoji that have one. Default: none."),
+        "Cell size" => (I::Grid, b, "Size of the emoji grid cells in points. Default: 44."),
+        "Show recently used first" => (I::Star, y, "Recently used emoji come first. Default: on."),
+        "Recent emoji kept" => (I::Layers, gray, "How many recent emoji are remembered. Default: 24."),
+        "Provider" => (I::Share, b, "Where GIFs come from: Klipy, GIPHY or any Tenor compatible service. Default: Klipy."),
+        "API key" => (I::Eye, r, "Your key from the GIF provider. Stored in the config file."),
+        "Base URL (optional)" => (I::Link, gray, "Another API address, such as your own proxy that holds the key. Empty: the provider's own."),
+        "Customer id" => (I::User, gray, "Anonymous id some providers ask for. The lightning button makes a random one."),
+        "Content rating" => (I::Eye, o, "Highest rating of GIFs shown. Default: PG-13."),
+        "Locale" => (I::Mail, gray, "Language and region sent to the provider, such as sv_SE. Default: sv_SE."),
+        "Paste as" => (I::Copy, t, "Paste the link (unfurls in chat apps) or the GIF file itself. Default: link."),
+        "Results per page" => (I::Grid, gray, "GIFs loaded at a time. Default: 24."),
+        "Play the selected GIF" => (I::Play, g, "Animate the GIF under the cursor or selection. Default: on."),
+        _ => (I::Sliders, gray, ""),
+    }
+}
+
+/// A settings row: colored icon, title, a small info mark with the
+/// explanation as a tooltip, and the control at the end.
+pub fn row(ui: &mut Ui, title: &str, trailing: impl FnOnce(&mut Ui)) {
+    let (icon, color, help) = meta(title);
+    let top = ui.next_pos();
+    Row { icon: Some((icon, color)), title }.show(ui, trailing);
+    info(ui, top, title, help);
+}
+
+/// The info mark after a row title, with `help` as its tooltip.
+fn info(ui: &mut Ui, top: Vec2, title: &str, help: &str) {
+    if help.is_empty() {
+        return;
+    }
+    let tw = ui.layout_text(title, &TextStyle::new(ui.ctx.theme.body)).size.x;
+    let at = Rect::from_center_size(vec2(top.x + 40.0 + tw + 14.0, top.y + 20.0), vec2(18.0, 18.0));
+    let id = ui.make_id(("info", title));
+    let r = ui.interact(id, at, Sense::Hover);
+    let c = if r.hovered { ui.ctx.theme.accent } else { ui.surface.tertiary() };
+    ui.painter().icon(at.center(), 13.0, Icon::Info, c);
+    if r.hovered {
+        tooltip(ui.ctx, id, at, help);
+    }
 }

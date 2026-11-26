@@ -339,7 +339,15 @@ impl TextEngine {
         b.set_metrics(Metrics::new(px, line_h));
         b.set_wrap(if st.wrap.is_some() { Wrap::WordOrGlyph } else { Wrap::None });
         b.set_size(st.wrap.map(|w| w * ppp), None);
-        b.set_text(text, &attrs, Shaping::Advanced, align);
+        // Emoji in ordinary text use the color emoji font, so they do not fall
+        // back to monochrome glyphs of the interface font. (klipp fork)
+        if !st.emoji && text.chars().any(is_emoji) && self.emoji != family {
+            let emoji_attrs = Attrs::new().family(Family::Name(&self.emoji)).weight(CtWeight(st.weight.value()));
+            let spans = emoji_runs(text).into_iter().map(|(run, e)| (run, if e { emoji_attrs.clone() } else { attrs.clone() }));
+            b.set_rich_text(spans, &attrs, Shaping::Advanced, align);
+        } else {
+            b.set_text(text, &attrs, Shaping::Advanced, align);
+        }
         b.shape_until_scroll(&mut self.fonts, false);
 
         // Byte offset of each source line in the full text.
@@ -492,5 +500,40 @@ mod tests {
         let a = t.layout("same", &TextStyle::new(14.0));
         let b = t.layout("same", &TextStyle::new(14.0));
         assert!(Rc::ptr_eq(&a, &b));
+    }
+}
+
+/// Characters drawn from the emoji font. (klipp fork)
+fn is_emoji(c: char) -> bool {
+    matches!(c as u32, 0x1F000..=0x1FAFF | 0x2600..=0x27BF | 0x2B00..=0x2BFF | 0x2300..=0x23FF | 0x3030 | 0x303D | 0x3297 | 0x3299)
+}
+
+/// Splits text into runs of emoji and other text. Joiners, variation
+/// selectors and keycap marks stay with the emoji before them. (klipp fork)
+fn emoji_runs(text: &str) -> Vec<(&str, bool)> {
+    let mut out: Vec<(&str, bool)> = Vec::new();
+    let mut start = 0;
+    let mut cur: Option<bool> = None;
+    for (i, c) in text.char_indices() {
+        let glue = matches!(c as u32, 0x200D | 0xFE0E | 0xFE0F | 0x20E3) || (0xE0020..=0xE007F).contains(&(c as u32));
+        let e = if glue { cur.unwrap_or(false) } else { is_emoji(c) };
+        if cur.is_some_and(|k| k != e) {
+            out.push((&text[start..i], cur.unwrap()));
+            start = i;
+        }
+        cur = Some(e);
+    }
+    if let Some(k) = cur {
+        out.push((&text[start..], k));
+    }
+    out
+}
+
+#[cfg(test)]
+mod emoji_tests {
+    #[test]
+    fn runs() {
+        assert_eq!(super::emoji_runs("Hej 😊 du 👋🏽!"), vec![("Hej ", false), ("😊", true), (" du ", false), ("👋🏽", true), ("!", false)]);
+        assert_eq!(super::emoji_runs("❤️"), vec![("❤️", true)]);
     }
 }

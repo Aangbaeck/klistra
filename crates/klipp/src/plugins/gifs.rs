@@ -250,16 +250,16 @@ impl Plugin for Gifs {
         let providers = ["klipy", "giphy", "tenor_compatible"];
         let names = ["Klipy", "GIPHY", "Tenor compatible"];
         let mut p = providers.iter().position(|x| *x == g.provider).unwrap_or(0);
-        Row { icon: None, title: "Provider" }.show(ui, |ui| {
+        style::row(ui, "Provider", |ui| {
             if (ComboBox { selected: &mut p, options: &names, width: 170.0 }).show(ui) {
                 g.provider = providers[p].into();
                 changed = true;
             }
         });
-        Row { icon: None, title: "API key" }.show(ui, |ui| changed |= ui.add(TextEdit::new(&mut g.api_key).password().hint("key").width(200.0)).changed());
-        Row { icon: None, title: "Base URL (optional)" }.show(ui, |ui| changed |= ui.add(TextEdit::new(&mut g.base_url).hint("provider default").width(200.0)).changed());
+        style::row(ui, "API key", |ui| changed |= ui.add(TextEdit::new(&mut g.api_key).password().hint("key").width(200.0)).changed());
+        style::row(ui, "Base URL (optional)", |ui| changed |= ui.add(TextEdit::new(&mut g.base_url).hint("provider default").width(200.0)).changed());
         ui.caption("A base URL pointing at your own proxy lets the proxy hold the key instead.");
-        Row { icon: None, title: "Customer id" }.show(ui, |ui| {
+        style::row(ui, "Customer id", |ui| {
             changed |= ui.add(TextEdit::new(&mut g.customer_id).hint("anonymous").width(150.0)).changed();
             if ui.add(Button::icon_only(Icon::Flash).plain().small()).tip(ui, "Generate a random id").clicked() {
                 g.customer_id = format!("{:016x}", klipp_core::clip::content_hash(format!("{}{}", klipp_core::now_ms(), std::process::id()).as_bytes()));
@@ -274,7 +274,7 @@ impl Plugin for Gifs {
                 changed = true;
             }
         });
-        Row { icon: None, title: "Locale" }.show(ui, |ui| changed |= ui.add(TextEdit::new(&mut g.locale).width(90.0)).changed());
+        style::row(ui, "Locale", |ui| changed |= ui.add(TextEdit::new(&mut g.locale).width(90.0)).changed());
         let mut how = if g.paste_as == GifPaste::Url { 0 } else { 1 };
         style::segmented_row(ui, "Paste as", 200.0, |ui| {
             if ui.add(Segmented::new(&mut how, &["Link", "GIF file"]).width(200.0)).changed() {
@@ -283,9 +283,9 @@ impl Plugin for Gifs {
             }
         });
         let mut limit = g.limit as i32;
-        Row { icon: None, title: "Results per page" }.show(ui, |ui| changed |= style::stepper(ui, &mut limit, 8..=50).changed());
+        style::row(ui, "Results per page", |ui| changed |= style::stepper(ui, &mut limit, 8..=50).changed());
         g.limit = limit as u32;
-        Row { icon: None, title: "Play the selected GIF" }.show(ui, |ui| changed |= ui.add(Toggle::new(&mut g.autoplay)).changed());
+        style::row(ui, "Play the selected GIF", |ui| changed |= ui.add(Toggle::new(&mut g.autoplay)).changed());
         if changed {
             self.started = false;
             self.gifs.clear();

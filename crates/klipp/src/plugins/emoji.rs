@@ -49,6 +49,9 @@ impl Plugin for EmojiPlugin {
     fn hint(&self) -> &'static str {
         "Search emoji"
     }
+    fn tab_label(&self) -> &'static str {
+        "😊"
+    }
     fn grid(&self) -> bool {
         true
     }
@@ -266,12 +269,12 @@ impl Plugin for EmojiPlugin {
                 changed = true;
             }
         });
-        Row { icon: None, title: "Cell size" }.show(ui, |ui| {
+        style::row(ui, "Cell size", |ui| {
             changed |= ui.add(Slider::new(&mut e.cell_size, 30.0..=72.0).step(2.0).width(160.0)).changed();
         });
-        Row { icon: None, title: "Show recently used first" }.show(ui, |ui| changed |= ui.add(Toggle::new(&mut e.recents)).changed());
+        style::row(ui, "Show recently used first", |ui| changed |= ui.add(Toggle::new(&mut e.recents)).changed());
         let mut max = e.recent_max as i32;
-        Row { icon: None, title: "Recent emoji kept" }.show(ui, |ui| changed |= style::stepper(ui, &mut max, 4..=64).changed());
+        style::row(ui, "Recent emoji kept", |ui| changed |= style::stepper(ui, &mut max, 4..=64).changed());
         e.recent_max = max as usize;
         if !e.recent.is_empty() && ui.add(Button::new("Forget recent emoji").plain()).clicked() {
             e.recent.clear();

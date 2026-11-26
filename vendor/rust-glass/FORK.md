@@ -16,3 +16,6 @@ Changes, all marked `(klipp fork)` in the source:
 - `HostCmd::DragWindow` / `Context::drag_window()`: move an undecorated window with the pointer.
 - Resident windows: `HostCmd::Hide` closes the window but parks the GPU device and renderer; `Waker::show()` reopens on them and calls the new `App::shown`. `Options::start_hidden` sets everything up without a window. Startup stages are logged under `rust_glass::startup`.
 - `Theme::motion_speed` scales the frame time seen by every spring, so all animations speed up or slow down together.
+- `HostCmd::Resize` (also applied to the next show; `App::shown` now runs before the window is created) and `HostCmd::DragResize` for undecorated windows.
+- Emoji inside ordinary text are shaped with the color emoji font (`emoji_runs` in text.rs).
+- `Icon::Smile`.

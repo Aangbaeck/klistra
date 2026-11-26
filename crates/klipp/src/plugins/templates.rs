@@ -106,7 +106,7 @@ impl Plugin for Templates {
     fn settings(&mut self, ui: &mut Ui, cfg: &mut Config) -> bool {
         let t = &mut cfg.plugins.templates;
         let mut changed = false;
-        Row { icon: None, title: "Search prefix" }.show(ui, |ui| {
+        style::row(ui, "Search prefix", |ui| {
             changed |= ui.add(TextEdit::new(&mut t.prefix).width(70.0)).changed();
         });
         ui.caption("Variables: {date}, {time}, {datetime}, {date:%A %e %B}, {week}, {weekday}, {clipboard}, {cursor}. {{ and }} for braces.");

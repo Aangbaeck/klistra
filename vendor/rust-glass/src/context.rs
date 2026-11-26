@@ -147,6 +147,10 @@ pub enum HostCmd {
     Close,
     /// Move the window with the pointer, from a press on the app's own title area. (klipp fork)
     DragWindow,
+    /// Resize the window to this logical size; also used for the next show. (klipp fork)
+    Resize(f32, f32),
+    /// Resize the window with the pointer from its bottom right corner. (klipp fork)
+    DragResize,
     /// Close the window but keep the process, GPU device, renderer, fonts and
     /// uploaded images. `Waker::show` opens it again quickly. (klipp fork)
     Hide,

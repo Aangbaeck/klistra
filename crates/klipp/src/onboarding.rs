@@ -4,6 +4,7 @@
 use klipp_core::config::Config;
 use klipp_core::ipc::Status;
 use rust_glass::prelude::*;
+use crate::style;
 
 use crate::plugins::Plugin;
 
@@ -82,7 +83,7 @@ impl Onboarding {
                         ui.secondary("On GNOME, Super+V opens the notification list. Free it under Settings → Keyboard → View and Customize Shortcuts → System, or choose Ctrl+Alt+V below.");
                     }
                     ui.space(6.0);
-                    Row { icon: None, title: "Shortcut" }.show(ui, |ui| *changed |= ui.add(TextEdit::new(&mut cfg.hotkey.trigger).width(130.0)).changed());
+                    style::row(ui, "Shortcut", |ui| *changed |= ui.add(TextEdit::new(&mut cfg.hotkey.trigger).width(130.0)).changed());
                     ui.caption("If no shortcut works, bind the command `klipp toggle` to a key in the system settings. It always works.");
                     if ui.add(Button::new("Restart klippd to apply").icon(Icon::Flash)).clicked() {
                         done = Some(Done::RestartDaemon);

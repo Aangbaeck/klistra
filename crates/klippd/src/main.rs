@@ -209,6 +209,7 @@ impl Daemon {
             return Ok(());
         }
         let me = self.clone();
+        let asked = Instant::now();
         std::thread::spawn(move || {
             // The popup closes after asking; wait until its window is gone and
             // focus is back on the window the user came from.
@@ -221,6 +222,7 @@ impl Daemon {
                 }
                 std::thread::sleep(Duration::from_millis(5));
             }
+            let waited = asked.elapsed();
             std::thread::sleep(Duration::from_millis(delay));
             let active = me.active.lock().unwrap().clone();
             let terminal = active.is_some_and(|a| me.inner.lock().unwrap().cfg.is_terminal(&a));
@@ -230,6 +232,7 @@ impl Daemon {
                 if let Err(e) = kb.paste(key) {
                     log::error!("paste key: {e}");
                 }
+                log::info!("pasted {} ms after the request (popup gone after {} ms, then {delay} ms delay)", asked.elapsed().as_millis(), waited.as_millis());
                 if cursor_back > 0 {
                     std::thread::sleep(Duration::from_millis(30));
                     let _ = kb.left(cursor_back);
@@ -598,6 +601,10 @@ fn main() {
         }).unwrap();
     }
 
+    // A popup loaded by an earlier daemon may be an older build: replace it.
+    if poke_resident("quit") {
+        std::thread::sleep(Duration::from_millis(150));
+    }
     if cfg.ui.performance.resident() {
         preload_popup();
     }
