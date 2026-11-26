@@ -135,8 +135,8 @@ pub fn backdrop(ctx: &mut Context, body: &Body) {
                 p.fill(Rect::from_center_size(at(x, y), Vec2::splat(r * 2.0)), Corner::Round(r), Color::white(l * a));
             }
             // A dark hill along the bottom.
-            let hill = Rect::from_center_size(at(0.35, 1.18), vec2(w * 1.9, h * 0.62));
-            p.fill(hill, Corner::Capsule, Color::hex(0x03040A).alpha(0.92 * a));
+            let hill = Rect::from_center_size(at(0.35, 1.26), vec2(w * 1.9, h * 0.5));
+            p.shadow(hill, Corner::Capsule, 40.0, Color::hex(0x03040A).alpha(0.75 * a));
         } else {
             // Soft daylight with pastel glows.
             p.gradient(shape, corner, Color::hex(0xF7F4FF).alpha(a), Color::hex(0xE3ECF8).alpha(a), vec2(0.0, 1.0));
