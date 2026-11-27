@@ -287,6 +287,11 @@ pub fn probe(conn: &Connection) -> Option<&'static str> {
     }
 }
 
+/// Whether the compositor offers a data control protocol (GNOME's does not).
+pub fn has_data_control() -> bool {
+    Connection::connect_to_env().ok().is_some_and(|c| probe(&c).is_some())
+}
+
 /// Runs the watcher on this thread until the connection fails.
 pub fn run(captures: Sender<Capture>, cmds: Commands, limits: Limits, active: ActiveApp) -> Result<(), String> {
     let conn = Connection::connect_to_env().map_err(|e| e.to_string())?;

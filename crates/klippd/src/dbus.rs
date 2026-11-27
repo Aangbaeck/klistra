@@ -83,7 +83,7 @@ pub fn global_shortcut(conn: &Connection, trigger: &str, hooks: Arc<dyn Hooks>) 
     if let Ok(reg) = Proxy::new(conn, PORTAL, PORTAL_PATH, "org.freedesktop.host.portal.Registry") {
         let r: zbus::Result<()> = reg.call("Register", &(APP_ID, HashMap::<&str, Value>::new()));
         if let Err(e) = r {
-            log::debug!("portal registry: {e}");
+            log::warn!("portal registry: {e}");
         }
     }
     let gs = Proxy::new(conn, PORTAL, PORTAL_PATH, "org.freedesktop.portal.GlobalShortcuts").map_err(|e| e.to_string())?;
@@ -102,7 +102,7 @@ pub fn global_shortcut(conn: &Connection, trigger: &str, hooks: Arc<dyn Hooks>) 
     details.insert("preferred_trigger", Value::from(trigger.as_str()));
     let shortcuts = vec![("toggle", details)];
     let bound = portal_request(conn, &gs, "BindShortcuts", "klipp_bind", |o| gs.call_method("BindShortcuts", &(&handle, &shortcuts, "", o)))?;
-    let desc = describe(&bound).unwrap_or_else(|| trigger.clone());
+    let desc = readable_trigger(&describe(&bound).unwrap_or_else(|| trigger.clone()));
     log::info!("global shortcut bound: {desc}");
     hooks.hotkey_bound(desc);
 
@@ -177,4 +177,40 @@ pub fn load_kwin_script(conn: &Connection, follow_mouse: bool, instant_close: bo
     let _: () = scripting.call("start", &()).map_err(|e| e.to_string())?;
     log::info!("KWin script loaded");
     Ok(())
+}
+
+/// GNOME describes a binding as "Press <Super>v"; shows it as "Super+V".
+pub fn readable_trigger(s: &str) -> String {
+    let s = s.trim().strip_prefix("Press ").unwrap_or(s.trim());
+    if !s.contains('<') {
+        return s.to_string();
+    }
+    let mut out = Vec::new();
+    let mut rest = s;
+    while let Some(start) = rest.find('<') {
+        let Some(end) = rest[start..].find('>') else { break };
+        let m = &rest[start + 1..start + end];
+        out.push(match m.to_lowercase().as_str() {
+            "control" | "ctrl" | "primary" => "Ctrl".to_string(),
+            "super" | "logo" | "meta" => "Super".to_string(),
+            "alt" => "Alt".to_string(),
+            "shift" => "Shift".to_string(),
+            other => other.to_string(),
+        });
+        rest = &rest[start + end + 1..];
+    }
+    if !rest.is_empty() {
+        out.push(rest.to_uppercase());
+    }
+    out.join("+")
+}
+
+#[cfg(test)]
+mod trigger_tests {
+    #[test]
+    fn readable() {
+        assert_eq!(super::readable_trigger("Press <Super>v"), "Super+V");
+        assert_eq!(super::readable_trigger("<Control><Alt>v"), "Ctrl+Alt+V");
+        assert_eq!(super::readable_trigger("Meta+V"), "Meta+V");
+    }
 }

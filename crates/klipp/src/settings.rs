@@ -424,7 +424,7 @@ impl SettingsApp {
                 style::row(ui, "Window opacity", |ui| *c |= ui.add(Slider::new(&mut u.window_opacity, 0.3..=1.0).width(180.0)).changed());
             });
             style::row(ui, "Glass tint of controls", |ui| *c |= ui.add(Slider::new(&mut u.frost, 0.0..=1.0).width(180.0)).changed());
-            ui.caption("On KDE Plasma the desktop behind the window is blurred.");
+            ui.caption("On KDE Plasma the desktop behind the window is blurred. Desktops without blur keep the window at least 92% opaque.");
         });
         card(ui, "Size and text", |ui| {
             style::row(ui, "Text size", |ui| *c |= ui.add(Slider::new(&mut u.font_size, 11.0..=20.0).step(1.0).width(180.0)).changed());
@@ -946,7 +946,7 @@ impl App for SettingsApp {
         use rust_glass::input::Key;
         style::apply(ctx, &self.cfg, self.dark);
         ctx.theme.spacing = 8.0;
-        let body = style::Body { glass: self.cfg.ui.window_glass, radius: if self.cfg.ui.window_glass { RADIUS } else { 0.0 }, opacity: self.cfg.ui.window_opacity.max(0.82), look: self.cfg.ui.look.clone() };
+        let body = style::Body { glass: self.cfg.ui.window_glass, radius: if self.cfg.ui.window_glass { RADIUS } else { 0.0 }, opacity: style::no_blur_floor(self.cfg.ui.window_opacity.max(0.82)), look: self.cfg.ui.look.clone() };
         style::backdrop(ctx, &body);
         let close_key = !self.fields.confirm_clear && self.fields.confirm_reset.is_none() && ctx.input.take_key(Key::Escape);
         if close_key || (ctx.input.modifiers.command && ctx.input.take_key(Key::Char('w'))) {

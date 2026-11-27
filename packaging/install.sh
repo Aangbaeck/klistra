@@ -2,6 +2,7 @@
 # Installs klipp for the current user.
 #
 #   ./packaging/install.sh                 build (release) and install to ~/.local
+#                                          (a bundle from bundle.sh has bin/ and installs that)
 #   sudo ./packaging/install.sh --permissions   install the udev rule for /dev/uinput
 #   ./packaging/install.sh --uninstall     remove what the install added
 set -e
@@ -19,7 +20,8 @@ if [ "$1" = "--permissions" ]; then
     echo uinput > /etc/modules-load.d/klipp-uinput.conf
     udevadm control --reload-rules
     udevadm trigger --name-match=uinput 2>/dev/null || udevadm trigger
-    echo "Done. /dev/uinput is now writable for the logged in user (log out and in if klipp still says 'copy only')."
+    echo "Done. /dev/uinput is now writable for the logged in user. Restart klippd to use it: systemctl --user restart klipp.service"
+    echo "(If klipp still says 'copy only', log out and in.)"
     exit 0
 fi
 
@@ -34,12 +36,20 @@ if [ "$1" = "--uninstall" ]; then
 fi
 
 cd "$ROOT"
-cargo build --release
-install -Dm755 target/release/klipp "$BIN/klipp"
-install -Dm755 target/release/klippd "$BIN/klippd"
+if [ -x bin/klipp ] && [ -x bin/klippd ]; then
+    BUILT=bin
+else
+    cargo build --release
+    BUILT=target/release
+fi
+install -Dm755 "$BUILT/klipp" "$BIN/klipp"
+install -Dm755 "$BUILT/klippd" "$BIN/klippd"
 mkdir -p "$SHARE/klipp/assets/emoji/kw"
 cp assets/emoji/kw/*.tsv "$SHARE/klipp/assets/emoji/kw/"
-install -Dm644 packaging/se.klipp.Klipp.desktop "$SHARE/applications/se.klipp.Klipp.desktop"
+# The full path: GNOME's portal looks the app up with the session's PATH,
+# which often lacks ~/.local/bin, and then refuses the shortcut.
+mkdir -p "$SHARE/applications"
+sed "s|^Exec=klipp|Exec=$BIN/klipp|" packaging/se.klipp.Klipp.desktop > "$SHARE/applications/se.klipp.Klipp.desktop"
 install -Dm644 packaging/icons/se.klipp.Klipp.svg "$SHARE/icons/hicolor/scalable/apps/se.klipp.Klipp.svg"
 install -Dm644 packaging/icons/se.klipp.Klipp-symbolic.svg "$SHARE/icons/hicolor/symbolic/apps/se.klipp.Klipp-symbolic.svg"
 gtk-update-icon-cache -q "$SHARE/icons/hicolor" 2>/dev/null || true

@@ -11,6 +11,8 @@ use crate::plugins::Plugin;
 #[derive(Default)]
 pub struct Onboarding {
     pub step: usize,
+    /// GNOME: whether Super+V still opens the notification list (asked once).
+    gnome_v: Option<bool>,
 }
 
 pub enum Done {
@@ -26,6 +28,21 @@ fn kde() -> bool {
 
 fn gnome() -> bool {
     std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default().to_uppercase().contains("GNOME")
+}
+
+const TRAY_KEY: (&str, &str) = ("org.gnome.shell.keybindings", "toggle-message-tray");
+
+/// GNOME binds Super+V to the notification list (with Super+M).
+fn gnome_super_v_taken() -> bool {
+    std::process::Command::new("gsettings")
+        .args(["get", TRAY_KEY.0, TRAY_KEY.1])
+        .output()
+        .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).to_lowercase().contains("<super>v"))
+}
+
+/// Leaves the notification list on Super+M only.
+fn free_gnome_super_v() -> bool {
+    std::process::Command::new("gsettings").args(["set", TRAY_KEY.0, TRAY_KEY.1, "['<Super>m']"]).status().is_ok_and(|s| s.success())
 }
 
 impl Onboarding {
@@ -80,7 +97,18 @@ impl Onboarding {
                             }
                         });
                     } else if gnome() {
-                        ui.secondary("On GNOME, Super+V opens the notification list. Free it under Settings → Keyboard → View and Customize Shortcuts → System, or choose Ctrl+Alt+V below.");
+                        let taken = *self.gnome_v.get_or_insert_with(gnome_super_v_taken);
+                        if taken {
+                            ui.secondary("GNOME opens the notification list with Super+V (and Super+M). klipp can leave it on Super+M only, so Super+V opens klipp. GNOME then asks once to confirm the shortcut.");
+                            ui.horizontal(|ui| {
+                                if ui.add(Button::new("Free Super+V").icon(Icon::Keyboard)).clicked() && free_gnome_super_v() {
+                                    self.gnome_v = Some(false);
+                                    done = Some(Done::RestartDaemon);
+                                }
+                            });
+                        } else {
+                            ui.secondary("GNOME asks once to confirm the shortcut, in a dialog titled Add Keyboard Shortcuts. It can be changed later under Settings → Apps → klipp.");
+                        }
                     }
                     ui.space(6.0);
                     style::row(ui, "Shortcut", |ui| *changed |= ui.add(TextEdit::new(&mut cfg.hotkey.trigger).width(130.0)).changed());
@@ -104,6 +132,7 @@ impl Onboarding {
                     match status.backend.as_str() {
                         "wayland" => ui.label("Clipboard: Wayland data control, works without extra permissions."),
                         "x11" => ui.label("Clipboard: X11."),
+                        "xwayland" => ui.label("Clipboard: through XWayland (this desktop has no Wayland clipboard protocol for managers)."),
                         _ => ui.label("The clipboard watcher is not running. Check `klipp status`."),
                     };
                     for p in &status.problems {

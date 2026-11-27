@@ -77,6 +77,19 @@ fn daemon_binary() -> PathBuf {
 }
 
 fn start_daemon(replace: bool) {
+    // Installed as a user service: restart it there, so systemd keeps
+    // watching it and the session's environment stays with it.
+    let service = std::process::Command::new("systemctl")
+        .args(["--user", "--quiet", "is-enabled", "klipp.service"])
+        .status()
+        .is_ok_and(|s| s.success());
+    if service {
+        let verb = if replace { "restart" } else { "start" };
+        match std::process::Command::new("systemctl").args(["--user", verb, "klipp.service"]).status() {
+            Ok(s) if s.success() => return,
+            r => log::warn!("systemctl --user {verb} klipp.service: {r:?}; starting klippd directly"),
+        }
+    }
     let mut cmd = std::process::Command::new(daemon_binary());
     if replace {
         cmd.arg("--replace");

@@ -82,6 +82,17 @@ pub fn is_dark(cfg: &Config) -> bool {
     }
 }
 
+/// Whether the desktop blurs what is behind the window (KWin does).
+pub fn blur_available() -> bool {
+    std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default().to_uppercase().contains("KDE")
+}
+
+/// Without blur a see-through window shows sharp text from behind, so it
+/// stays mostly opaque.
+pub fn no_blur_floor(opacity: f32) -> f32 {
+    if blur_available() { opacity } else { opacity.max(0.92) }
+}
+
 /// Shape of the window body.
 pub struct Body {
     pub glass: bool,
@@ -93,7 +104,7 @@ pub struct Body {
 impl Body {
     pub fn from(cfg: &Config) -> Body {
         let glass = cfg.ui.window_glass;
-        Body { glass, radius: if glass { cfg.ui.corner_radius.clamp(0.0, 40.0) } else { 0.0 }, opacity: cfg.ui.window_opacity.clamp(0.3, 1.0), look: cfg.ui.look.clone() }
+        Body { glass, radius: if glass { cfg.ui.corner_radius.clamp(0.0, 40.0) } else { 0.0 }, opacity: no_blur_floor(cfg.ui.window_opacity.clamp(0.3, 1.0)), look: cfg.ui.look.clone() }
     }
 }
 

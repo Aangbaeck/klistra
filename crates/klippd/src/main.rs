@@ -729,9 +729,18 @@ fn main() {
         let d = d.clone();
         std::thread::Builder::new().name("clipboard".into()).spawn(move || {
             let active: wayland::ActiveApp = { Arc::new(|| None) };
-            let result = if wayland {
+            // GNOME has no data control protocol; its X11 bridge (XWayland)
+            // still sees every copy, so watch that instead.
+            let xwayland = wayland && std::env::var_os("DISPLAY").is_some() && !wayland::has_data_control();
+            let result = if wayland && !xwayland {
                 *d.backend.lock().unwrap() = "wayland".into();
                 wayland::run(cap_tx.clone(), cmds, limits, active)
+            } else if xwayland {
+                *d.backend.lock().unwrap() = "xwayland".into();
+                log::info!("no data control protocol: watching the clipboard through XWayland");
+                // Key grabs on XWayland only work while an X window has focus,
+                // so the shortcut comes from the portal or the desktop.
+                x11::run(cap_tx, cmds, limits, Vec::new(), Arc::new(|| {}), Arc::new(|_| {}))
             } else {
                 *d.backend.lock().unwrap() = "x11".into();
                 let d2 = d.clone();
