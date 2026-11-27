@@ -15,6 +15,7 @@ and glibc 2.44. The development machine runs Plasma on Ubuntu 26.04, so this is 
 | KWin script | yes | popup at the pointer, kept on screen, no close animation |
 | Tray icon and menu | yes | StatusNotifierItem; icon follows the panel color |
 | Blur | only with the blur effect on | klippd asks KWin; without it the window stays 92% opaque |
+| Emoji tab | yes | COLRv1 font, drawn by klipp (see [fedora-sway.md](fedora-sway.md#emoji)) |
 
 ## Shortcut: Klipper has Meta+V
 

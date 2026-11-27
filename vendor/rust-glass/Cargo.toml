@@ -65,6 +65,15 @@ features = ["derive"]
 [dependencies.cosmic-text]
 version = "0.19"
 
+# klipp fork: COLRv1 color glyphs (Fedora's Noto Color Emoji), which swash
+# does not draw. Both crates are already in the tree through cosmic-text and
+# sctk-adwaita.
+[dependencies.skrifa]
+version = "0.40"
+
+[dependencies.tiny-skia]
+version = "0.11"
+
 [dependencies.log]
 version = "0.4"
 

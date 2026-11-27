@@ -212,6 +212,8 @@ pub struct TextEngine {
     frame: u64,
     full: bool,
     ppp: f32,
+    /// Fonts with COLRv1 glyphs, which swash cannot draw. (klipp fork)
+    colr_fonts: HashMap<fontdb::ID, bool>,
 }
 
 impl Default for TextEngine {
@@ -268,6 +270,7 @@ impl TextEngine {
             frame: 0,
             full: false,
             ppp: 1.0,
+            colr_fonts: HashMap::new(),
         }
     }
 
@@ -418,6 +421,12 @@ impl TextEngine {
         if let Some(e) = self.atlas.get(&k) {
             return e.map(|e| (e, origin));
         }
+        // COLRv1 glyphs first: swash would draw them empty. (klipp fork)
+        if let Some(img) = self.colr_image(&key) {
+            let entry = self.insert(true, img.width, img.height, img.rgba, vec2(img.left as f32, -img.top as f32));
+            self.atlas.insert(k, entry);
+            return entry.map(|e| (e, origin));
+        }
         let entry = self.swash.get_image_uncached(&mut self.fonts, key).and_then(|img| {
             let p = img.placement;
             if p.width == 0 || p.height == 0 {
@@ -432,6 +441,17 @@ impl TextEngine {
         });
         self.atlas.insert(k, entry);
         entry.map(|e| (e, origin))
+    }
+
+    /// The glyph drawn from the font's COLRv1 table, if it has one. (klipp fork)
+    fn colr_image(&mut self, key: &CacheKey) -> Option<crate::colr::ColorImage> {
+        let index = self.fonts.db().face(key.font_id)?.index;
+        let font = self.fonts.get_font(key.font_id, key.font_weight)?;
+        let has = *self.colr_fonts.entry(key.font_id).or_insert_with(|| crate::colr::has_colr_v1(font.data(), index));
+        if !has {
+            return None;
+        }
+        crate::colr::render(font.data(), index, key.glyph_id, f32::from_bits(key.font_size_bits))
     }
 
     /// Icon rasterized at `px` by `px` pixels.

@@ -14,7 +14,7 @@ say where.
 | Popup position | centered (GNOME decides) | at pointer | centered, floating | at pointer | at pointer |
 | Blur | none, window 92% opaque | when KWin's blur effect is on | none | none | yes |
 | Tray | yes (Ubuntu's AppIndicator) | yes | yes (waybar) | yes | yes |
-| Emoji tab | yes | **no** (COLRv1 font) | **no** (COLRv1 font) | yes | yes |
+| Emoji tab | yes | yes (COLRv1, drawn by klipp) | yes (COLRv1, drawn by klipp) | yes | yes |
 
 ## What onboarding does per desktop
 
@@ -28,12 +28,10 @@ say where.
   The portal text and the shortcut field are hidden.
 - **X11**: nothing to do; the shortcut is grabbed directly.
 - **Everywhere**: the permissions step shows whether pasting works and how the clipboard is read.
+  Without any color emoji font the emoji tab is labelled "Emoji" instead of the smiley.
 
 ## Open
 
-- **Emoji on Fedora** (and other systems that ship Noto Color Emoji only as COLRv1): the text
-  renderer cannot draw COLRv1. Either bundle a COLRv0/CBDT emoji font as a fallback, or render
-  COLRv1 (skrifa's color painter).
 - **Terminal paste key on GNOME (Wayland)**: klippd does not know the active window there, so
   terminals get Ctrl+V. GNOME offers no way short of a Shell extension.
 - **Hyprland** is handled in code but was not run in a VM.

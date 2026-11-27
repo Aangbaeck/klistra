@@ -16,7 +16,7 @@ but was not run here.
 | Floating popup | yes | `for_window` rule in the same file |
 | Source app of clips | yes | focused window from `swaymsg -t get_tree` |
 | Tray icon and menu | yes | waybar's tray |
-| Emoji tab | **no** | Fedora's emoji font is COLRv1, which klipp cannot draw yet |
+| Emoji tab | yes, after a fix | Fedora's emoji font is COLRv1; klipp draws it itself |
 
 ## Shortcut
 
@@ -57,10 +57,12 @@ user's sudo asks for a password (empty on the live image).
 
 ## Emoji
 
-Fedora ships Noto Color Emoji only as a COLRv1 font (`Noto-COLRv1.ttf`, since Fedora 39). klipp's
-text renderer (cosmic-text with swash) draws CBDT bitmaps and COLRv0 layers, not COLRv1, so the
-emoji tab and its label are empty. Ubuntu's `fonts-noto-color-emoji` is CBDT and works. This
-affects Fedora KDE as well. Open: bundle a COLRv0 or CBDT emoji font, or render COLRv1.
+Fedora ships Noto Color Emoji only as a COLRv1 font (`Noto-COLRv1.ttf`, since Fedora 39). The text
+renderer (cosmic-text with swash) draws CBDT bitmaps and COLRv0 layers but draws COLRv1 glyphs
+empty, so the emoji tab and its label were blank. klipp's fork of rust-glass now draws COLRv1
+glyphs itself (`vendor/rust-glass/src/colr.rs`, skrifa plus tiny-skia) into the same glyph atlas;
+20 emoji at 96 px take about 10 ms, once per size. Checked against the bitmap font by eye and in
+the emoji tab on this VM. Ubuntu's `fonts-noto-color-emoji` is CBDT and goes through swash as before.
 
 ## Onboarding on Sway
 
@@ -75,3 +77,4 @@ affects Fedora KDE as well. Open: bundle a COLRv0 or CBDT emoji font, or render 
 - No portal request and no "global shortcut" problem on Sway and Hyprland.
 - Onboarding binds Super+V on Sway (and Hyprland for the session) and makes the popup float.
 - Focused window through Sway's IPC or hyprctl: terminals get Ctrl+Shift+V, clips get a source.
+- Emoji drawn from the COLRv1 font (was an empty tab).

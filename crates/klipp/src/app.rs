@@ -688,7 +688,12 @@ impl App for KlippApp {
                     self.tab = tabs[0];
                 }
                 if tabs.len() > 1 {
-                    let titles: Vec<&str> = tabs.iter().filter_map(|id| self.plugins.iter().find(|p| p.id() == *id).map(|p| p.tab_label())).collect();
+                    // Without a color emoji font the smiley would be an empty tab.
+                    let no_emoji_font = ctx.text.emoji == ctx.text.sans;
+                    let titles: Vec<&str> = tabs
+                        .iter()
+                        .filter_map(|id| self.plugins.iter().find(|p| p.id() == *id).map(|p| if no_emoji_font && p.id() == "emoji" { p.title() } else { p.tab_label() }))
+                        .collect();
                     let mut idx = tabs.iter().position(|t| *t == self.tab).unwrap_or(0);
                     region(ctx, "tabs", tabs_r, |ui| {
                         ui.add(Segmented::new(&mut idx, &titles).width(w));
