@@ -154,7 +154,7 @@ fn free_gnome_super_v() -> bool {
 impl Onboarding {
     pub fn show(&mut self, ui: &mut Ui, cfg: &mut Config, plugins: &[Box<dyn Plugin>], status: &Status, changed: &mut bool) -> Option<Done> {
         let mut done = None;
-        let names = ["Plugins", "Shortcut", "Permissions", "Done"];
+        let names = ["Tabs", "Shortcut", "Permissions", "Done"];
         ui.horizontal(|ui| {
             for (i, n) in names.iter().enumerate() {
                 let col = if i == self.step { ui.ctx.theme.accent } else { ui.surface.tertiary() };

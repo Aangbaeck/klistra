@@ -148,7 +148,7 @@ impl Plugin for EmojiPlugin {
         }
         let mut pick = (nav.enter || nav.copy_only).then_some(self.sel).filter(|_| n > 0);
         if n == 0 {
-            style::empty(ui, "No emoji found", "Search covers the languages chosen in Settings → Plugins → Emoji.");
+            style::empty(ui, "No emoji found", "Search covers the languages chosen in Settings → Emoji.");
             return;
         }
         let sel = self.sel;

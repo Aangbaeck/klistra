@@ -54,6 +54,8 @@ pub struct Picker {
     many: Option<(Vec<String>, String)>,
     /// The separator as typed in the Custom field.
     custom_sep: Option<String>,
+    /// A secret is among the texts: the header and the preview stay masked.
+    secret: bool,
 }
 
 pub enum Picked {
@@ -157,10 +159,28 @@ fn text_items(texts: &[String], sep: &str, cfg: &Config) -> Vec<Fmt> {
     items
 }
 
+/// The first characters of a secret, the rest as dots.
+fn mask(t: &str) -> String {
+    let shown: String = t.trim().chars().take(4).collect();
+    format!("{shown}••••••••")
+}
+
 impl Picker {
     pub fn new(text: String, clip: Option<u64>, cfg: &Config) -> Picker {
         let items = text_items(std::slice::from_ref(&text), "", cfg);
-        Picker { text, clip, title: "Paste as", items, sel: 0, show_hidden: false, open: true, image: None, reading: None, many: None, custom_sep: None }
+        Picker { text, clip, title: "Paste as", items, sel: 0, show_hidden: false, open: true, image: None, reading: None, many: None, custom_sep: None, secret: false }
+    }
+
+    /// Masks the texts in the list while it is open.
+    pub fn secret(mut self, on: bool) -> Picker {
+        self.secret = on;
+        if on {
+            self.text = match &self.many {
+                Some((t, _)) => format!("{} clips, one of them a secret", t.len()),
+                None => mask(&self.text),
+            };
+        }
+        self
     }
 
     /// The list for several texts, pasted together.
@@ -168,7 +188,7 @@ impl Picker {
         let sep = klipp_core::config::unescape_separator(&cfg.formats.separator);
         let items = text_items(&texts, &sep, cfg);
         let text = format!("{} clips  ·  {}", texts.len(), texts.first().map(|t| style::clamp_text(t, 1, 40)).unwrap_or_default());
-        Picker { text, clip: None, title: "Paste clips as", items, sel: 0, show_hidden: false, open: true, image: None, reading: None, many: Some((texts, sep)), custom_sep: None }
+        Picker { text, clip: None, title: "Paste clips as", items, sel: 0, show_hidden: false, open: true, image: None, reading: None, many: Some((texts, sep)), custom_sep: None, secret: false }
     }
 
     /// The list for an image: the image itself, or the text in it (read
@@ -216,7 +236,7 @@ impl Picker {
                 default_visible: true,
             },
         ];
-        Picker { text: format!("Image  {size}"), clip: Some(clip.id), title: "Paste image as", items, sel: 0, show_hidden: false, open: true, image, reading, many: None, custom_sep: None }
+        Picker { text: format!("Image  {size}"), clip: Some(clip.id), title: "Paste image as", items, sel: 0, show_hidden: false, open: true, image, reading, many: None, custom_sep: None, secret: false }
     }
 
     /// Visible formats in the saved order, and hidden ones apart (indexes into `items`).
@@ -289,6 +309,7 @@ impl Picker {
         let show_hidden = &mut self.show_hidden;
         let title = self.title;
         let many = self.many.is_some();
+        let secret = self.secret;
         let custom_sep = &mut self.custom_sep;
         let mut sep_changed = false;
         modal(ctx, Id::new("formats"), &mut open, width, |ui| {
@@ -308,6 +329,7 @@ impl Picker {
             let selected_text: String = order
                 .get(sel)
                 .map(|&i| match &items[i].result {
+                    Ok(t) if secret => mask(t),
                     Ok(t) => t.chars().take(20_000).collect(),
                     Err(e) => format!("({e})"),
                 })

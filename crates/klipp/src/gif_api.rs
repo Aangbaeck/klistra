@@ -34,7 +34,7 @@ pub trait Provider: Send + Sync {
 
 pub fn provider(cfg: &GifsPlugin) -> Result<Box<dyn Provider>, String> {
     if cfg.api_key.trim().is_empty() && cfg.base_url.trim().is_empty() {
-        return Err("Add an API key for the GIF provider in Settings → Plugins → GIFs.".into());
+        return Err("Add an API key for the GIF provider in Settings → GIFs.".into());
     }
     let base = |default: &str| if cfg.base_url.trim().is_empty() { default.to_string() } else { cfg.base_url.trim().trim_end_matches('/').to_string() };
     Ok(match cfg.provider.as_str() {

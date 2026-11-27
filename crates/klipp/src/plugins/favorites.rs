@@ -49,7 +49,7 @@ impl Plugin for Favorites {
             let c = &cx.clips[pinned[i]];
             match super::full_text(c, cx.offline) {
                 _ if nav.formats && c.is_image() => cx.actions.push(Action::ImageFormats(Box::new(c.clone()))),
-                Some(t) if nav.formats => cx.actions.push(Action::Formats { text: t, clip: Some(c.id) }),
+                Some(t) if nav.formats => cx.actions.push(Action::Formats { text: t, clip: Some(c.id), secret: false }),
                 _ => cx.actions.push(Action::Paste { content: Content::Clip { id: c.id }, clip: Some(c.id), paste: !nav.copy_only, cursor_back: 0 }),
             }
         }

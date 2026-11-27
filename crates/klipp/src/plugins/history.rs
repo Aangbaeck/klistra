@@ -111,9 +111,10 @@ impl History {
 
     /// Texts of the picked clips in the order picked, and how many have no
     /// text (pictures not read).
-    fn marked_texts(&self, cx: &Cx, pool: &[klipp_core::Clip]) -> (Vec<String>, usize) {
+    fn marked_texts(&self, cx: &Cx, pool: &[klipp_core::Clip]) -> (Vec<String>, usize, bool) {
         let mut texts = Vec::new();
         let mut missing = 0;
+        let mut secret = false;
         for id in &self.marked {
             let clip = pool.iter().chain(cx.clips.iter()).find(|c| c.id == *id).cloned().or_else(|| {
                 match klipp_core::ipc::send(&klipp_core::ipc::Request::Get { id: *id }) {
@@ -121,17 +122,18 @@ impl History {
                     _ => None,
                 }
             });
+            secret |= clip.as_ref().is_some_and(|c| c.secret.is_some());
             match clip.as_ref().and_then(|c| super::full_text(c, cx.offline)) {
                 Some(t) => texts.push(t),
                 None => missing += 1,
             }
         }
-        (texts, missing)
+        (texts, missing, secret)
     }
 
     /// Enter or Shift+Enter with several clips picked.
     fn activate_marked(&mut self, cx: &mut Cx, pool: &[klipp_core::Clip], formats: bool) {
-        let (texts, missing) = self.marked_texts(cx, pool);
+        let (texts, missing, secret) = self.marked_texts(cx, pool);
         if texts.is_empty() {
             cx.actions.push(Action::Toast("None of the picked clips has text".into()));
             return;
@@ -142,7 +144,7 @@ impl History {
                 cx.actions.push(Action::Toast(format!("{what} no text to format")));
                 return;
             }
-            cx.actions.push(Action::FormatsMany(texts));
+            cx.actions.push(Action::FormatsMany(texts, secret));
             return;
         }
         if missing > 0 {
@@ -162,7 +164,7 @@ impl History {
                     return;
                 }
                 if formats && let Some(t) = super::full_text(c, cx.offline) {
-                    cx.actions.push(Action::Formats { text: t, clip: Some(c.id) });
+                    cx.actions.push(Action::Formats { text: t, clip: Some(c.id), secret: c.secret.is_some() });
                     return;
                 }
                 cx.actions.push(Action::Paste { content: Content::Clip { id: c.id }, clip: Some(c.id), paste: !cx.nav.copy_only, cursor_back: 0 });
@@ -171,7 +173,7 @@ impl History {
                 let t = cx.cfg.plugins.templates.items[i].body.clone();
                 let e = templates::expand(&t, &cx.latest_text());
                 if formats {
-                    cx.actions.push(Action::Formats { text: e.text, clip: None });
+                    cx.actions.push(Action::Formats { text: e.text, clip: None, secret: false });
                 } else {
                     cx.paste_text(e.text, e.cursor_back);
                 }
@@ -377,7 +379,7 @@ impl Plugin for History {
                 let has_text = clip.text().is_some() || clip.ocr.as_deref().is_some_and(|o| !o.is_empty());
                 if has_text && ui.add(MenuItem::new("Paste as…").icon(Icon::ChevronRight).shortcut("Shift+Enter")).clicked() {
                     if let Some(t) = super::full_text(clip, cx.offline) {
-                        cx.actions.push(Action::Formats { text: t, clip: Some(clip.id) });
+                        cx.actions.push(Action::Formats { text: t, clip: Some(clip.id), secret: clip.secret.is_some() });
                     }
                     close = true;
                 }

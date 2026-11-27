@@ -25,9 +25,11 @@ use crate::thumbs::Images;
 pub enum Action {
     Paste { content: Content, clip: Option<u64>, paste: bool, cursor_back: usize },
     /// Open the Shift+Enter list of formats for this text.
-    Formats { text: String, clip: Option<u64> },
+    /// `secret`: shown masked in the list.
+    Formats { text: String, clip: Option<u64>, secret: bool },
     /// Open the Shift+Enter list for several texts at once.
-    FormatsMany(Vec<String>),
+    /// The texts, and whether any of them is a secret.
+    FormatsMany(Vec<String>, bool),
     /// Open the Shift+Enter list for an image clip.
     ImageFormats(Box<Clip>),
     Pin(u64, bool),

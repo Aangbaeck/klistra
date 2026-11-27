@@ -168,7 +168,7 @@ impl SettingsApp {
                 picked = Some(GENERAL[sel].0);
             }
             ui.space(10.0);
-            ui.caption("PLUGINS");
+            ui.caption("TABS");
             let items: Vec<(Icon, &str)> = titles.iter().map(|(id, t)| (plugin_icon(id), *t)).collect();
             let mut sel = titles.iter().position(|(id, _)| Page::Plugin(id) == page).unwrap_or(usize::MAX);
             if nav_list(ui, &mut sel, &items) && sel < titles.len() {

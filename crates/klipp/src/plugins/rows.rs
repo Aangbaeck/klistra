@@ -85,7 +85,7 @@ pub fn clip_row(ui: &mut Ui, cfg: &Config, images: &mut Images, data_dir: &std::
     if secret {
         // Kept for a while only: a lock instead of the star, delete on hover.
         let lock = icon_rect(1);
-        ui.painter().icon(if show_icons { lock.center() } else { icon_rect(0).center() }, 15.0, Icon::Eye, Color::ORANGE);
+        ui.painter().icon(if show_icons { lock.center() } else { icon_rect(0).center() }, 15.0, Icon::Lock, Color::ORANGE);
         if show_icons {
             let del_r = icon_rect(0);
             let del = ui.interact(id.with("del"), del_r, Sense::Click);

@@ -524,8 +524,8 @@ impl KlippApp {
         if self.offline {
             for a in std::mem::take(&mut self.actions) {
                 match a {
-                    Action::Formats { text, clip } => self.picker = Some(Picker::new(text, clip, &self.cfg)),
-                    Action::FormatsMany(texts) => self.picker = Some(Picker::new_many(texts, &self.cfg)),
+                    Action::Formats { text, clip, secret } => self.picker = Some(Picker::new(text, clip, &self.cfg).secret(secret)),
+                    Action::FormatsMany(texts, secret) => self.picker = Some(Picker::new_many(texts, &self.cfg).secret(secret)),
                     Action::ImageFormats(c) => self.picker = Some(Picker::for_image(&c, &self.data_dir, None)),
                     _ => {}
                 }
@@ -570,8 +570,8 @@ impl KlippApp {
                     _ => ctx.toast(Some(Icon::Warning), "klippd is not running"),
                     }
                 }
-                Action::Formats { text, clip } => self.picker = Some(Picker::new(text, clip, &self.cfg)),
-                Action::FormatsMany(texts) => self.picker = Some(Picker::new_many(texts, &self.cfg)),
+                Action::Formats { text, clip, secret } => self.picker = Some(Picker::new(text, clip, &self.cfg).secret(secret)),
+                Action::FormatsMany(texts, secret) => self.picker = Some(Picker::new_many(texts, &self.cfg).secret(secret)),
                 Action::ImageFormats(c) => self.picker = Some(Picker::for_image(&c, &self.data_dir, ctx.waker.clone())),
                 Action::PasteOcr(id, paste) => match ipc::send(&Request::PasteOcr { id, paste }) {
                     Ok(Reply::Ok) => self.close(ctx),

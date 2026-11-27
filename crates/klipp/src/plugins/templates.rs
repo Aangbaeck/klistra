@@ -56,7 +56,7 @@ impl Plugin for Templates {
         }
         let mut pick = (nav.enter || nav.formats || nav.copy_only).then_some(self.sel).filter(|_| n > 0);
         if n == 0 {
-            style::empty(ui, "No templates", "Add templates in Settings → Plugins → Templates.");
+            style::empty(ui, "No templates", "Add templates in Settings → Templates.");
             return;
         }
         let clip = cx.latest_text();
@@ -91,7 +91,7 @@ impl Plugin for Templates {
             self.sel = i;
             let e = templates::expand(&cx.cfg.plugins.templates.items[list[i]].body, &clip);
             if nav.formats {
-                cx.actions.push(Action::Formats { text: e.text, clip: None });
+                cx.actions.push(Action::Formats { text: e.text, clip: None, secret: false });
             } else {
                 cx.paste_text(e.text, e.cursor_back);
             }
