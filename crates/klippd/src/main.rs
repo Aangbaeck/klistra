@@ -6,6 +6,7 @@
 
 mod clipboard;
 mod dbus;
+mod focused;
 mod kde;
 mod ocr;
 mod tray;
@@ -153,7 +154,7 @@ impl Daemon {
         log::debug!("clip offered as {:?}", c.mimes);
         // Lock order: `active` is never held while taking `inner`.
         let active = self.active.lock().unwrap().clone();
-        let source = c.source.or(active);
+        let source = c.source.or(active).or_else(focused::focused_app);
         let mut g = self.inner.lock().unwrap();
         let inner = &mut *g;
         if inner.paused {
@@ -298,7 +299,7 @@ impl Daemon {
             }
             let waited = asked.elapsed();
             std::thread::sleep(Duration::from_millis(delay));
-            let active = me.active.lock().unwrap().clone();
+            let active = me.active.lock().unwrap().clone().or_else(focused::focused_app);
             let terminal = active.is_some_and(|a| me.inner.lock().unwrap().cfg.is_terminal(&a));
             let key = if terminal && key == PasteKey::CtrlV { PasteKey::CtrlShiftV } else { key };
             let mut kb = me.keyboard.lock().unwrap();
@@ -709,7 +710,18 @@ fn main() {
             if cfg.ui.tray_icon && let Err(e) = tray::start(&conn, Arc::new(TrayActions(d.clone()))) {
                 log::warn!("tray icon: {e}");
             }
-            if wayland && cfg.hotkey.use_portal {
+            // Sway and Hyprland bind keys in their own config and have no
+            // shortcut portal; the onboarding adds the binding there.
+            let own_config = if std::env::var_os("SWAYSOCK").is_some() {
+                Some("Sway")
+            } else if std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_some() {
+                Some("Hyprland")
+            } else {
+                None
+            };
+            if let Some(wm) = own_config {
+                *d.hotkey.lock().unwrap() = format!("set in {wm}'s config");
+            } else if wayland && cfg.hotkey.use_portal {
                 let d2 = d.clone();
                 let trigger = cfg.hotkey.trigger.clone();
                 let portal_conn = conn.clone();

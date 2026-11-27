@@ -13,6 +13,8 @@ pub struct Onboarding {
     pub step: usize,
     /// GNOME: whether Super+V still opens the notification list (asked once).
     gnome_v: Option<bool>,
+    /// Result of binding the shortcut on Sway or Hyprland.
+    note: Option<String>,
 }
 
 pub enum Done {
@@ -28,6 +30,52 @@ fn kde() -> bool {
 
 fn gnome() -> bool {
     std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default().to_uppercase().contains("GNOME")
+}
+
+fn sway() -> bool {
+    std::env::var_os("SWAYSOCK").is_some()
+}
+
+fn hyprland() -> bool {
+    std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_some()
+}
+
+fn klipp_path() -> String {
+    std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|_| "klipp".into())
+}
+
+/// Sway's config file for klipp's binding, read through the config.d
+/// include most distributions' sway configs have.
+fn sway_conf() -> std::path::PathBuf {
+    let base = std::env::var_os("XDG_CONFIG_HOME").map(std::path::PathBuf::from).unwrap_or_else(|| std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default()).join(".config"));
+    base.join("sway/config.d/60-klipp.conf")
+}
+
+/// Whether the running sway config includes ~/.config/sway/config.d.
+fn sway_reads_config_d() -> bool {
+    std::process::Command::new("swaymsg")
+        .args(["-t", "get_config", "-r"])
+        .output()
+        .ok()
+        .and_then(|o| serde_json::from_slice::<serde_json::Value>(&o.stdout).ok())
+        .and_then(|v| v.get("config").and_then(|c| c.as_str()).map(|c| c.contains("sway/config.d")))
+        .unwrap_or(false)
+}
+
+/// Binds Super+V now, and in config.d when sway reads it. True if the
+/// binding is kept across restarts.
+fn bind_sway() -> bool {
+    let line = format!("bindsym Mod4+v exec {} toggle", klipp_path());
+    let _ = std::process::Command::new("swaymsg").arg(&line).output();
+    if !sway_reads_config_d() {
+        return false;
+    }
+    let f = sway_conf();
+    let _ = std::fs::create_dir_all(f.parent().unwrap());
+    // klipp's windows float without a border, like on other desktops.
+    let rules = "for_window [app_id=\"^klipp\"] floating enable, border none\n";
+    let _ = std::process::Command::new("swaymsg").arg(rules.trim()).output();
+    std::fs::write(&f, format!("# Added by klipp: Super+V opens the clipboard history; its windows float.\n{line}\n{rules}")).is_ok()
 }
 
 const TRAY_KEY: (&str, &str) = ("org.gnome.shell.keybindings", "toggle-message-tray");
@@ -83,7 +131,10 @@ impl Onboarding {
                 }
                 1 => {
                     ui.heading("Shortcut");
-                    if status.hotkey.is_empty() {
+                    // Sway and Hyprland bind keys in their own config: no portal.
+                    let own_config = sway() || hyprland();
+                    if own_config {
+                    } else if status.hotkey.is_empty() {
                         ui.label(&format!("klipp asks the desktop for {} when the daemon starts. On Wayland the desktop shows a dialog to confirm it.", cfg.hotkey.trigger));
                     } else {
                         ui.label(&format!("The shortcut is active: {}.", status.hotkey));
@@ -96,6 +147,36 @@ impl Onboarding {
                                 let _ = std::process::Command::new("systemsettings").arg("kcm_keys").spawn();
                             }
                         });
+                    } else if sway() {
+                        if sway_conf().exists() {
+                            ui.label("Super+V opens klipp (in ~/.config/sway/config.d/60-klipp.conf).");
+                        } else {
+                            ui.secondary("Sway has no shortcut service for apps; the key is bound in Sway's config. klipp can add Super+V for you.");
+                            ui.horizontal(|ui| {
+                                if ui.add(Button::new("Add Super+V to Sway").icon(Icon::Keyboard)).clicked() {
+                                    self.note = Some(if bind_sway() {
+                                        "Done: Super+V works now and after a restart.".into()
+                                    } else {
+                                        format!("Super+V works until Sway restarts. To keep it, add to ~/.config/sway/config:\nbindsym $mod+v exec {} toggle", klipp_path())
+                                    });
+                                }
+                            });
+                        }
+                        if let Some(n) = &self.note {
+                            ui.caption(n);
+                        }
+                    } else if hyprland() {
+                        ui.secondary("Hyprland binds keys in its config. Add this line to ~/.config/hypr/hyprland.conf:");
+                        ui.text_with(&format!("bind = SUPER, V, exec, {} toggle", klipp_path()), TextStyle::new(ui.ctx.theme.caption).mono(), ui.surface.text());
+                        ui.horizontal(|ui| {
+                            if ui.add(Button::new("Bind it now").icon(Icon::Keyboard)).clicked() {
+                                let _ = std::process::Command::new("hyprctl").args(["keyword", "bind", &format!("SUPER,V,exec,{} toggle", klipp_path())]).output();
+                                self.note = Some("Super+V works until Hyprland restarts; the line above keeps it.".into());
+                            }
+                        });
+                        if let Some(n) = &self.note {
+                            ui.caption(n);
+                        }
                     } else if gnome() {
                         let taken = *self.gnome_v.get_or_insert_with(gnome_super_v_taken);
                         if taken {
@@ -110,11 +191,13 @@ impl Onboarding {
                             ui.secondary("GNOME asks once to confirm the shortcut, in a dialog titled Add Keyboard Shortcuts. It can be changed later under Settings → Apps → klipp.");
                         }
                     }
-                    ui.space(6.0);
-                    style::row(ui, "Shortcut", |ui| *changed |= ui.add(TextEdit::new(&mut cfg.hotkey.trigger).width(130.0)).changed());
-                    ui.caption("If no shortcut works, bind the command `klipp toggle` to a key in the system settings. It always works.");
-                    if ui.add(Button::new("Restart klippd to apply").icon(Icon::Flash)).clicked() {
-                        done = Some(Done::RestartDaemon);
+                    if !own_config {
+                        ui.space(6.0);
+                        style::row(ui, "Shortcut", |ui| *changed |= ui.add(TextEdit::new(&mut cfg.hotkey.trigger).width(130.0)).changed());
+                        ui.caption("If no shortcut works, bind the command `klipp toggle` to a key in the system settings. It always works.");
+                        if ui.add(Button::new("Restart klippd to apply").icon(Icon::Flash)).clicked() {
+                            done = Some(Done::RestartDaemon);
+                        }
                     }
                 }
                 2 => {
