@@ -990,6 +990,18 @@ pub fn capture(dir: &std::path::Path, dark: bool) -> Result<(), String> {
     shot("emoji", &|a| a.tab = "emoji", &[])?;
     shot("emoji-search", &|a| a.tab = "emoji", &[vec![Event::Text("hjärta".into())]])?;
     shot("gifs", &|a| a.tab = "gifs", &[])?;
+    shot("symbols", &|a| {
+        a.cfg.plugins.symbols.enabled = true;
+        a.tab = "symbols";
+    }, &[])?;
+    shot("kaomoji", &|a| {
+        a.cfg.plugins.kaomoji.enabled = true;
+        a.tab = "kaomoji";
+    }, &[])?;
+    shot("cjk", &|a| {
+        a.cfg.plugins.cjk.enabled = true;
+        a.tab = "cjk";
+    }, &[])?;
     // Each theme, on the history.
     for t in crate::themes::THEMES {
         let id = t.id;

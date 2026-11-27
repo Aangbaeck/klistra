@@ -363,7 +363,7 @@ impl Default for Ui {
 }
 
 /// Ids of the built in plugins, in their default tab order.
-pub const PLUGIN_IDS: &[&str] = &["history", "favorites", "templates", "emoji", "gifs"];
+pub const PLUGIN_IDS: &[&str] = &["history", "favorites", "templates", "emoji", "gifs", "symbols", "kaomoji", "emoticons", "cjk"];
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
@@ -377,6 +377,18 @@ pub struct Plugins {
     pub templates: TemplatesPlugin,
     pub emoji: EmojiPlugin,
     pub gifs: GifsPlugin,
+    /// Character tabs, off until chosen in the setup guide or the settings.
+    pub symbols: CharTab,
+    pub kaomoji: CharTab,
+    pub emoticons: CharTab,
+    pub cjk: CharTab,
+}
+
+/// A tab of characters to paste (symbols, kaomoji, emoticons, CJK).
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct CharTab {
+    pub enabled: bool,
 }
 
 impl Default for Plugins {
@@ -389,6 +401,10 @@ impl Default for Plugins {
             templates: TemplatesPlugin::default(),
             emoji: EmojiPlugin::default(),
             gifs: GifsPlugin::default(),
+            symbols: CharTab::default(),
+            kaomoji: CharTab::default(),
+            emoticons: CharTab::default(),
+            cjk: CharTab::default(),
         }
     }
 }
@@ -414,6 +430,10 @@ impl Plugins {
             "templates" => self.templates.enabled,
             "emoji" => self.emoji.enabled,
             "gifs" => self.gifs.enabled,
+            "symbols" => self.symbols.enabled,
+            "kaomoji" => self.kaomoji.enabled,
+            "emoticons" => self.emoticons.enabled,
+            "cjk" => self.cjk.enabled,
             _ => false,
         }
     }
@@ -424,6 +444,10 @@ impl Plugins {
             "templates" => self.templates.enabled = on,
             "emoji" => self.emoji.enabled = on,
             "gifs" => self.gifs.enabled = on,
+            "symbols" => self.symbols.enabled = on,
+            "kaomoji" => self.kaomoji.enabled = on,
+            "emoticons" => self.emoticons.enabled = on,
+            "cjk" => self.cjk.enabled = on,
             _ => {}
         }
     }

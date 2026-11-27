@@ -2,6 +2,8 @@
 //! keys the app hands it, asks the app to paste through actions, and draws
 //! its own section in the settings.
 
+mod chars;
+mod chars_data;
 mod emoji;
 mod favorites;
 mod gifs;
@@ -147,6 +149,10 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::new(templates::Templates::default()),
         Box::new(emoji::EmojiPlugin::default()),
         Box::new(gifs::Gifs::default()),
+        Box::new(chars::Chars::symbols()),
+        Box::new(chars::Chars::kaomoji()),
+        Box::new(chars::Chars::emoticons()),
+        Box::new(chars::Chars::cjk()),
     ]
 }
 

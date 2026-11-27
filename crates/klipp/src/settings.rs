@@ -38,7 +38,9 @@ fn plugin_icon(id: &str) -> Icon {
         "history" => Icon::Copy,
         "favorites" => Icon::Star,
         "templates" => Icon::Layers,
-        "emoji" => Icon::Smile,
+        "emoji" | "kaomoji" | "emoticons" => Icon::Smile,
+        "symbols" => Icon::Grid,
+        "cjk" => Icon::Pencil,
         _ => Icon::Play,
     }
 }
@@ -145,7 +147,8 @@ impl SettingsApp {
 
     fn sidebar(&mut self, ctx: &mut Context, r: Rect, quick: &mut bool) {
         let page = self.page;
-        let order = self.cfg.plugins.ordered();
+        // Plugins that are on; the others are turned on under General → Tabs.
+        let order: Vec<&'static str> = self.cfg.plugins.ordered().into_iter().filter(|id| self.cfg.plugins.enabled(id) || Page::Plugin(id) == self.page).collect();
         let titles: Vec<(&'static str, &'static str)> =
             order.iter().filter_map(|id| self.plugins.iter().find(|p| p.id() == *id).map(|p| (*id, p.title()))).collect();
         let mut picked = None;
