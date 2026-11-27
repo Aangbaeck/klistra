@@ -114,31 +114,47 @@ impl Plugin for EmojiPlugin {
         let line_of = |sel: usize| lines.iter().position(|l| matches!(l, Line::Cells(a, b) if sel >= *a && sel < *b)).unwrap_or(0);
         let stride = cell + ui.spacing;
 
-        // Jump bar with one emoji per group.
+        // Jump bar: one emoji per group, in a bar of its own, the group in
+        // view marked.
         if words.is_empty() {
-            let bar_h = 34.0;
+            let bar_h = 36.0;
             let r = ui.alloc(vec2(w, bar_h));
+            let dark = ui.ctx.theme.dark;
+            ui.painter().fill(r, Corner::Capsule, if dark { Color::white(0.06) } else { Color::black(0.05) });
+            let off = scroll_offset(ui, "emoji").y;
+            let current = lines
+                .iter()
+                .enumerate()
+                .filter_map(|(li, l)| match l {
+                    Line::Header(g) if *g != RECENT && li as f32 * stride <= off + stride * 0.5 => Some(*g),
+                    _ => None,
+                })
+                .last();
             let bw = w / GROUPS.len() as f32;
             for (g, (name, ch)) in GROUPS.iter().enumerate() {
                 let br = Rect::from_min_size(vec2(r.min.x + bw * g as f32, r.min.y), vec2(bw, bar_h));
                 let resp = ui.interact(ui.make_id(("jump", g)), br, Sense::Click);
-                if resp.hovered {
-                    let f = ui.surface.fill();
-                    ui.painter().fill(br.shrink(2.0), Corner::Radius(8.0), f);
+                let on = current == Some(g);
+                if on || resp.hovered {
+                    let f = if on { ui.ctx.theme.accent.alpha(if dark { 0.30 } else { 0.18 }) } else { ui.surface.fill() };
+                    ui.painter().fill(br.shrink(3.0), Corner::Capsule, f);
                 }
-                let l = ui.layout_text(ch, &TextStyle::new(18.0).emoji());
-                ui.painter().text_centered(br, &l, Color::WHITE, 1.0);
+                let l = ui.layout_text(ch, &TextStyle::new(17.0).emoji());
+                ui.painter().text_centered(br, &l, Color::WHITE.alpha(if on || resp.hovered { 1.0 } else { 0.75 }), 1.0);
+                if resp.hovered {
+                    tooltip(ui.ctx, resp.id, br, name);
+                }
                 if resp.clicked
                     && let Some(li) = lines.iter().position(|l| matches!(l, Line::Header(x) if *x == g))
                 {
-                    let off = scroll_offset(ui, "emoji");
-                    set_scroll_offset(ui, "emoji", vec2(off.x, li as f32 * stride));
+                    let o = scroll_offset(ui, "emoji");
+                    set_scroll_offset(ui, "emoji", vec2(o.x, li as f32 * stride));
                     if let Some(Line::Cells(a, _)) = lines.get(li + 1) {
                         self.sel = *a;
                     }
                 }
-                let _ = name;
             }
+            ui.space(4.0);
         }
 
         let footer = 30.0;
