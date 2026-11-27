@@ -256,6 +256,10 @@ impl Plugin for History {
             keep_visible(ui, "history", self.sel, stride, view);
         }
         self.sel = self.sel.min(n.saturating_sub(1));
+        // Up/Down without Shift starts over with one row.
+        if nav.moved() && !nav.extend {
+            self.marked.clear();
+        }
         // Shift+Up/Down picks the rows passed over; going back drops them again.
         if nav.extend && self.sel != before {
             let clip_id = |k: usize| match items.get(k) {

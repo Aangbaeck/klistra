@@ -338,6 +338,14 @@ impl KlippApp {
         self.closing = false;
         self.first = true;
         self.opened_at = None;
+        self.clear_marks();
+    }
+
+    /// Drops clips picked with Shift in every tab.
+    fn clear_marks(&mut self) {
+        for p in &mut self.plugins {
+            p.clear_selection();
+        }
     }
 
     /// Takes the keys the app handles before the search field sees them.
@@ -668,6 +676,10 @@ impl App for KlippApp {
         // Close when focus has gone elsewhere: not on a short loss, which X11
         // window managers cause while the shortcut's key grab ends, and not
         // in the first moments after opening.
+        if !ctx.input.focused && self.had_focus {
+            // Minimized or left: a Shift selection does not outlive it.
+            self.clear_marks();
+        }
         if ctx.input.focused {
             self.had_focus = true;
             self.blur_since = None;
