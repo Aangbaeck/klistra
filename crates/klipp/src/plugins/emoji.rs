@@ -301,12 +301,32 @@ impl Plugin for EmojiPlugin {
             e.languages = order;
         }
         ui.space(8.0);
-        let labels = ["None", "🏻", "🏼", "🏽", "🏾", "🏿"];
-        let mut tone = SkinTone::ALL.iter().position(|t| *t == e.skin_tone).unwrap_or(0);
-        style::segmented_row(ui, "Skin tone", 300.0, |ui| {
-            if ui.add(Segmented::new(&mut tone, &labels).width(300.0)).changed() {
-                e.skin_tone = SkinTone::ALL[tone];
-                changed = true;
+        // A hand in each tone, in full colour; the bare tone marks draw as
+        // pale squares. The chosen one sits on the accent.
+        let labels = ["👋", "👋🏻", "👋🏼", "👋🏽", "👋🏾", "👋🏿"];
+        let tips = ["No skin tone (yellow)", "Light", "Medium-light", "Medium", "Medium-dark", "Dark"];
+        let tone = SkinTone::ALL.iter().position(|t| *t == e.skin_tone).unwrap_or(0);
+        style::row(ui, "Skin tone", |ui| {
+            for (k, l) in labels.iter().enumerate() {
+                let r = ui.alloc(vec2(36.0, 36.0));
+                let resp = ui.interact(ui.make_id(("tone", k)), r, Sense::Click);
+                if k == tone {
+                    let a = ui.ctx.theme.accent;
+                    ui.painter().fill(r, Corner::Radius(10.0), a.alpha(0.22));
+                    ui.painter().stroke(r, Corner::Radius(10.0), 2.0, a);
+                } else if resp.hovered {
+                    let f = ui.surface.fill();
+                    ui.painter().fill(r, Corner::Radius(10.0), f);
+                }
+                let t = ui.layout_text(l, &TextStyle::new(20.0).emoji());
+                ui.painter().text_centered(r, &t, Color::WHITE, 1.0);
+                if resp.hovered {
+                    tooltip(ui.ctx, resp.id, r, tips[k]);
+                }
+                if resp.clicked {
+                    e.skin_tone = SkinTone::ALL[k];
+                    changed = true;
+                }
             }
         });
         style::row(ui, "Cell size", |ui| {

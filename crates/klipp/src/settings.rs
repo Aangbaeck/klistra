@@ -145,7 +145,7 @@ impl SettingsApp {
         self.dark = style::is_dark(&self.cfg);
     }
 
-    fn sidebar(&mut self, ctx: &mut Context, r: Rect, quick: &mut bool) {
+    fn sidebar(&mut self, ctx: &mut Context, r: Rect) {
         let page = self.page;
         // Plugins that are on; the others are turned on under General → Tabs.
         let order: Vec<&'static str> = self.cfg.plugins.ordered().into_iter().filter(|id| self.cfg.plugins.enabled(id) || Page::Plugin(id) == self.page).collect();
@@ -173,23 +173,6 @@ impl SettingsApp {
             let mut sel = titles.iter().position(|(id, _)| Page::Plugin(id) == page).unwrap_or(usize::MAX);
             if nav_list(ui, &mut sel, &items) && sel < titles.len() {
                 picked = Some(Page::Plugin(titles[sel].0));
-            }
-            // Quick look controls at the bottom, as in the rust-glass showcase.
-            let bottom = ui.available_height() - 104.0;
-            {
-                ui.space(bottom.max(6.0));
-                ui.separator();
-                ui.caption("Glass: clear to tinted");
-                if ui.add(Slider::new(&mut self.cfg.ui.frost, 0.0..=1.0)).changed() {
-                    *quick = true;
-                }
-                let themes = [ThemeMode::Auto, ThemeMode::Light, ThemeMode::Dark];
-                let mut t = themes.iter().position(|x| *x == self.cfg.ui.theme).unwrap_or(0);
-                let w = ui.available_width();
-                if ui.add(Segmented::new(&mut t, &["Auto", "Light", "Dark"]).width(w)).changed() {
-                    self.cfg.ui.theme = themes[t];
-                    *quick = true;
-                }
             }
         });
         if let Some(p) = picked {
@@ -1016,15 +999,11 @@ impl App for SettingsApp {
                 ui.painter().line(grip.max - vec2(o, 2.0), grip.max - vec2(2.0, o), 1.4, tc);
             }
         });
-        let changed_quick = {
-            let mut q = false;
-            let side = rect(SIDE.x, SIDE.x, SIDE.y, s.height() - 2.0 * SIDE.x);
-            self.sidebar(ctx, side, &mut q);
-            q
-        };
+        let side = rect(SIDE.x, SIDE.x, SIDE.y, s.height() - 2.0 * SIDE.x);
+        self.sidebar(ctx, side);
         let content = Rect { min: vec2(content_x, style::TITLE_BAND + 6.0), max: vec2(s.max.x - 10.0, s.max.y - 26.0) };
         let changed = region(ctx, ("settings", format!("{:?}", self.page)), content, |ui| self.content(ui));
-        if changed || changed_quick {
+        if changed {
             self.dirty = true;
         }
 

@@ -493,11 +493,8 @@ impl KlippApp {
                     if ui.icon_button(Icon::Gear).tip(ui, "Settings (Ctrl+,)").clicked() {
                         to_settings = true;
                     }
-                } else {
-                    if ui.add(Button::new("Back").icon(Icon::ChevronLeft).plain()).clicked() {
-                        to_settings = true;
-                    }
                 }
+                // The setup guide has its own Back and Skip.
             });
         });
         if to_settings {

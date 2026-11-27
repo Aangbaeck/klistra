@@ -196,10 +196,10 @@ pub fn chrome(ctx: &mut Context, resizable: bool) {
             return;
         }
     }
-    if ctx.pointer_on_background() {
-        if p.y - s.min.y < TITLE_BAND + 8.0 {
-            ctx.cursor = Cursor::Move;
-        }
+    // Only the top band moves the window; a press elsewhere on the
+    // background does nothing.
+    if ctx.pointer_on_background() && p.y - s.min.y < TITLE_BAND + 8.0 {
+        ctx.cursor = Cursor::Move;
         if ctx.input.pressed {
             ctx.drag_window();
         }
