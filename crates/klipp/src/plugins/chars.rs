@@ -72,6 +72,7 @@ impl Plugin for Chars {
     fn show(&mut self, ui: &mut Ui, cx: &mut Cx) {
         if cx.query_changed {
             self.sel = 0;
+            rust_glass::widgets::scroll::set_scroll_offset(ui, self.id, Vec2::ZERO);
         }
         let words = search::words(cx.query);
         let fuzzy = cx.cfg.plugins.history.fuzzy_search;
@@ -118,6 +119,7 @@ impl Plugin for Chars {
                 .enumerate()
                 .filter_map(|(i, e)| search::score(&format!("{} {} {}", e.1, e.2, e.0).to_lowercase(), &words, fuzzy).map(|s| (s, i)))
                 .collect();
+            search::prefer_exact(&mut scored, &words);
             scored.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
             push(&mut shown, &mut lines, scored.into_iter().map(|s| s.1).collect());
         }

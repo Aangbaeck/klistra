@@ -1000,6 +1000,9 @@ pub fn capture(dir: &std::path::Path, dark: bool) -> Result<(), String> {
     shot("templates", &|a| a.tab = "templates", &[])?;
     shot("emoji", &|a| a.tab = "emoji", &[])?;
     shot("emoji-search", &|a| a.tab = "emoji", &[vec![Event::Text("hjärta".into())]])?;
+    // Jump to the food group, then search: the results start at the top.
+    let jump = vec2(180.0, 137.0);
+    shot("emoji-jump-search", &|a| a.tab = "emoji", &[vec![Event::PointerMoved(jump)], vec![Event::PointerDown], vec![Event::PointerUp], vec![], vec![], vec![Event::Text("bear".into())]])?;
     shot("gifs", &|a| a.tab = "gifs", &[])?;
     shot("symbols", &|a| {
         a.cfg.plugins.symbols.enabled = true;

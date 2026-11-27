@@ -60,7 +60,9 @@ impl Plugin for EmojiPlugin {
 
     fn show(&mut self, ui: &mut Ui, cx: &mut Cx) {
         if cx.query_changed {
+            // Results start at the top, also after a jump to a group.
             self.sel = 0;
+            set_scroll_offset(ui, "emoji", Vec2::ZERO);
         }
         let ecfg = cx.cfg.plugins.emoji.clone();
         let words = search::words(cx.query);
@@ -102,6 +104,7 @@ impl Plugin for EmojiPlugin {
             }
         } else {
             let mut scored: Vec<(i32, usize)> = data.list.iter().enumerate().filter_map(|(i, e)| search::score(&e.search, &words, fuzzy).map(|s| (s, i))).collect();
+            search::prefer_exact(&mut scored, &words);
             scored.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
             push_cells(&mut shown, &mut lines, scored.into_iter().map(|s| s.1).collect());
         }

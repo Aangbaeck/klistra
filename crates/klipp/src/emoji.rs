@@ -267,3 +267,4 @@ mod tests {
         assert_eq!(with_tone("😀", false, SkinTone::Dark), "😀");
     }
 }
+
