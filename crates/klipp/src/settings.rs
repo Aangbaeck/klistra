@@ -5,7 +5,7 @@
 
 use std::time::Duration;
 
-use klipp_core::config::{Config, PasteKey, Performance, ThemeMode};
+use klipp_core::config::{Config, PasteKey, ThemeMode};
 use klipp_core::formats::BUILTINS;
 use klipp_core::ipc::{self, Reply, Request, Status};
 use klipp_core::rules::{self, Rule};
@@ -51,9 +51,10 @@ struct Fields {
     pattern_test: String,
     rule_test: String,
     confirm_clear: bool,
-    /// Page whose defaults the user asked to restore, waiting for confirmation.
-    confirm_reset: Option<Page>,
-    /// Settings before the last restore, and when it happened, for Undo.
+    /// Which app list has its chooser open ("terminals" or "ignored").
+    picker: Option<&'static str>,
+    app_search: String,
+    /// Settings before the last reset, and when it happened, for Undo.
     undo: Option<(Config, f64)>,
 }
 
@@ -69,6 +70,8 @@ pub struct SettingsApp {
     offline: bool,
     /// Rows drawn in the last frame (title, top left, title width).
     last_rows: Vec<(String, Vec2, f32)>,
+    /// Listens for a second `klipp settings`, which brings this window forward.
+    single: Option<std::os::unix::net::UnixListener>,
 }
 
 /// Corner radius of the settings window.
@@ -85,13 +88,22 @@ fn status() -> Status {
 }
 
 pub fn run(page: Page) -> Result<(), String> {
+    use std::io::Write;
+    // One settings window: if one is open, bring it forward and stop here.
+    let sock = klipp_core::paths::settings_socket();
+    if let Ok(mut s) = std::os::unix::net::UnixStream::connect(&sock) {
+        let _ = s.write_all(b"show\n");
+        return Ok(());
+    }
+    let _ = std::fs::remove_file(&sock);
+    let single = std::os::unix::net::UnixListener::bind(&sock).ok();
     let cfg = Config::load();
     let options = Options {
         title: "klipp settings".into(),
         size: (960.0, 680.0),
         min_size: (760.0, 500.0),
         vsync: true,
-        low_power: cfg.ui.low_power_gpu,
+        low_power: true,
         decorations: false,
         always_on_top: false,
         resizable: true,
@@ -101,13 +113,15 @@ pub fn run(page: Page) -> Result<(), String> {
         start_hidden: false,
         position: None,
     };
-    rust_glass::run(options, SettingsApp::new(cfg, status(), page))
+    let mut app = SettingsApp::new(cfg, status(), page);
+    app.single = single;
+    rust_glass::run(options, app)
 }
 
 impl SettingsApp {
     pub fn new(cfg: Config, status: Status, page: Page) -> SettingsApp {
         style::set_blur(status.blur);
-        SettingsApp { dark: style::is_dark(&cfg), cfg, plugins: plugins::all(), status, page, fields: Fields::default(), dirty: false, dirty_at: 0.0, offline: false, last_rows: Vec::new() }
+        SettingsApp { dark: style::is_dark(&cfg), cfg, plugins: plugins::all(), status, page, fields: Fields::default(), dirty: false, dirty_at: 0.0, offline: false, last_rows: Vec::new(), single: None }
     }
 
     pub fn offline(mut self) -> Self {
@@ -129,7 +143,7 @@ impl SettingsApp {
         self.dark = style::is_dark(&self.cfg);
     }
 
-    fn sidebar(&mut self, ctx: &mut Context, r: Rect, quick: &mut bool, close: &mut bool) {
+    fn sidebar(&mut self, ctx: &mut Context, r: Rect, quick: &mut bool) {
         let page = self.page;
         let order = self.cfg.plugins.ordered();
         let titles: Vec<(&'static str, &'static str)> =
@@ -142,19 +156,6 @@ impl SettingsApp {
                 ui.painter().icon(at, 22.0, Icon::Copy, accent);
                 ui.space(30.0);
                 ui.heading("klipp");
-            });
-            // Close button in the header corner of the sidebar.
-            let cr = Rect::from_center_size(vec2(r.max.x - 26.0, r.min.y + 30.0), vec2(26.0, 26.0));
-            ui.in_rect("close", cr, |ui| {
-                let b = ui.interact(ui.make_id("close"), cr, Sense::Click);
-                let fill = if b.hovered { Color::RED.alpha(0.85) } else { ui.surface.fill() };
-                ui.painter().fill(cr, Corner::Capsule, fill);
-                let ic = if b.hovered { Color::WHITE } else { ui.surface.secondary() };
-                ui.painter().icon(cr.center(), 13.0, Icon::Close, ic);
-                if b.hovered {
-                    tooltip(ui.ctx, b.id, cr, "Close (Esc)");
-                }
-                *close |= b.clicked();
             });
             ui.space(8.0);
             ui.caption("GENERAL");
@@ -196,6 +197,7 @@ impl SettingsApp {
     fn content(&mut self, ui: &mut Ui) -> bool {
         let mut c = false;
         style::take_rows();
+        CARDS.with(|cs| cs.borrow_mut().clear());
         let page = self.page;
         ScrollArea::new().id("settings-page").gutter(18.0).bar_track(64.0, 10.0).fade(10.0, 18.0).show(ui, |ui| {
             ui.spacing = 10.0;
@@ -228,138 +230,91 @@ impl SettingsApp {
                     c = true;
                 }
             }
+            // A Reset button on each card with changed settings.
+            let cards = CARDS.with(|cs| std::mem::take(&mut *cs.borrow_mut()));
+            for (title, head, range) in cards {
+                let changed: Vec<String> = self.last_rows.get(range).unwrap_or(&[]).iter().map(|r| r.0.clone()).filter(|t| matches!(field(&self.cfg, &d, t), Some((false, _)))).collect();
+                if changed.is_empty() {
+                    continue;
+                }
+                let label = ui.layout_text("Reset", &TextStyle::new(ui.ctx.theme.caption).weight(Weight::Medium));
+                let br = Rect::from_min_size(vec2(head.max.x - label.size.x - 34.0, head.min.y - 3.0), vec2(label.size.x + 30.0, 24.0));
+                let id = ui.make_id(("card-reset", &title));
+                let r = ui.interact(id, br, Sense::Click);
+                let accent = ui.ctx.theme.accent;
+                ui.painter().fill(br, Corner::Capsule, accent.alpha(if r.hovered { 0.22 } else { 0.12 }));
+                ui.painter().icon(vec2(br.min.x + 13.0, br.center().y), 12.0, Icon::Reset, accent);
+                ui.painter().text(vec2(br.min.x + 23.0, br.center().y - label.size.y * 0.5), &label, accent);
+                if r.hovered {
+                    tooltip(ui.ctx, id, br, &format!("Back to the defaults: {}", changed.join(", ")));
+                }
+                if r.clicked() {
+                    self.fields.undo = Some((self.cfg.clone(), ui.ctx.time));
+                    for t in &changed {
+                        reset_field(&mut self.cfg, &d, t);
+                    }
+                    self.fields.ignored = None;
+                    self.fields.terminals = None;
+                    c = true;
+                }
+            }
             ui.space(40.0);
         });
         c
     }
 
-    /// Restores the defaults of one page; the user's own content stays.
-    fn reset(&mut self, page: Page) {
-        let d = Config::default();
-        let cfg = &mut self.cfg;
-        match page {
-            Page::General => {
-                cfg.ui.performance = d.ui.performance;
-                cfg.ui.animation_speed = d.ui.animation_speed;
-                cfg.ui.low_power_gpu = d.ui.low_power_gpu;
-                cfg.ui.follow_mouse = d.ui.follow_mouse;
-                cfg.ui.close_on_blur = d.ui.close_on_blur;
-                cfg.ui.tray_icon = d.ui.tray_icon;
-                cfg.plugins.order = d.plugins.order;
-                cfg.plugins.start_tab = d.plugins.start_tab;
-            }
-            Page::Appearance => {
-                let keep = (cfg.ui.performance, cfg.ui.animation_speed, cfg.ui.low_power_gpu, cfg.ui.follow_mouse, cfg.ui.close_on_blur, cfg.ui.tray_icon);
-                cfg.ui = d.ui;
-                (cfg.ui.performance, cfg.ui.animation_speed, cfg.ui.low_power_gpu, cfg.ui.follow_mouse, cfg.ui.close_on_blur, cfg.ui.tray_icon) = keep;
-            }
-            Page::Privacy => {
-                let own: Vec<_> = cfg.privacy.patterns.iter().filter(|p| !d.privacy.patterns.iter().any(|q| q.name == p.name)).cloned().collect();
-                let apps = cfg.privacy.ignored_apps.clone();
-                cfg.privacy = d.privacy;
-                cfg.privacy.patterns.extend(own);
-                for a in apps {
-                    if !cfg.privacy.ignored_apps.contains(&a) {
-                        cfg.privacy.ignored_apps.push(a);
-                    }
-                }
-            }
-            Page::Pasting => {
-                cfg.hotkey = d.hotkey;
-                let terms = cfg.paste.terminal_apps.clone();
-                cfg.paste = d.paste;
-                for t in terms {
-                    if !cfg.paste.terminal_apps.contains(&t) {
-                        cfg.paste.terminal_apps.push(t);
-                    }
-                }
-            }
-            Page::About => {}
-            Page::Plugin(id) => match id {
-                "history" => {
-                    cfg.plugins.history = d.plugins.history;
-                    cfg.history = d.history;
-                    let langs = cfg.ocr.languages.clone();
-                    cfg.ocr = d.ocr;
-                    cfg.ocr.languages = langs;
-                    cfg.formats = d.formats;
-                }
-                "favorites" => cfg.plugins.favorites = d.plugins.favorites,
-                "templates" => cfg.plugins.templates.prefix = d.plugins.templates.prefix,
-                "emoji" => {
-                    let recent = std::mem::take(&mut cfg.plugins.emoji.recent);
-                    cfg.plugins.emoji = d.plugins.emoji;
-                    cfg.plugins.emoji.recent = recent;
-                }
-                _ => {
-                    let g = &mut cfg.plugins.gifs;
-                    let (key, url, id) = (std::mem::take(&mut g.api_key), std::mem::take(&mut g.base_url), std::mem::take(&mut g.customer_id));
-                    *g = d.plugins.gifs;
-                    (g.api_key, g.base_url, g.customer_id) = (key, url, id);
-                }
-            },
-        }
-    }
-
     fn general(&mut self, ui: &mut Ui, c: &mut bool) {
-        if header(ui, "General", "How klipp starts and behaves. Each plugin has its own page in the sidebar.") {
-            self.fields.confirm_reset = Some(Page::General);
-        }
+        header(ui, "General", "How klipp opens and behaves. Each plugin has its own page in the sidebar.");
         let u = &mut self.cfg.ui;
-        card(ui, "Performance", |ui| {
-            let modes = [Performance::Fast, Performance::Balanced, Performance::Pretty];
-            let mut mode = modes.iter().position(|m| *m == u.performance).unwrap_or(1);
-            style::segmented_row(ui, "Mode", 300.0, |ui| {
-                if ui.add(Segmented::new(&mut mode, &["Fast", "Balanced", "Pretty"]).width(300.0)).changed() {
-                    u.performance = modes[mode];
-                    *c = true;
-                }
-            });
-            ui.caption(match u.performance {
-                Performance::Fast => "Opens in about 30 ms: the popup stays loaded in the background. Short animations. Uses memory while hidden (mostly the GPU driver).",
-                Performance::Balanced => "Opens in about 0.2 s: started on each use and gone afterwards. Quick animations.",
-                Performance::Pretty => "Opens in about 0.2 s, with liquid animations and a short opening animation.",
-            });
-            style::row(ui, "Animation speed", |ui| *c |= ui.add(Slider::new(&mut u.animation_speed, 0.5..=3.0).width(180.0)).changed());
-            toggle(ui, "Prefer the integrated GPU", &mut u.low_power_gpu, c);
-        });
         card(ui, "Window", |ui| {
             toggle(ui, "Open at the mouse pointer", &mut u.follow_mouse, c);
             toggle(ui, "Close when focus moves away", &mut u.close_on_blur, c);
             toggle(ui, "Close instantly", &mut u.instant_close, c);
+            style::row(ui, "Animation speed", |ui| *c |= ui.add(Slider::new(&mut u.animation_speed, 0.5..=3.0).width(180.0)).changed());
             toggle(ui, "Icon in the system tray", &mut u.tray_icon, c);
-            ui.caption("The tray icon appears or disappears after klippd restarts.");
+            ui.caption("The tray icon appears or disappears after klippd restarts. The pin in the popup keeps it open and on top.");
         });
         let order = self.cfg.plugins.ordered();
         let plugins = &self.plugins;
         let pcfg = &mut self.cfg.plugins;
         card(ui, "Tabs", |ui| {
-            ui.caption("Order of the tabs in the popup. Turn plugins on or off on their own pages.");
-            let mut new_order: Vec<String> = order.iter().map(|s| s.to_string()).collect();
-            for (pos, id) in order.iter().enumerate() {
-                let Some(p) = plugins.iter().find(|p| p.id() == *id) else { continue };
-                ui.scope_id(Id::new(("tab-order", *id)), |ui| {
-                    ui.horizontal(|ui| {
-                        let col = if pcfg.enabled(id) { ui.surface.text() } else { ui.surface.tertiary() };
-                        let off = if pcfg.enabled(id) { "" } else { "  (off)" };
-                        ui.text_with(&format!("{}.  {}{off}", pos + 1, p.title()), TextStyle::new(ui.ctx.theme.body), col);
-                        ui.horizontal_right(|ui| {
-                            if pos + 1 < order.len() && ui.add(Button::icon_only(Icon::ChevronDown).plain().small()).clicked() {
-                                new_order.swap(pos, pos + 1);
-                                *c = true;
-                            }
-                            if pos > 0 && ui.add(Button::icon_only(Icon::ChevronUp).plain().small()).clicked() {
-                                new_order.swap(pos, pos - 1);
-                                *c = true;
-                            }
-                        });
+            ui.caption("Drag a row to change the order of the tabs; the switch turns a tab on or off.");
+            let mut ids: Vec<String> = order.iter().map(|s| s.to_string()).collect();
+            let cfg_cell = std::cell::RefCell::new(&mut *pcfg);
+            let changed = std::cell::Cell::new(false);
+            let moved = ui.reorder("tab-order", &mut ids, |ui, id| {
+                let Some(p) = plugins.iter().find(|p| p.id() == id.as_str()) else { return };
+                ui.horizontal(|ui| {
+                    let mut pc = cfg_cell.borrow_mut();
+                    let mut on = pc.enabled(id);
+                    if id == "history" {
+                        // Always on: a switch that cannot move would only confuse.
+                        ui.alloc(vec2(40.0, ui.ctx.theme.control_height));
+                    } else if ui.add(Toggle::new(&mut on).scale(0.8)).changed() {
+                        pc.set_enabled(id, on);
+                        changed.set(true);
+                    }
+                    let col = if on { ui.surface.text() } else { ui.surface.tertiary() };
+                    let at = ui.alloc(vec2(24.0, ui.ctx.theme.control_height));
+                    ui.painter().icon(at.center(), 15.0, plugin_icon(id), col);
+                    ui.text_with(p.title(), TextStyle::new(ui.ctx.theme.body), col);
+                    ui.horizontal_right(|ui| {
+                        let g = ui.surface.tertiary();
+                        let r = ui.alloc(vec2(20.0, ui.ctx.theme.control_height));
+                        for k in 0..3 {
+                            let y = r.center().y - 5.0 + k as f32 * 5.0;
+                            ui.painter().line(vec2(r.min.x + 3.0, y), vec2(r.max.x - 3.0, y), 1.5, g);
+                        }
                     });
                 });
+            });
+            if moved {
+                cfg_cell.borrow_mut().order = ids.clone();
+                changed.set(true);
             }
-            if new_order != pcfg.order {
-                pcfg.order = new_order;
-            }
-            let ids: Vec<&str> = order.iter().copied().filter(|id| pcfg.enabled(id)).collect();
+            *c |= changed.get();
+            let pcfg = cfg_cell.into_inner();
+            let ids: Vec<&str> = pcfg.ordered().into_iter().filter(|id| pcfg.enabled(id)).collect();
             let titles: Vec<&str> = ids.iter().filter_map(|id| plugins.iter().find(|p| p.id() == *id).map(|p| p.title())).collect();
             let mut start = ids.iter().position(|i| *i == pcfg.start_tab).unwrap_or(0);
             style::row(ui, "Tab shown first", |ui| {
@@ -382,9 +337,7 @@ impl SettingsApp {
     }
 
     fn appearance(&mut self, ui: &mut Ui, c: &mut bool) {
-        if header(ui, "Appearance", "Look of the popup.") {
-            self.fields.confirm_reset = Some(Page::Appearance);
-        }
+        header(ui, "Appearance", "Look of the popup.");
         let u = &mut self.cfg.ui;
         let dark = ui.ctx.theme.dark;
         card(ui, "Theme", |ui| {
@@ -427,21 +380,16 @@ impl SettingsApp {
             style::row(ui, "Glass tint of controls", |ui| *c |= ui.add(Slider::new(&mut u.frost, 0.0..=1.0).width(180.0)).changed());
             ui.caption("On KDE Plasma the desktop behind the window is blurred. Desktops without blur keep the window at least 92% opaque.");
         });
-        card(ui, "Size and text", |ui| {
+        card(ui, "Size", |ui| {
             style::row(ui, "Text size", |ui| *c |= ui.add(Slider::new(&mut u.font_size, 11.0..=20.0).step(1.0).width(180.0)).changed());
             style::row(ui, "Width", |ui| *c |= style::number(ui, "u.width", &mut u.width, 320.0..=1200.0, " pt"));
             style::row(ui, "Height", |ui| *c |= style::number(ui, "u.height", &mut u.height, 360.0..=1400.0, " pt"));
-            toggle(ui, "Show the app a clip came from", &mut u.show_source_app, c);
-            toggle(ui, "Show how long ago", &mut u.show_times, c);
-            toggle(ui, "Show how often a clip was pasted", &mut u.show_use_count, c);
             ui.caption("Size applies the next time the popup opens.");
         });
     }
 
     fn privacy(&mut self, ui: &mut Ui, c: &mut bool) {
-        if header(ui, "Privacy", "Passwords and keys never reach the history: password manager flags, ignored apps, patterns, and text found in images.") {
-            self.fields.confirm_reset = Some(Page::Privacy);
-        }
+        header(ui, "Privacy", "Passwords and keys never reach the history: password manager flags, ignored apps, patterns, and text found in images.");
         let p = &mut self.cfg.privacy;
         let f = &mut self.fields;
         card(ui, "Password managers", |ui| {
@@ -449,8 +397,8 @@ impl SettingsApp {
             ui.caption("KeePassXC, Bitwarden and KDE apps mark copied passwords. They are kept like keys, for the time set under Patterns.");
         });
         card(ui, "Ignored apps", |ui| {
-            ui.caption("One per line. Matches the window class or app id, ignoring case.");
-            list_editor(ui, &mut f.ignored, &mut p.ignored_apps, "keepassxc", c);
+            ui.caption("Nothing copied in these apps is saved.");
+            app_picker(ui, f, "ignored", &mut p.ignored_apps, c);
         });
         card(ui, "Patterns", |ui| {
             toggle(ui, "Skip text that looks like keys and tokens", &mut p.filter_patterns, c);
@@ -518,15 +466,13 @@ impl SettingsApp {
     }
 
     fn pasting(&mut self, ui: &mut Ui, c: &mut bool) {
-        if header(ui, "Shortcut & pasting", "How the popup opens and how klipp pastes into the app you came from.") {
-            self.fields.confirm_reset = Some(Page::Pasting);
-        }
+        header(ui, "Shortcut & pasting", "How the popup opens and how klipp pastes into the app you came from.");
         let status_hotkey = self.status.hotkey.clone();
         let paste_ready = self.status.paste_ready;
         let h = &mut self.cfg.hotkey;
         card(ui, "Shortcut", |ui| {
-            style::row(ui, "Preferred", |ui| *c |= ui.add(TextEdit::new(&mut h.trigger).width(150.0)).changed());
-            style::row(ui, "Fallback (X11)", |ui| *c |= ui.add(TextEdit::new(&mut h.fallback).width(150.0)).changed());
+            style::row(ui, "Preferred", |ui| *c |= style::shortcut_field(ui, "trigger", &mut h.trigger, 200.0));
+            style::row(ui, "Fallback (X11)", |ui| *c |= style::shortcut_field(ui, "fallback", &mut h.fallback, 200.0));
             toggle(ui, "Register through the desktop portal (Wayland)", &mut h.use_portal, c);
             ui.caption(&if status_hotkey.is_empty() {
                 "No shortcut is active. Bind the command `klipp toggle` to a key in the system settings.".to_string()
@@ -555,8 +501,8 @@ impl SettingsApp {
             }
         });
         card(ui, "Terminals", |ui| {
-            ui.caption("These get Ctrl+Shift+V. One per line, matched against the window class.");
-            list_editor(ui, &mut f.terminals, &mut p.terminal_apps, "konsole", c);
+            ui.caption("These get Ctrl+Shift+V instead of Ctrl+V.");
+            app_picker(ui, f, "terminals", &mut p.terminal_apps, c);
         });
     }
 
@@ -597,9 +543,6 @@ impl SettingsApp {
         ui.horizontal(|ui| {
             ui.heading(title);
             ui.horizontal_right(|ui| {
-                if page_menu(ui) {
-                    self.fields.confirm_reset = Some(Page::Plugin(id));
-                }
                 if id != "history" {
                     let mut on = self.cfg.plugins.enabled(id);
                     if ui.add(Toggle::new(&mut on)).changed() {
@@ -661,7 +604,10 @@ impl SettingsApp {
             toggle(ui, "Read text in copied images", &mut o.enabled, c);
             ui.caption("The text is searchable and can be pasted. Tesseract runs in the background at low priority.");
             if installed.is_empty() {
-                ui.caption("Tesseract is not installed: sudo apt install tesseract-ocr tesseract-ocr-swe");
+                match crate::onboarding::tesseract_install() {
+                    Some(cmd) => ui.caption(&format!("Tesseract is not installed: sudo {}", cmd.join(" "))),
+                    None => ui.caption("Tesseract is not installed: install the tesseract package."),
+                };
             } else {
                 ui.strong("Languages");
                 ui.horizontal(|ui| {
@@ -676,7 +622,7 @@ impl SettingsApp {
                         }
                     }
                 });
-                ui.caption("More languages: sudo apt install tesseract-ocr-<code>, for example tesseract-ocr-swe.");
+                ui.caption("More languages come as packages, for example tesseract-ocr-swe (Debian, Ubuntu) or tesseract-langpack-swe (Fedora).");
             }
             toggle(ui, "Remove an image whose text looks like a secret", &mut o.filter_secrets, c);
             style::row(ui, "Largest image for OCR", |ui| *c |= style::number(ui, "o.max_megapixels", &mut o.max_megapixels, 1.0..=200.0, " MP"));
@@ -777,32 +723,11 @@ fn spawn(args: &[&str]) {
     let _ = std::process::Command::new(exe).args(args).spawn();
 }
 
-/// Page title with a "…" menu at the right. Returns true when the user
-/// chose to restore the page's defaults.
-fn header(ui: &mut Ui, title: &str, detail: &str) -> bool {
-    let mut restore = false;
-    ui.horizontal(|ui| {
-        ui.heading(title);
-        ui.horizontal_right(|ui| restore = page_menu(ui));
-    });
+/// Page title and what the page is about.
+fn header(ui: &mut Ui, title: &str, detail: &str) {
+    ui.heading(title);
     ui.secondary(detail);
     ui.space(6.0);
-    restore
-}
-
-/// The "…" menu of a page.
-fn page_menu(ui: &mut Ui) -> bool {
-    let mut restore = false;
-    let m = MenuButton::new("").icon(Icon::Ellipsis).menu_width(250.0).show(ui, |ui| {
-        if ui.add(MenuItem::new("Restore page defaults…").icon(Icon::Reset)).clicked() {
-            restore = true;
-        }
-    });
-    if restore {
-        ui.ctx.set_popup(m.id, false);
-    }
-    m.tip(ui, "More");
-    restore
 }
 
 /// Shows a value for a tooltip: on/off, numbers without trailing zeros, names in words.
@@ -856,9 +781,7 @@ macro_rules! fields {
 }
 
 fields! {
-    "Mode" => ui.performance;
     "Animation speed" => ui.animation_speed;
-    "Prefer the integrated GPU" => ui.low_power_gpu;
     "Open at the mouse pointer" => ui.follow_mouse;
     "Close when focus moves away" => ui.close_on_blur;
     "Close instantly" => ui.instant_close;
@@ -904,7 +827,7 @@ fields! {
     "Fuzzy search" => plugins.history.fuzzy_search;
     "Templates in search results" => plugins.history.include_templates;
     "Preview lines" => plugins.history.preview_lines;
-    "Also keep them on top of the clipboard tab" => plugins.favorites.show_in_history;
+    "Also show them in the clipboard tab" => plugins.favorites.show_in_history;
     "Search prefix" => plugins.templates.prefix;
     "Skin tone" => plugins.emoji.skin_tone;
     "Cell size" => plugins.emoji.cell_size;
@@ -918,13 +841,23 @@ fields! {
     "Play the selected GIF" => plugins.gifs.autoplay;
 }
 
+thread_local! {
+    /// Cards drawn this frame: title, title row, and the range of setting
+    /// rows (from `style::rows_len`) inside, for their Reset button.
+    static CARDS: std::cell::RefCell<Vec<(String, Rect, std::ops::Range<usize>)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
 /// A titled group of settings on a card.
 fn card(ui: &mut Ui, title: &str, f: impl FnOnce(&mut Ui)) {
     ui.scope_id(Id::new(("card", title)), |ui| {
         ui.space(6.0);
+        let first = style::rows_len();
+        let head = Rect::from_min_size(ui.next_pos(), vec2(ui.available_width(), 22.0));
         let c = ui.surface.secondary();
         ui.text_with(title, TextStyle::new(ui.ctx.theme.body).weight(Weight::Semibold), c);
         ui.card(f);
+        let last = style::rows_len();
+        CARDS.with(|cs| cs.borrow_mut().push((title.to_string(), head, first..last)));
     });
 }
 
@@ -932,16 +865,124 @@ fn toggle(ui: &mut Ui, title: &str, v: &mut bool, changed: &mut bool) {
     style::row(ui, title, |ui| *changed |= ui.add(Toggle::new(v)).changed());
 }
 
-fn list_editor(ui: &mut Ui, buf: &mut Option<String>, list: &mut Vec<String>, hint: &str, changed: &mut bool) {
-    let text = buf.get_or_insert_with(|| list.join("\n"));
+/// The apps in `list` as chips with a remove mark, and a chooser listing
+/// installed apps: suggestions first (terminals, or password managers for
+/// the ignored list), then everything, with a search field.
+fn app_picker(ui: &mut Ui, f: &mut Fields, kind: &'static str, list: &mut Vec<String>, changed: &mut bool) {
+    let apps = crate::apps::installed();
+    let name_of = |key: &str| apps.iter().find(|a| a.key == key.to_lowercase()).map_or_else(|| key.to_string(), |a| a.name.clone());
+    // Chips, flowing over lines.
     let w = ui.available_width();
-    if ui.add(TextEdit::new(text).hint(hint).rows(4).width(w)).changed() {
-        *list = text.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect();
+    let st = TextStyle::new(ui.ctx.theme.body - 1.0);
+    let labels: Vec<_> = list.iter().map(|k| ui.layout_text(&name_of(k), &st)).collect();
+    let (ch, gap) = (28.0, 6.0);
+    let mut pos = Vec::new();
+    let (mut x, mut y) = (0.0f32, 0.0f32);
+    for l in &labels {
+        let cw = l.size.x + 40.0;
+        if x > 0.0 && x + cw > w {
+            x = 0.0;
+            y += ch + gap;
+        }
+        pos.push((x, y, cw));
+        x += cw + gap;
+    }
+    let height = if list.is_empty() { 0.0 } else { y + ch };
+    let area = ui.alloc(vec2(w, height));
+    let mut remove = None;
+    for (i, ((x, y, cw), l)) in pos.iter().zip(&labels).enumerate() {
+        let r = Rect::from_min_size(area.min + vec2(*x, *y), vec2(*cw, ch));
+        let fill = ui.surface.fill();
+        let fg = ui.surface.text();
+        ui.painter().fill(r, Corner::Capsule, fill);
+        ui.painter().text(vec2(r.min.x + 12.0, r.center().y - l.size.y * 0.5), l, fg);
+        let xr = Rect::from_center_size(vec2(r.max.x - 15.0, r.center().y), vec2(20.0, 20.0));
+        let xb = ui.interact(ui.make_id((kind, "chip-x", i)), xr, Sense::Click);
+        let xc = if xb.hovered { Color::RED } else { ui.surface.tertiary() };
+        ui.painter().icon(xr.center(), 11.0, Icon::Close, xc);
+        if xb.hovered {
+            tooltip(ui.ctx, xb.id, xr, &format!("Remove {} ({})", name_of(&list[i]), list[i]));
+        }
+        if xb.clicked() {
+            remove = Some(i);
+        }
+    }
+    if let Some(i) = remove {
+        list.remove(i);
+        *changed = true;
+    }
+    if list.is_empty() {
+        ui.caption("None yet.");
+    }
+    let open = f.picker == Some(kind);
+    ui.horizontal(|ui| {
+        let label = if open { "Done" } else { "Choose apps…" };
+        if ui.add(Button::new(label).icon(if open { Icon::Check } else { Icon::Plus }).plain()).clicked() {
+            f.picker = if open { None } else { Some(kind) };
+            f.app_search.clear();
+        }
+    });
+    if !open {
+        return;
+    }
+    let w = ui.available_width();
+    ui.add(TextEdit::new(&mut f.app_search).hint("Search apps, or type a window class to add").width(w));
+    let q = f.app_search.trim().to_lowercase();
+    let suggested = |a: &crate::apps::App| if kind == "terminals" { a.terminal } else { a.password_manager };
+    let matches = |a: &crate::apps::App| q.is_empty() || a.name.to_lowercase().contains(&q) || a.key.contains(&q);
+    let mut toggle_key: Option<(String, bool)> = None;
+    ScrollArea::new().id(if kind == "terminals" { "app-picker-terminals" } else { "app-picker-ignored" }).gutter(12.0).height(260.0).show(ui, |ui| {
+        let mut section = |ui: &mut Ui, title: &str, items: Vec<&crate::apps::App>| {
+            if items.is_empty() {
+                return;
+            }
+            ui.caption(title);
+            for a in items {
+                let mut on = list.iter().any(|k| a.key.contains(&k.to_lowercase()) || k.to_lowercase() == a.key);
+                ui.scope_id(Id::new((kind, "app", &a.key)), |ui| {
+                    ui.horizontal(|ui| {
+                        if ui.checkbox(&mut on, &a.name).changed() {
+                            toggle_key = Some((a.key.clone(), on));
+                        }
+                        let t = ui.surface.tertiary();
+                        ui.text_with(&a.key, TextStyle::new(ui.ctx.theme.caption).mono(), t);
+                    });
+                });
+            }
+            ui.space(6.0);
+        };
+        section(ui, if kind == "terminals" { "FOUND ON THIS COMPUTER: TERMINALS" } else { "FOUND ON THIS COMPUTER: PASSWORD MANAGERS" }, apps.iter().filter(|a| suggested(a) && matches(a)).collect());
+        section(ui, "ALL APPS", apps.iter().filter(|a| !suggested(a) && matches(a)).collect());
+    });
+    // A name that is no installed app: add it as typed.
+    if !q.is_empty() && !list.iter().any(|k| k.to_lowercase() == q) {
+        ui.horizontal(|ui| {
+            if ui.add(Button::new(&format!("Add \"{q}\" as typed")).icon(Icon::Plus).plain()).clicked() {
+                toggle_key = Some((q.clone(), true));
+            }
+        });
+    }
+    if let Some((key, on)) = toggle_key {
+        list.retain(|k| k.to_lowercase() != key && !key.contains(&k.to_lowercase()));
+        if on {
+            list.push(key);
+        }
         *changed = true;
     }
 }
 
 impl App for SettingsApp {
+    fn setup(&mut self, ctx: &mut Context) {
+        if let (Some(listener), Some(waker)) = (self.single.take(), ctx.waker.clone()) {
+            std::thread::spawn(move || {
+                for conn in listener.incoming().flatten() {
+                    drop(conn);
+                    waker.show();
+                }
+            });
+        }
+    }
+
     fn update(&mut self, ctx: &mut Context, _: &FrameInfo) {
         use rust_glass::context::HostCmd;
         use rust_glass::input::Key;
@@ -949,7 +990,7 @@ impl App for SettingsApp {
         ctx.theme.spacing = 8.0;
         let body = style::Body { glass: self.cfg.ui.window_glass, radius: if self.cfg.ui.window_glass { RADIUS } else { 0.0 }, opacity: style::no_blur_floor(self.cfg.ui.window_opacity.max(0.82)), look: self.cfg.ui.look.clone() };
         style::backdrop(ctx, &body);
-        let close_key = !self.fields.confirm_clear && self.fields.confirm_reset.is_none() && ctx.input.take_key(Key::Escape);
+        let close_key = !self.fields.confirm_clear && !style::recording(ctx) && ctx.input.take_key(Key::Escape);
         if close_key || (ctx.input.modifiers.command && ctx.input.take_key(Key::Char('w'))) {
             self.save();
             ctx.host.push(HostCmd::Close);
@@ -973,7 +1014,7 @@ impl App for SettingsApp {
         let changed_quick = {
             let mut q = false;
             let side = rect(SIDE.x, SIDE.x, SIDE.y, s.height() - 2.0 * SIDE.x);
-            self.sidebar(ctx, side, &mut q, &mut close);
+            self.sidebar(ctx, side, &mut q);
             q
         };
         let content = Rect { min: vec2(content_x, style::TITLE_BAND + 6.0), max: vec2(s.max.x - 10.0, s.max.y - 26.0) };
@@ -982,6 +1023,19 @@ impl App for SettingsApp {
             self.dirty = true;
         }
 
+        // Close button in the window's top right corner.
+        let cr = Rect::from_center_size(vec2(s.max.x - 30.0, 30.0), vec2(28.0, 28.0));
+        region(ctx, "close", cr, |ui| {
+            let b = ui.interact(ui.make_id("close"), cr, Sense::Click);
+            let fill = if b.hovered { Color::RED.alpha(0.85) } else { ui.surface.fill() };
+            ui.painter().fill(cr, Corner::Capsule, fill);
+            let ic = if b.hovered { Color::WHITE } else { ui.surface.secondary() };
+            ui.painter().icon(cr.center(), 13.0, Icon::Close, ic);
+            if b.hovered {
+                tooltip(ui.ctx, b.id, cr, "Close (Esc)");
+            }
+            close |= b.clicked();
+        });
         if close {
             self.save();
             ctx.host.push(HostCmd::Close);
@@ -989,21 +1043,7 @@ impl App for SettingsApp {
         let mut open = self.fields.confirm_clear;
         let picked = alert(ctx, Id::new("confirm-clear"), &mut open, "Clear the history?", "Favorites are kept. This cannot be undone.", &["Cancel", "Clear"]);
         self.fields.confirm_clear = open;
-        // Restoring a page's defaults: confirm, then offer Undo for a while.
-        let mut open = self.fields.confirm_reset.is_some();
-        let pick = alert(ctx, Id::new("confirm-reset"), &mut open, "Restore this page's defaults?", "Your own templates, rules, patterns, ignored apps and keys stay. You can undo this.", &["Cancel", "Restore"]);
-        if pick == Some(1)
-            && let Some(page) = self.fields.confirm_reset
-        {
-            self.fields.undo = Some((self.cfg.clone(), ctx.time));
-            self.reset(page);
-            self.fields.ignored = None;
-            self.fields.terminals = None;
-            self.dirty = true;
-        }
-        if !open {
-            self.fields.confirm_reset = None;
-        }
+        // After a card was reset: Undo, for a while.
         if let Some((before, at)) = &self.fields.undo {
             if ctx.time - at < 8.0 {
                 let bar = Rect::from_center_size(vec2((252.0 + s.max.x) * 0.5, s.max.y - 44.0), vec2(320.0, 48.0));
@@ -1011,7 +1051,7 @@ impl App for SettingsApp {
                 Panel::new("undo-bar", bar).corner(Corner::Capsule).padding(8.0).order(Order::Popup).show(ctx, |ui| {
                     ui.horizontal(|ui| {
                         ui.space(8.0);
-                        ui.label("Defaults restored");
+                        ui.label("Settings reset");
                         ui.horizontal_right(|ui| undo = ui.add(Button::new("Undo").icon(Icon::Reset)).clicked());
                     });
                 });
@@ -1050,6 +1090,9 @@ impl App for SettingsApp {
 
 impl Drop for SettingsApp {
     fn drop(&mut self) {
+        if !self.offline {
+            let _ = std::fs::remove_file(klipp_core::paths::settings_socket());
+        }
         self.save();
     }
 }

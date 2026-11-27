@@ -293,7 +293,15 @@ pub static THEMES: &[Theme] = &[
             top: 0x1A1B1F,
             bottom: 0x0F1012,
             band: 0x1C1D21,
-            glows: &[g(0.50, 0.08, 1.2, 0.08, 90.0, hx(0x9AA3B2), 0.16), g(0.70, 0.60, 1.0, 0.15, 120.0, A, 0.10)],
+            // Quiet, but with light and shade behind the tabs and the search
+            // field, so their glass has something to bend.
+            glows: &[
+                g(0.18, 0.06, 0.55, 0.05, 40.0, hx(0xB8C0CC), 0.42),
+                g(0.62, 0.08, 0.60, 0.05, 45.0, A, 0.32),
+                g(0.92, 0.05, 0.40, 0.05, 40.0, hx(0x5C6575), 0.55),
+                g(0.40, 0.17, 0.90, 0.04, 50.0, hx(0x9AA3B2), 0.20),
+                g(0.70, 0.60, 1.0, 0.15, 120.0, A, 0.10),
+            ],
             dots: None,
             front: &[],
             card: (0xFFFFFF, 0.05),
@@ -302,7 +310,13 @@ pub static THEMES: &[Theme] = &[
             top: 0xF8F8F6,
             bottom: 0xEBEBE8,
             band: 0xF5F5F3,
-            glows: &[g(0.50, 0.06, 1.2, 0.10, 100.0, hx(0xFFFFFF), 0.60), g(0.70, 0.60, 1.0, 0.15, 120.0, A, 0.08)],
+            glows: &[
+                g(0.18, 0.06, 0.55, 0.06, 45.0, hx(0xA9B1BE), 0.50),
+                g(0.62, 0.08, 0.60, 0.05, 45.0, A, 0.28),
+                g(0.92, 0.05, 0.40, 0.05, 40.0, hx(0xFFFFFF), 0.80),
+                g(0.40, 0.17, 0.90, 0.04, 50.0, hx(0xC3C9D3), 0.35),
+                g(0.70, 0.60, 1.0, 0.15, 120.0, A, 0.08),
+            ],
             dots: None,
             front: &[],
             card: (0xFFFFFF, 0.7),

@@ -15,6 +15,9 @@ pub struct Onboarding {
     gnome_v: Option<bool>,
     /// Result of binding the shortcut on Sway or Hyprland.
     note: Option<String>,
+    /// Tesseract being installed through pkexec.
+    installing: Option<std::sync::mpsc::Receiver<Result<(), String>>>,
+    install_error: Option<String>,
 }
 
 pub enum Done {
@@ -76,6 +79,61 @@ fn bind_sway() -> bool {
     let rules = "for_window [app_id=\"^klipp\"] floating enable, border none\n";
     let _ = std::process::Command::new("swaymsg").arg(rules.trim()).output();
     std::fs::write(&f, format!("# Added by klipp: Super+V opens the clipboard history; its windows float.\n{line}\n{rules}")).is_ok()
+}
+
+/// The language of the desktop as a Tesseract code, when it is not English.
+fn tesseract_lang() -> Option<&'static str> {
+    let lang = std::env::var("LANG").unwrap_or_default();
+    Some(match lang.get(..2)? {
+        "sv" => "swe",
+        "de" => "deu",
+        "fr" => "fra",
+        "es" => "spa",
+        "fi" => "fin",
+        "nb" | "nn" | "no" => "nor",
+        "da" => "dan",
+        "nl" => "nld",
+        "it" => "ita",
+        "pl" => "pol",
+        "pt" => "por",
+        _ => return None,
+    })
+}
+
+/// The package manager command that installs Tesseract (and the desktop's
+/// language) on this distribution.
+pub fn tesseract_install() -> Option<Vec<String>> {
+    let os = std::fs::read_to_string("/etc/os-release").unwrap_or_default();
+    let ids: String = os.lines().filter(|l| l.starts_with("ID=") || l.starts_with("ID_LIKE=")).map(|l| l.split_once('=').map_or("", |x| x.1).trim_matches('"').to_string() + " ").collect();
+    let lang = tesseract_lang();
+    let v = |parts: &[&str], extra: Option<String>| -> Vec<String> { parts.iter().map(|s| s.to_string()).chain(extra).collect() };
+    if ids.contains("debian") || ids.contains("ubuntu") {
+        Some(v(&["apt-get", "install", "-y", "tesseract-ocr"], lang.map(|l| format!("tesseract-ocr-{l}"))))
+    } else if ids.contains("fedora") || ids.contains("rhel") {
+        Some(v(&["dnf", "install", "-y", "tesseract"], lang.map(|l| format!("tesseract-langpack-{l}"))))
+    } else if ids.contains("arch") {
+        Some(v(&["pacman", "-S", "--noconfirm", "tesseract", "tesseract-data-eng"], lang.map(|l| format!("tesseract-data-{l}"))))
+    } else if ids.contains("suse") {
+        Some(v(&["zypper", "--non-interactive", "install", "tesseract-ocr"], lang.map(|l| format!("tesseract-ocr-traineddata-{l}"))))
+    } else {
+        None
+    }
+}
+
+/// The end of the first run: terminals and password managers found on this
+/// computer replace the built in guesses.
+fn finish(cfg: &mut Config) {
+    if !cfg.onboarded {
+        let terms = crate::apps::terminals();
+        if !terms.is_empty() {
+            cfg.paste.terminal_apps = terms;
+        }
+        let pws = crate::apps::password_managers();
+        if !pws.is_empty() {
+            cfg.privacy.ignored_apps = pws;
+        }
+    }
+    cfg.onboarded = true;
 }
 
 const TRAY_KEY: (&str, &str) = ("org.gnome.shell.keybindings", "toggle-message-tray");
@@ -193,7 +251,7 @@ impl Onboarding {
                     }
                     if !own_config {
                         ui.space(6.0);
-                        style::row(ui, "Shortcut", |ui| *changed |= ui.add(TextEdit::new(&mut cfg.hotkey.trigger).width(130.0)).changed());
+                        style::row(ui, "Shortcut", |ui| *changed |= style::shortcut_field(ui, "onboarding", &mut cfg.hotkey.trigger, 200.0));
                         ui.caption("If no shortcut works, bind the command `klipp toggle` to a key in the system settings. It always works.");
                         if ui.add(Button::new("Restart klippd to apply").icon(Icon::Flash)).clicked() {
                             done = Some(Done::RestartDaemon);
@@ -210,6 +268,59 @@ impl Onboarding {
                         ui.secondary("Run once, then log out and in:");
                         ui.text_with("  sudo ./packaging/install.sh --permissions", TextStyle::new(ui.ctx.theme.caption).mono(), ui.surface.text());
                         ui.caption("It installs a udev rule that gives the logged in user access to /dev/uinput.");
+                    }
+                    ui.space(8.0);
+                    // Text in images: on by default, needs Tesseract.
+                    ui.space(4.0);
+                    ui.strong("Text in images");
+                    style::row(ui, "Read text in copied images", |ui| *changed |= ui.add(Toggle::new(&mut cfg.ocr.enabled)).changed());
+                    if let Some(rx) = &self.installing
+                        && let Ok(r) = rx.try_recv()
+                    {
+                        self.installing = None;
+                        match r {
+                            Ok(()) => done = Some(Done::RestartDaemon),
+                            Err(e) => self.install_error = Some(e),
+                        }
+                    }
+                    if !status.ocr_languages.is_empty() {
+                        ui.caption(&format!("Tesseract is installed ({}). The text in copied images becomes searchable.", status.ocr_languages.join(", ")));
+                    } else if self.installing.is_some() {
+                        ui.horizontal(|ui| {
+                            ui.spinner();
+                            ui.caption("Installing Tesseract…");
+                        });
+                        ui.ctx.request_repaint();
+                    } else {
+                        ui.caption("Reading text needs Tesseract, which is not installed.");
+                        if let Some(cmd) = tesseract_install() {
+                            ui.horizontal(|ui| {
+                                if ui.add(Button::new("Install Tesseract").icon(Icon::Plus)).clicked() {
+                                    let (tx, rx) = std::sync::mpsc::channel();
+                                    let waker = ui.ctx.waker.clone();
+                                    let cmd2 = cmd.clone();
+                                    std::thread::spawn(move || {
+                                        let r = std::process::Command::new("pkexec").args(&cmd2).status();
+                                        let _ = tx.send(match r {
+                                            Ok(s) if s.success() => Ok(()),
+                                            Ok(s) => Err(format!("the installer stopped ({s})")),
+                                            Err(e) => Err(format!("pkexec: {e}")),
+                                        });
+                                        if let Some(w) = waker {
+                                            w.wake();
+                                        }
+                                    });
+                                    self.installing = Some(rx);
+                                    self.install_error = None;
+                                }
+                            });
+                            ui.text_with(&format!("  sudo {}", cmd.join(" ")), TextStyle::new(ui.ctx.theme.caption).mono(), ui.surface.secondary());
+                        } else {
+                            ui.caption("Install the tesseract package with your package manager.");
+                        }
+                        if let Some(e) = &self.install_error {
+                            ui.caption(&format!("Not installed: {e}"));
+                        }
                     }
                     ui.space(8.0);
                     match status.backend.as_str() {
@@ -247,7 +358,7 @@ impl Onboarding {
                 let last = self.step + 1 == STEPS;
                 if ui.prominent_button(if last { "Start" } else { "Next" }).clicked() || ui.ctx.input.take_key(rust_glass::input::Key::Enter) {
                     if last {
-                        cfg.onboarded = true;
+                        finish(cfg);
                         *changed = true;
                         done = Some(Done::Finished);
                     } else {
@@ -255,7 +366,7 @@ impl Onboarding {
                     }
                 }
                 if !last && ui.add(Button::new("Skip").plain()).clicked() {
-                    cfg.onboarded = true;
+                    finish(cfg);
                     *changed = true;
                     done = Some(Done::Finished);
                 }

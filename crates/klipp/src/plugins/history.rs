@@ -90,6 +90,13 @@ impl History {
         }
         if !words.is_empty() {
             scored.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+        } else if !remote {
+            // Favorites in time order with the rest, not on top.
+            let used = |i: &Item| match i {
+                Item::Clip(ci) => pool[*ci].last_used,
+                Item::Template(_) => i64::MIN,
+            };
+            scored.sort_by(|a, b| used(&b.2).cmp(&used(&a.2)));
         }
         scored.into_iter().map(|s| s.2).collect()
     }
@@ -432,6 +439,11 @@ impl Plugin for History {
             }
         });
         h.preview_lines = lines as u8;
+        // What each row shows besides the clip.
+        let u = &mut cfg.ui;
+        style::row(ui, "Show the app a clip came from", |ui| changed |= ui.add(Toggle::new(&mut u.show_source_app)).changed());
+        style::row(ui, "Show how long ago", |ui| changed |= ui.add(Toggle::new(&mut u.show_times)).changed());
+        style::row(ui, "Show how often a clip was pasted", |ui| changed |= ui.add(Toggle::new(&mut u.show_use_count)).changed());
         changed
     }
 }

@@ -103,7 +103,7 @@ pub fn clip_row(ui: &mut Ui, cfg: &Config, images: &mut Images, data_dir: &std::
             ev.pin = true;
             ev.clicked = false;
         }
-        let c = if clip.pinned { ui.ctx.theme.accent } else { ui.surface.tertiary() };
+        let c = if clip.pinned { style::STAR } else { ui.surface.tertiary() };
         if pin.hovered {
             let f = ui.surface.fill();
             ui.painter().fill(pin_r, Corner::Radius(7.0), f);

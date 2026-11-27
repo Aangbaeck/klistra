@@ -98,7 +98,7 @@ impl Plugin for Favorites {
 
     fn settings(&mut self, ui: &mut Ui, cfg: &mut Config) -> bool {
         let mut changed = false;
-        style::row(ui, "Also keep them on top of the clipboard tab", |ui| changed |= ui.add(Toggle::new(&mut cfg.plugins.favorites.show_in_history)).changed());
+        style::row(ui, "Also show them in the clipboard tab", |ui| changed |= ui.add(Toggle::new(&mut cfg.plugins.favorites.show_in_history)).changed());
         changed
     }
 }

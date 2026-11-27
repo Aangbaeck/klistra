@@ -3,6 +3,7 @@
 //! `klipp` opens the popup. `klipp <command>` talks to the daemon; see `--help`.
 
 mod app;
+mod apps;
 mod emoji;
 mod gif_api;
 mod onboarding;

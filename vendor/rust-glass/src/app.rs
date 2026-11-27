@@ -136,7 +136,8 @@ impl Waker {
         let _ = self.0.send_event(UserEvent::Wake);
     }
 
-    /// Opens the window again after `HostCmd::Hide`. Does nothing while open.
+    /// Opens the window again after `HostCmd::Hide`, or brings an open one
+    /// forward.
     pub fn show(&self) {
         let _ = self.0.send_event(UserEvent::Show);
     }
@@ -533,6 +534,10 @@ impl<A: App> ApplicationHandler<UserEvent> for Host<A> {
             UserEvent::Show => {
                 if self.live.is_none() && self.set_up {
                     self.open(el);
+                } else if let Some(l) = &self.live {
+                    // Already open: bring it forward. (klipp fork)
+                    l.window.set_minimized(false);
+                    l.window.focus_window();
                 }
                 return;
             }
@@ -632,6 +637,7 @@ impl<A: App> ApplicationHandler<UserEvent> for Host<A> {
                     ctrl: s.control_key(),
                     alt: s.alt_key(),
                     command: if cfg!(target_os = "macos") { s.super_key() } else { s.control_key() },
+                    logo: s.super_key(),
                 }));
             }
             WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {

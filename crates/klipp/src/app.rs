@@ -198,7 +198,7 @@ pub fn run(page: Page, hidden: bool) -> Result<(), String> {
         size: (cfg.ui.width.clamp(320.0, 1200.0), cfg.ui.height.clamp(360.0, 1400.0)),
         min_size: (340.0, 420.0),
         vsync: true,
-        low_power: cfg.ui.low_power_gpu,
+        low_power: true,
         decorations: false,
         always_on_top: true,
         resizable: true,
@@ -340,6 +340,9 @@ impl KlippApp {
     fn take_keys(&mut self, ctx: &mut Context) -> Nav {
         let mut nav = Nav::default();
         let m = ctx.input.modifiers;
+        if style::recording(ctx) {
+            return nav;
+        }
         let inp = &mut ctx.input;
         if inp.take_key(Key::Escape) {
             if self.picker.as_ref().is_some_and(|p| p.open) {
@@ -696,7 +699,9 @@ impl App for KlippApp {
                         .collect();
                     let mut idx = tabs.iter().position(|t| *t == self.tab).unwrap_or(0);
                     region(ctx, "tabs", tabs_r, |ui| {
-                        ui.add(Segmented::new(&mut idx, &titles).width(w));
+                        // A see-through knob: the glass shows at rest too, not only while dragged.
+                        let knob = if ui.ctx.theme.dark { Color::white(0.20) } else { Color::white(0.50) };
+                        ui.add(Segmented::new(&mut idx, &titles).width(w).knob(knob));
                     });
                     if tabs[idx] != self.tab {
                         self.tab = tabs[idx];
@@ -809,21 +814,6 @@ impl App for KlippApp {
 
         self.footer(ctx, footer);
         self.handle_actions(ctx);
-
-        // Pretty: content fades in from the window's own color in 160 ms.
-        if self.cfg.ui.performance == klipp_core::config::Performance::Pretty && !self.offline {
-            let t = ((ctx.time - opened_at) as f32 * self.cfg.ui.animation_speed.clamp(0.25, 4.0) / 0.16).clamp(0.0, 1.0);
-            if t < 1.0 {
-                let e = 1.0 - (1.0 - t) * (1.0 - t);
-                let veil = if ctx.theme.dark { Color::hex(0x12151E) } else { Color::hex(0xEEF1F7) };
-                let layer = ctx.layer(Id::new("intro"), Order::Tooltip);
-                let screen = ctx.screen;
-                let radius = body.radius;
-                let a = (1.0 - e) * if body.glass { body.opacity } else { 1.0 };
-                ctx.painter(layer, screen).fill(screen, Corner::Radius(radius), veil.alpha(a));
-                ctx.request_repaint();
-            }
-        }
 
         // Save settings shortly after the last change.
         let now = ctx.time;

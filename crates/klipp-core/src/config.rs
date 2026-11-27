@@ -44,7 +44,7 @@ pub struct Ocr {
 
 impl Default for Ocr {
     fn default() -> Self {
-        Self { enabled: false, languages: vec!["eng".into()], command: "tesseract".into(), max_megapixels: 40.0, filter_secrets: true }
+        Self { enabled: true, languages: vec!["eng".into()], command: "tesseract".into(), max_megapixels: 40.0, filter_secrets: true }
     }
 }
 
@@ -276,8 +276,10 @@ pub enum Performance {
 }
 
 impl Performance {
+    /// The popup always stays loaded now: the other modes looked the same
+    /// and only opened slower. The setting is kept so old files load.
     pub fn resident(self) -> bool {
-        self == Performance::Fast
+        true
     }
 }
 
@@ -296,7 +298,8 @@ pub struct Ui {
     pub performance: Performance,
     /// Extra factor on animation speed, on top of the performance mode.
     pub animation_speed: f32,
-    /// Prefer the integrated GPU on machines with two.
+    /// No longer used: klipp always asks for the power-saving GPU, which on
+    /// machines with two keeps the discrete one asleep.
     pub low_power_gpu: bool,
     pub theme: ThemeMode,
     /// Scene behind the glass: aurora, fjord, ember, moss, dusk, lagoon or graphite.
@@ -334,7 +337,7 @@ pub struct Ui {
 impl Default for Ui {
     fn default() -> Self {
         Self {
-            performance: Performance::Balanced,
+            performance: Performance::Fast,
             animation_speed: 1.0,
             low_power_gpu: false,
             theme: ThemeMode::Auto,

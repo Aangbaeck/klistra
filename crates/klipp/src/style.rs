@@ -1,8 +1,11 @@
 //! Look of the popup: theme from the settings, the backdrop the glass
 //! bends, and small drawing helpers shared by the plugins.
 
-use klipp_core::config::{Config, Performance, ThemeMode};
+use klipp_core::config::{Config, ThemeMode};
 use rust_glass::prelude::*;
+
+/// The favorite star: yellow, whatever the accent.
+pub const STAR: Color = Color::hex(0xF5B800);
 
 pub const ACCENTS: &[(&str, Color)] = &[
     ("blue", Color::BLUE),
@@ -61,11 +64,8 @@ pub fn apply(ctx: &mut Context, cfg: &Config, dark: bool) {
     // too dark colors; glass controls take the app's theme instead.
     t.adaptive = false;
     t.high_contrast = cfg.ui.high_contrast;
-    let (reduce, speed) = match cfg.ui.performance {
-        Performance::Fast => (true, 2.2),
-        Performance::Balanced => (false, 1.7),
-        Performance::Pretty => (false, 1.3),
-    };
+    // Quick, but with the liquid motion of the glass controls.
+    let (reduce, speed) = (false, 1.9);
     t.reduce_transparency = false;
     t.reduce_motion = reduce;
     t.motion_speed = speed * cfg.ui.animation_speed.clamp(0.25, 4.0);
@@ -399,7 +399,7 @@ pub fn meta(title: &str) -> (Icon, Color, &'static str) {
         "Fuzzy search" => (I::Search, p, "If nothing matches, also match letters in order with gaps (hlwd finds hello world). Default: on."),
         "Templates in search results" => (I::Layers, i, "Templates show up when you search the clipboard tab. Default: on."),
         "Preview lines" => (I::ChevronsUpDown, gray, "Lines of text shown per clip. Default: 2."),
-        "Also keep them on top of the clipboard tab" => (I::Star, y, "Favorites also appear first in the clipboard tab. Default: on."),
+        "Also show them in the clipboard tab" => (I::Star, y, "Favorites also appear in the clipboard tab, in time order with a yellow star. Default: on."),
         "Search prefix" => (I::Search, i, "Typing this first in the clipboard tab searches only templates. Default: /."),
         "Skin tone" => (I::User, o, "Skin tone used for emoji that have one. Default: none."),
         "Cell size" => (I::Grid, b, "Size of the emoji grid cells in points. Default: 44."),
@@ -431,6 +431,11 @@ thread_local! {
     /// Rows drawn this frame: title, top left, title width. The settings page
     /// reads them to place reset marks next to changed settings.
     static ROWS: std::cell::RefCell<Vec<(String, Vec2, f32)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Rows drawn so far this frame.
+pub fn rows_len() -> usize {
+    ROWS.with(|r| r.borrow().len())
 }
 
 /// Rows drawn since the last call.
@@ -551,4 +556,88 @@ pub fn zoom_reset(ctx: &mut Context, key: Id) {
 /// Id under which the list hands the wheel to an open image preview.
 pub fn preview_wheel_id() -> Id {
     Id::new("klipp-preview-wheel")
+}
+
+/// Id under which a shortcut field records keys; set while one is recording.
+fn recording_id() -> Id {
+    Id::new("klipp-recording-shortcut")
+}
+
+/// True while a shortcut field waits for keys, so Escape does not close
+/// the window.
+pub fn recording(ctx: &mut Context) -> bool {
+    ctx.try_get::<Option<Id>>(recording_id()).flatten().is_some()
+}
+
+/// A shortcut as SUPER+V: click, then press the keys. Escape cancels.
+/// Returns true when a new shortcut was recorded.
+pub fn shortcut_field(ui: &mut Ui, key: &str, value: &mut String, width: f32) -> bool {
+    use rust_glass::input::Key;
+    let id = ui.make_id(("shortcut", key));
+    let active: Option<Id> = ui.ctx.try_get::<Option<Id>>(recording_id()).flatten();
+    let recording = active == Some(id);
+    let h = ui.ctx.theme.control_height;
+    let r = ui.alloc(vec2(width, h));
+    let resp = ui.interact(id, r, Sense::Click);
+    let accent = ui.ctx.theme.accent;
+    let dark = ui.ctx.theme.dark;
+    let fill = if recording { accent.alpha(0.18) } else if resp.hovered { ui.surface.fill().alpha(1.0) } else { ui.surface.fill() };
+    ui.painter().fill(r, Corner::Capsule, fill);
+    if recording {
+        ui.painter().stroke(r, Corner::Capsule, 1.5, accent);
+    }
+    let text = if recording { "Press the keys…".to_string() } else { value.replace('+', " + ") };
+    let l = ui.layout_text(&text, &TextStyle::new(ui.ctx.theme.body).weight(if recording { Weight::Regular } else { Weight::Medium }));
+    let fg = if recording { accent } else if dark { Color::white(0.92) } else { Color::black(0.85) };
+    let ic = if recording { accent } else { ui.surface.secondary() };
+    ui.painter().icon(vec2(r.min.x + 18.0, r.center().y), 14.0, Icon::Keyboard, ic);
+    ui.painter().text(vec2(r.min.x + 34.0, r.center().y - l.size.y * 0.5), &l, fg);
+    if resp.hovered && !recording {
+        tooltip(ui.ctx, id, r, "Click, then press the keys you want");
+    }
+    if resp.clicked() {
+        ui.ctx.set::<Option<Id>>(recording_id(), if recording { None } else { Some(id) });
+        return false;
+    }
+    if !recording {
+        return false;
+    }
+    ui.ctx.request_repaint();
+    let keys = std::mem::take(&mut ui.ctx.input.keys);
+    for (k, m) in keys {
+        if k == Key::Escape {
+            ui.ctx.set::<Option<Id>>(recording_id(), None);
+            return false;
+        }
+        let name = match k {
+            Key::Char(c) if c.is_ascii_alphanumeric() => c.to_ascii_uppercase().to_string(),
+            Key::Char(c) => c.to_string(),
+            Key::Space => "SPACE".into(),
+            Key::Enter => "RETURN".into(),
+            Key::Tab => "TAB".into(),
+            _ => continue,
+        };
+        // A shortcut needs a modifier, or it would swallow plain typing.
+        if !(m.logo || m.ctrl || m.alt) {
+            continue;
+        }
+        let mut parts = Vec::new();
+        if m.logo {
+            parts.push("SUPER".to_string());
+        }
+        if m.ctrl {
+            parts.push("CTRL".to_string());
+        }
+        if m.alt {
+            parts.push("ALT".to_string());
+        }
+        if m.shift {
+            parts.push("SHIFT".to_string());
+        }
+        parts.push(name);
+        *value = parts.join("+");
+        ui.ctx.set::<Option<Id>>(recording_id(), None);
+        return true;
+    }
+    false
 }

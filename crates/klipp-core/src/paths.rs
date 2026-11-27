@@ -34,6 +34,12 @@ pub fn cache_dir() -> PathBuf {
 }
 
 /// Socket of a resident popup (performance mode Fast), `$XDG_RUNTIME_DIR/klipp-ui.sock`.
+/// The settings window's socket: a second `klipp settings` asks the open
+/// window to come forward instead of opening another.
+pub fn settings_socket() -> PathBuf {
+    socket().with_file_name("klipp-settings.sock")
+}
+
 pub fn ui_socket() -> PathBuf {
     socket().with_file_name("klipp-ui.sock")
 }

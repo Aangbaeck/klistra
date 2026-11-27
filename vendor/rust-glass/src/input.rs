@@ -30,6 +30,8 @@ pub struct Modifiers {
     pub alt: bool,
     /// Command on macOS, control elsewhere.
     pub command: bool,
+    /// The Super (Windows, Meta) key. (klipp fork)
+    pub logo: bool,
 }
 
 #[derive(Clone, Debug)]

@@ -26,3 +26,5 @@ Changes, all marked `(klipp fork)` in the source:
 - `Context::window_corner`: modals and sheets dim only the rounded window shape of a transparent window.
 - Teardown order: `Host::close_window` drops the KWin blur, surface and window before `el.exit()`; `hide` drops the blur first; `Blur` fields drop proxies before their queue and connection, and `Drop` destroys the region. Fixes a SIGSEGV in `wl_proxy_destroy` when a window closes.
 - COLRv1 color glyphs (`src/colr.rs`): drawn with skrifa's color painter and tiny-skia (transforms, glyph and box clips, solid, linear, radial and sweep fills, layers with blend modes) into the color atlas, before swash, which draws COLRv1 glyphs empty. Fedora ships Noto Color Emoji only as COLRv1. Check by eye: `KLIPP_COLR_FONT=… KLIPP_COLR_OUT=sheet.png cargo test -p rust-glass --release colr_sheet -- --ignored`.
+- `Modifiers::logo`: the Super key, for recording shortcuts.
+- `Waker::show` on an open window brings it forward (one settings window).
