@@ -161,6 +161,13 @@ pub fn configure_shortcuts(conn: &Connection, session: &OwnedObjectPath) -> zbus
 }
 
 /// Loads the KWin script. Returns false when KWin is not running.
+/// Whether KWin's blur effect is loaded (off with software rendering, or
+/// when the user turned it off). False on other desktops.
+pub fn kwin_blur(conn: &Connection) -> bool {
+    let Ok(fx) = Proxy::new(conn, "org.kde.KWin", "/Effects", "org.kde.kwin.Effects") else { return false };
+    fx.call::<_, _, bool>("isEffectLoaded", &("blur",)).unwrap_or(false)
+}
+
 pub fn load_kwin_script(conn: &Connection, follow_mouse: bool, instant_close: bool) -> Result<(), String> {
     let scripting = Proxy::new(conn, "org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting").map_err(|e| e.to_string())?;
     let dir = klipp_core::paths::data_dir();

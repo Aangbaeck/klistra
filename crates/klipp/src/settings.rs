@@ -106,6 +106,7 @@ pub fn run(page: Page) -> Result<(), String> {
 
 impl SettingsApp {
     pub fn new(cfg: Config, status: Status, page: Page) -> SettingsApp {
+        style::set_blur(status.blur);
         SettingsApp { dark: style::is_dark(&cfg), cfg, plugins: plugins::all(), status, page, fields: Fields::default(), dirty: false, dirty_at: 0.0, offline: false, last_rows: Vec::new() }
     }
 

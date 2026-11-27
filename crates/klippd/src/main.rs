@@ -234,6 +234,7 @@ impl Daemon {
             paste_ready: self.keyboard.lock().unwrap().is_some(),
             version: env!("CARGO_PKG_VERSION").into(),
             problems: self.problems.lock().unwrap().clone(),
+            blur: self.bus.get().is_some_and(dbus::kwin_blur),
         }
     }
 

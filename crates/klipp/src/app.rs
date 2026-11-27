@@ -220,6 +220,7 @@ pub fn run(page: Page, hidden: bool) -> Result<(), String> {
 
 impl KlippApp {
     fn new(page: Page, cfg: Config, clips: Vec<Clip>, status: Status, data_dir: PathBuf, daemon_ok: bool) -> KlippApp {
+        style::set_blur(status.blur);
         let enabled = cfg.plugins.ordered();
         let start = enabled.iter().copied().find(|p| *p == cfg.plugins.start_tab && cfg.plugins.enabled(p)).unwrap_or("history");
         KlippApp {
@@ -266,6 +267,7 @@ impl KlippApp {
         if let Some((clips, status, dir, latest)) = fetch() {
             self.clips = clips;
             self.latest = latest;
+            style::set_blur(status.blur);
             self.status = status;
             self.data_dir = dir;
             self.daemon_ok = true;
@@ -824,6 +826,8 @@ impl App for KlippApp {
 /// Renders every page with sample data to PNG files, without a window or
 /// daemon. Used during development: `klipp --capture DIR`.
 pub fn capture(dir: &std::path::Path, dark: bool) -> Result<(), String> {
+    // Renders show the look with blur, as on Plasma.
+    style::set_blur(true);
     use klipp_core::ClipData;
     use rust_glass::headless::Headless;
     use rust_glass::input::{Event, Modifiers};

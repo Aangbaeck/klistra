@@ -53,6 +53,8 @@ sed "s|^Exec=klipp|Exec=$BIN/klipp|" packaging/se.klipp.Klipp.desktop > "$SHARE/
 install -Dm644 packaging/icons/se.klipp.Klipp.svg "$SHARE/icons/hicolor/scalable/apps/se.klipp.Klipp.svg"
 install -Dm644 packaging/icons/se.klipp.Klipp-symbolic.svg "$SHARE/icons/hicolor/symbolic/apps/se.klipp.Klipp-symbolic.svg"
 gtk-update-icon-cache -q "$SHARE/icons/hicolor" 2>/dev/null || true
+# Plasma keeps rendered icons in a cache; drop it so a changed icon shows.
+rm -f "$HOME/.cache/icon-cache.kcache"
 install -Dm644 packaging/klipp.service "$HOME/.config/systemd/user/klipp.service"
 systemctl --user daemon-reload
 systemctl --user enable --now klipp.service

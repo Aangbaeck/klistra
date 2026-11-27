@@ -102,6 +102,9 @@ pub struct Status {
     pub ocr_languages: Vec<String>,
     /// Problems the onboarding guide can help with.
     pub problems: Vec<String>,
+    /// The desktop blurs what is behind klipp's windows (KWin's blur effect is on).
+    #[serde(default)]
+    pub blur: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

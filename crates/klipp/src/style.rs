@@ -82,9 +82,16 @@ pub fn is_dark(cfg: &Config) -> bool {
     }
 }
 
-/// Whether the desktop blurs what is behind the window (KWin does).
+static BLUR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Set from the daemon's status: whether KWin blurs behind the window.
+pub fn set_blur(on: bool) {
+    BLUR.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether the desktop blurs what is behind the window.
 pub fn blur_available() -> bool {
-    std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default().to_uppercase().contains("KDE")
+    BLUR.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// Without blur a see-through window shows sharp text from behind, so it
