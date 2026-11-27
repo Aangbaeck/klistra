@@ -31,3 +31,4 @@ Changes, all marked `(klipp fork)` in the source:
 - `HostCmd::Title`: change the window title, now and for the next open.
 - `Icon::Pin`: a pushpin.
 - Scroll bars in a gutter lane stay visible (quieter while idle) over a faint track.
+- `widgets/dnd.rs`: rows of `reorder` take the full width, so a grip at the right edge picks them up.

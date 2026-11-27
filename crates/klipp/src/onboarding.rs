@@ -130,7 +130,7 @@ fn finish(cfg: &mut Config) {
         }
         let pws = crate::apps::password_managers();
         if !pws.is_empty() {
-            cfg.privacy.ignored_apps = pws;
+            cfg.privacy.secret_apps = pws;
         }
     }
     cfg.onboarded = true;

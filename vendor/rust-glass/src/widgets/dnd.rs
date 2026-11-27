@@ -134,7 +134,11 @@ impl Ui<'_> {
         let list = self.make_id(id);
         let mut rects = Vec::with_capacity(items.len());
         for (i, it) in items.iter().enumerate() {
-            let r = self.drag_source((list, it), Reorder { list, from: i }, |ui| f(ui, it));
+            // (klipp fork) Each row takes the full width, so the whole row picks it up.
+            let r = self.drag_source((list, it), Reorder { list, from: i }, |ui| {
+                ui.reserve(vec2(ui.available_width(), 0.0));
+                f(ui, it)
+            });
             rects.push(r.rect);
         }
         let Some(d) = self.ctx.dragged::<Reorder>().filter(|d| d.list == list) else { return false };

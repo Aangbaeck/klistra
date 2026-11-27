@@ -1,12 +1,12 @@
 //! Keeps passwords and keys out of the history.
 //!
-//! Four layers, checked by the daemon before a clip is saved:
-//! 1. password manager hints in the offered MIME types,
-//! 2. ignored applications,
-//! 3. regular expressions for things that look like keys and tokens,
-//! 4. the pause switch.
+//! A clip is a secret when a password manager marks it, when it was copied
+//! in one of the secret apps, when its text matches a pattern for keys and
+//! tokens, or (images) when the text read from it does. Every secret is
+//! treated the same way: never written to disk, kept in memory for the time
+//! set in the settings, then forgotten.
 //!
-//! This module holds layers 1 and 3; the daemon owns 2 and 4.
+//! This module holds the marks and the patterns; the daemon owns the rest.
 
 use regex::{Regex, RegexSet, RegexSetBuilder};
 use serde::{Deserialize, Serialize};

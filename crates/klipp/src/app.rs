@@ -1024,7 +1024,7 @@ pub fn capture(dir: &std::path::Path, dark: bool) -> Result<(), String> {
         }, &[key(Key::Down)])?;
     }
     // The settings window, a few pages.
-    for (name, page) in [("settings-general", settings::Page::General), ("settings-appearance", settings::Page::Appearance), ("settings-clipboard", settings::Page::Plugin("history")), ("settings-emoji", settings::Page::Plugin("emoji"))] {
+    for (name, page) in [("settings-general", settings::Page::General), ("settings-appearance", settings::Page::Appearance), ("settings-clipboard", settings::Page::Plugin("history")), ("settings-emoji", settings::Page::Plugin("emoji")), ("settings-privacy", settings::Page::Privacy)] {
         if !wanted(name) {
             continue;
         }
@@ -1034,7 +1034,7 @@ pub fn capture(dir: &std::path::Path, dark: bool) -> Result<(), String> {
         app.setup(&mut hl.ctx);
         hl.settle(&mut app, 1.0);
         // Scroll a little, so the scroll bar shows in the picture.
-        let scroll = if name == "settings-appearance" { 0.0 } else { -160.0 };
+        let scroll = if name == "settings-appearance" || name == "settings-privacy" { 0.0 } else { -160.0 };
         hl.step(&mut app, 1.0 / 60.0, &[Event::PointerMoved(vec2(600.0, 400.0)), Event::Scroll(vec2(0.0, scroll))]);
         for _ in 0..20 {
             hl.step(&mut app, 1.0 / 60.0, &[]);

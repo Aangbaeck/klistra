@@ -1,5 +1,5 @@
 //! Installed apps, read from their .desktop files, for choosing terminals
-//! and ignored apps from a list instead of typing window classes.
+//! and secret apps from a list instead of typing window classes.
 
 use std::path::PathBuf;
 use std::sync::OnceLock;

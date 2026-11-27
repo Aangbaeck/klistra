@@ -392,25 +392,38 @@ impl SettingsApp {
     }
 
     fn privacy(&mut self, ui: &mut Ui, c: &mut bool) {
-        header(ui, "Privacy", "Passwords and keys never reach the history: password manager flags, ignored apps, patterns, and text found in images.");
+        header(ui, "Privacy", "Passwords and keys are secrets. A secret is never written to disk: klipp keeps it in memory for a while so you can paste it again, then forgets it.");
+        let ocr_on = self.cfg.ocr.enabled;
         let p = &mut self.cfg.privacy;
+        let o = &mut self.cfg.ocr;
         let f = &mut self.fields;
-        card(ui, "Password managers", |ui| {
-            toggle(ui, "Treat password manager clips as secrets", &mut p.respect_password_hints, c);
-            ui.caption("KeePassXC, Bitwarden and KDE apps mark copied passwords. They are kept like keys, for the time set under Patterns.");
-        });
-        card(ui, "Ignored apps", |ui| {
-            ui.caption("Nothing copied in these apps is saved.");
-            app_picker(ui, f, "ignored", &mut p.ignored_apps, c);
-        });
-        card(ui, "Patterns", |ui| {
-            toggle(ui, "Skip text that looks like keys and tokens", &mut p.filter_patterns, c);
-            toggle(ui, "Skip single random-looking tokens", &mut p.entropy_check, c);
+        card(ui, "Secrets", |ui| {
             let mut mins = p.keep_secrets_minutes as f32;
-            style::row(ui, "Keep keys and tokens for", |ui| {
+            style::row(ui, "Keep secrets in memory for", |ui| {
                 *c |= style::number(ui, "mins", &mut mins, 0.0..=1440.0, " min");
             });
             p.keep_secrets_minutes = mins.round() as u32;
+            ui.caption(&if p.keep_secrets_minutes == 0 {
+                "0: a secret is not kept at all, it is only on the clipboard until you copy something else.".to_string()
+            } else {
+                format!("Secrets show with a lock in the history and are gone after {} min, or when klippd stops. The same goes for every kind below. Images that are secrets are never kept.", p.keep_secrets_minutes)
+            });
+        });
+        card(ui, "Password managers", |ui| {
+            toggle(ui, "Clips a password manager marks as secret", &mut p.respect_password_hints, c);
+            ui.caption("KeePassXC, Bitwarden and KDE apps mark the passwords they copy.");
+        });
+        card(ui, "Secret apps", |ui| {
+            ui.caption("Everything copied in these apps is a secret, marked or not.");
+            app_picker(ui, f, "ignored", &mut p.secret_apps, c);
+        });
+        card(ui, "Patterns", |ui| {
+            toggle(ui, "Text that looks like a key or token", &mut p.filter_patterns, c);
+            toggle(ui, "Single random-looking words", &mut p.entropy_check, c);
+            toggle(ui, "Images whose text looks like a key or token", &mut o.filter_secrets, c);
+            if !ocr_on {
+                ui.caption("Images need text in images turned on, under Clipboard.");
+            }
             let mut remove = None;
             for (i, pat) in p.patterns.iter_mut().enumerate() {
                 ui.scope_id(Id::new(("pat", i)), |ui| {
@@ -461,8 +474,9 @@ impl SettingsApp {
             if !f.pattern_test.is_empty() {
                 let verdict = SecretFilter::new(&p.patterns, p.entropy_check).check(&f.pattern_test);
                 ui.caption(&match verdict {
-                    Some(why) => format!("Would be skipped: {why}"),
-                    None => "Would be saved.".into(),
+                    Some(why) if p.keep_secrets_minutes > 0 => format!("A secret ({why}): kept in memory for {} min, never saved.", p.keep_secrets_minutes),
+                    Some(why) => format!("A secret ({why}): not kept."),
+                    None => "Not a secret: saved in the history.".into(),
                 });
             }
         });
@@ -627,7 +641,6 @@ impl SettingsApp {
                 });
                 ui.caption("More languages come as packages, for example tesseract-ocr-swe (Debian, Ubuntu) or tesseract-langpack-swe (Fedora).");
             }
-            toggle(ui, "Remove an image whose text looks like a secret", &mut o.filter_secrets, c);
             style::row(ui, "Largest image for OCR", |ui| *c |= style::number(ui, "o.max_megapixels", &mut o.max_megapixels, 1.0..=200.0, " MP"));
             ui.caption(&format!("Status: {ocr_status}"));
         });
@@ -803,10 +816,10 @@ fields! {
     "Show the app a clip came from" => ui.show_source_app;
     "Show how long ago" => ui.show_times;
     "Show how often a clip was pasted" => ui.show_use_count;
-    "Treat password manager clips as secrets" => privacy.respect_password_hints;
-    "Skip text that looks like keys and tokens" => privacy.filter_patterns;
-    "Skip single random-looking tokens" => privacy.entropy_check;
-    "Keep keys and tokens for" => privacy.keep_secrets_minutes;
+    "Clips a password manager marks as secret" => privacy.respect_password_hints;
+    "Text that looks like a key or token" => privacy.filter_patterns;
+    "Single random-looking words" => privacy.entropy_check;
+    "Keep secrets in memory for" => privacy.keep_secrets_minutes;
     "Preferred" => hotkey.trigger;
     "Fallback (X11)" => hotkey.fallback;
     "Register through the desktop portal (Wayland)" => hotkey.use_portal;
@@ -824,7 +837,7 @@ fields! {
     "Pasting an old clip moves it to the top" => history.move_to_top_on_paste;
     "Ignore whitespace-only text" => history.ignore_blank;
     "Read text in copied images" => ocr.enabled;
-    "Remove an image whose text looks like a secret" => ocr.filter_secrets;
+    "Images whose text looks like a key or token" => ocr.filter_secrets;
     "Largest image for OCR" => ocr.max_megapixels;
     "Image thumbnails" => plugins.history.thumbnails;
     "Fuzzy search" => plugins.history.fuzzy_search;

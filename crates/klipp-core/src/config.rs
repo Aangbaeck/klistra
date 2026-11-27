@@ -110,15 +110,17 @@ impl Default for History {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Privacy {
-    /// Skip clips that password managers mark as secret.
+    /// Clips that password managers mark as secret are secrets.
     pub respect_password_hints: bool,
-    /// Application ids or window classes whose clips are never saved, matched
+    /// Application ids or window classes whose clips are all secrets, matched
     /// case insensitively as substrings.
-    pub ignored_apps: Vec<String>,
-    /// Run the secret patterns on every text clip.
+    #[serde(alias = "ignored_apps")]
+    pub secret_apps: Vec<String>,
+    /// Text matching the secret patterns is a secret.
     pub filter_patterns: bool,
-    /// Keys and tokens found by the patterns are kept this many minutes, in
-    /// memory only and never on disk. 0: not kept at all.
+    /// Every secret, whatever made it one, is kept this many minutes in
+    /// memory only and never on disk. 0: not kept at all. Images that are
+    /// secrets are never kept.
     pub keep_secrets_minutes: u32,
     /// Also skip single tokens that look random (long, mixed, high entropy).
     pub entropy_check: bool,
@@ -129,7 +131,7 @@ impl Default for Privacy {
     fn default() -> Self {
         Self {
             respect_password_hints: true,
-            ignored_apps: ["keepassxc", "bitwarden", "1password", "enpass", "proton pass", "kwalletmanager", "seahorse"]
+            secret_apps: ["keepassxc", "bitwarden", "1password", "enpass", "proton pass", "kwalletmanager", "seahorse"]
                 .map(String::from)
                 .to_vec(),
             filter_patterns: true,
@@ -635,10 +637,10 @@ impl Config {
         self.save_to(&crate::paths::config_file())
     }
 
-    /// True when `app` matches one of the ignored applications.
-    pub fn is_ignored_app(&self, app: &str) -> bool {
+    /// True when `app` matches one of the apps whose clips are secrets.
+    pub fn is_secret_app(&self, app: &str) -> bool {
         let a = app.to_lowercase();
-        self.privacy.ignored_apps.iter().any(|i| !i.trim().is_empty() && a.contains(&i.trim().to_lowercase()))
+        self.privacy.secret_apps.iter().any(|i| !i.trim().is_empty() && a.contains(&i.trim().to_lowercase()))
     }
 
     pub fn is_terminal(&self, app: &str) -> bool {
@@ -672,9 +674,9 @@ mod tests {
     }
 
     #[test]
-    fn ignored_apps_match_substrings() {
+    fn secret_apps_match_substrings() {
         let c = Config::default();
-        assert!(c.is_ignored_app("org.keepassxc.KeePassXC"));
-        assert!(!c.is_ignored_app("firefox"));
+        assert!(c.is_secret_app("org.keepassxc.KeePassXC"));
+        assert!(!c.is_secret_app("firefox"));
     }
 }

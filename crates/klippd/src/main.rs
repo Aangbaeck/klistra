@@ -161,24 +161,29 @@ impl Daemon {
             log::debug!("paused, clip ignored");
             return;
         }
-        // Flagged by a password manager: a secret, whichever app it came
-        // from (password managers are among the ignored apps).
-        if c.concealed {
+        // What makes a clip a secret; every secret is handled the same way.
+        let why = if c.concealed {
+            Some("Password manager".to_string())
+        } else if source.as_deref().is_some_and(|s| inner.cfg.is_secret_app(s)) {
+            Some("Secret app".to_string())
+        } else if let Data::Text(text) = &c.data
+            && inner.cfg.privacy.filter_patterns
+        {
+            inner.filter.check(text)
+        } else {
+            None
+        };
+        if let Some(why) = why {
             let minutes = inner.cfg.privacy.keep_secrets_minutes;
             drop(g);
-            if let Data::Text(text) = c.data
-                && minutes > 0
-                && !text.trim().is_empty()
-            {
-                log::info!("password manager clip kept in memory for {minutes} min");
-                self.keep_secret(text, "Password manager".into(), source, minutes);
+            match c.data {
+                Data::Text(text) if minutes > 0 && !text.trim().is_empty() => {
+                    log::info!("secret ({why}), kept in memory for {minutes} min");
+                    self.keep_secret(text, why, source, minutes);
+                }
+                Data::Text(_) => log::info!("secret ({why}), not kept"),
+                _ => log::info!("secret image ({why}), not kept"),
             }
-            return;
-        }
-        if let Some(s) = &source
-            && inner.cfg.is_ignored_app(s)
-        {
-            log::info!("clip from ignored app {s} skipped");
             return;
         }
         match c.data {
@@ -187,19 +192,6 @@ impl Daemon {
                     return;
                 }
                 if text.len() > inner.cfg.history.max_text_bytes {
-                    return;
-                }
-                if inner.cfg.privacy.filter_patterns
-                    && let Some(why) = inner.filter.check(&text)
-                {
-                    let minutes = inner.cfg.privacy.keep_secrets_minutes;
-                    drop(g);
-                    if minutes == 0 {
-                        log::info!("clip looks like a secret ({why}), not saved");
-                    } else {
-                        log::info!("clip looks like a secret ({why}), kept in memory for {minutes} min");
-                        self.keep_secret(text, why, source, minutes);
-                    }
                     return;
                 }
                 inner.store.add_text(text, source, &inner.cfg.history);

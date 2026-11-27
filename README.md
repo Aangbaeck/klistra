@@ -97,12 +97,18 @@ Command line: `klipp toggle | settings | setup | pause | resume | status | list 
 
 ## Secrets stay out
 
-1. Clips flagged by password managers (`x-kde-passwordManagerHint`, `org.nspasteboard.ConcealedType`,
-   `ExcludeClipboardContentFromMonitorProcessing`) are never even read.
-2. Ignored apps: matched against the active window (X11, or KWin's script on Plasma Wayland).
-3. Patterns for keys and tokens (AWS, GitHub, Slack, OpenAI/Anthropic, JWT, private keys, URLs with
-   passwords, …) plus a check for single random-looking tokens. Editable and testable in the settings.
-4. The pause button.
+A clip is a secret when:
+
+1. a password manager marks it (`x-kde-passwordManagerHint`, `org.nspasteboard.ConcealedType`,
+   `ExcludeClipboardContentFromMonitorProcessing`),
+2. it was copied in one of the secret apps (password managers are found and added on the first run),
+3. its text matches a pattern for keys and tokens (AWS, GitHub, Slack, OpenAI/Anthropic, JWT, private
+   keys, URLs with passwords, …) or is a single random-looking token, or
+4. it is an image whose text, read by OCR, does.
+
+Every secret is handled the same way: it is never written to the database, it stays in memory for the
+time set under Privacy (10 minutes by default, 0 for not at all) with a lock in the history, and then
+it is gone. Images that are secrets are not kept. The pause button stops all saving.
 
 ## Settings
 
