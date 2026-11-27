@@ -319,6 +319,11 @@ impl Daemon {
 
     /// Opens the popup, or closes it when it is open.
     fn toggle(self: &Arc<Self>) {
+        // X11: help the window to the front once it is up (see x11::present).
+        if self.backend.lock().unwrap().as_str() == "x11" {
+            let at_pointer = self.inner.lock().unwrap().cfg.ui.follow_mouse;
+            std::thread::spawn(move || x11::present("klipp", Duration::from_millis(1500), at_pointer));
+        }
         // Performance mode Fast: the popup is loaded and toggles itself.
         if poke_resident("toggle") {
             return;

@@ -51,6 +51,8 @@ pub struct KlippApp {
     actions: Vec<Action>,
     onboarding: Onboarding,
     had_focus: bool,
+    /// When the window last lost focus, while it stays without it.
+    blur_since: Option<f64>,
     closing: bool,
     first: bool,
     /// Capture mode: no daemon, no closing.
@@ -245,6 +247,7 @@ impl KlippApp {
             actions: Vec::new(),
             onboarding: Onboarding::default(),
             had_focus: false,
+            blur_since: None,
             closing: false,
             first: true,
             offline: false,
@@ -327,6 +330,7 @@ impl KlippApp {
         self.edit_open = false;
         self.actions.clear();
         self.had_focus = false;
+        self.blur_since = None;
         self.closing = false;
         self.first = true;
         self.opened_at = None;
@@ -608,10 +612,20 @@ impl App for KlippApp {
         style::backdrop(ctx, &body);
         let opened_at = *self.opened_at.get_or_insert(ctx.time);
 
+        // Close when focus has gone elsewhere: not on a short loss, which X11
+        // window managers cause while the shortcut's key grab ends, and not
+        // in the first moments after opening.
         if ctx.input.focused {
             self.had_focus = true;
+            self.blur_since = None;
         } else if self.had_focus && self.cfg.ui.close_on_blur && self.page == Page::Main && !self.first {
-            self.close(ctx);
+            let since = *self.blur_since.get_or_insert(ctx.time);
+            if ctx.time - since >= 0.15 && ctx.time - opened_at >= 0.3 {
+                self.blur_since = None;
+                self.close(ctx);
+            } else {
+                ctx.request_repaint_at((since + 0.15).max(opened_at + 0.3));
+            }
         }
         self.first = false;
 

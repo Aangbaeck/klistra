@@ -1,5 +1,5 @@
 //! The focused window on compositors without klipp's KWin script: Sway
-//! through its IPC, Hyprland through hyprctl. Used to pick the paste key
+//! through its IPC, Hyprland through hyprctl, X11 through _NET_ACTIVE_WINDOW. Used to pick the paste key
 //! for terminals and to note where a clip came from.
 
 use std::process::Command;
@@ -19,7 +19,24 @@ pub fn focused_app() -> Option<String> {
         let w: Value = serde_json::from_slice(&out.stdout).ok()?;
         return w.get("class").and_then(Value::as_str).filter(|s| !s.is_empty()).map(String::from);
     }
+    // An X11 session: the window manager names the active window.
+    if std::env::var_os("WAYLAND_DISPLAY").is_none() && std::env::var_os("DISPLAY").is_some() {
+        return x11_active();
+    }
     None
+}
+
+fn x11_active() -> Option<String> {
+    use x11rb::connection::Connection;
+    use x11rb::protocol::xproto::{AtomEnum, ConnectionExt};
+    let (c, screen) = x11rb::connect(None).ok()?;
+    let root = c.setup().roots[screen].root;
+    let active = c.intern_atom(false, b"_NET_ACTIVE_WINDOW").ok()?.reply().ok()?.atom;
+    let w = c.get_property(false, root, active, AtomEnum::WINDOW, 0, 1).ok()?.reply().ok()?.value32()?.next()?;
+    let class = c.get_property(false, w, AtomEnum::WM_CLASS, AtomEnum::STRING, 0, 256).ok()?.reply().ok()?;
+    // WM_CLASS is "instance\0Class\0"; the class names the app.
+    let parts: Vec<&[u8]> = class.value.split(|b| *b == 0).filter(|p| !p.is_empty()).collect();
+    parts.last().map(|p| String::from_utf8_lossy(p).into_owned())
 }
 
 fn find_focused(node: &Value) -> Option<String> {

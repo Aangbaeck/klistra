@@ -340,3 +340,69 @@ pub fn run(
 
 #[allow(dead_code)]
 fn _assert_xfixes(_: xfixes::SelectionNotifyEvent) {}
+
+/// Brings klipp's popup forward on X11 once it is mapped: keeps it off the
+/// taskbar and above other windows, and asks for focus the way a taskbar
+/// does (source 2). Window managers with focus stealing prevention, such as
+/// Cinnamon's Muffin, refuse an app's own request from a background process,
+/// and the popup would close again as soon as it lost the focus it never had.
+pub fn present(class: &str, timeout: Duration, at_pointer: bool) {
+    let Ok((c, screen)) = x11rb::connect(None) else { return };
+    let root = c.setup().roots[screen].root;
+    let atom = |name: &str| c.intern_atom(false, name.as_bytes()).ok()?.reply().ok().map(|r| r.atom);
+    let (Some(list), Some(state), Some(skip_taskbar), Some(skip_pager), Some(above), Some(active)) = (
+        atom("_NET_CLIENT_LIST"),
+        atom("_NET_WM_STATE"),
+        atom("_NET_WM_STATE_SKIP_TASKBAR"),
+        atom("_NET_WM_STATE_SKIP_PAGER"),
+        atom("_NET_WM_STATE_ABOVE"),
+        atom("_NET_ACTIVE_WINDOW"),
+    ) else {
+        return;
+    };
+    let deadline = Instant::now() + timeout;
+    while Instant::now() < deadline {
+        if let Some(w) = find_by_class(&c, root, list, class) {
+            if at_pointer {
+                move_to_pointer(&c, root, w);
+            }
+            let send = |kind: Atom, data: [u32; 5]| {
+                let ev = ClientMessageEvent::new(32, w, kind, data);
+                let _ = c.send_event(false, root, EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY, ev);
+            };
+            // 1 = add; the last field says the request comes from a pager.
+            send(state, [1, skip_taskbar, skip_pager, 2, 0]);
+            send(state, [1, above, 0, 2, 0]);
+            send(active, [2, CURRENT_TIME, 0, 0, 0]);
+            let _ = c.flush();
+            log::debug!("presented window {w:#x} ({class})");
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// Puts the window's corner near the pointer, inside the screen.
+fn move_to_pointer(c: &RustConnection, root: Window, w: Window) {
+    let (Some(p), Some(g), Some(r)) = (
+        c.query_pointer(root).ok().and_then(|r| r.reply().ok()),
+        c.get_geometry(w).ok().and_then(|r| r.reply().ok()),
+        c.get_geometry(root).ok().and_then(|r| r.reply().ok()),
+    ) else {
+        return;
+    };
+    let (sw, sh, ww, wh) = (r.width as i32, r.height as i32, g.width as i32, g.height as i32);
+    let x = (p.root_x as i32 - 24).clamp(8, (sw - ww - 8).max(8));
+    let y = (p.root_y as i32 - 24).clamp(8, (sh - wh - 8).max(8));
+    let _ = c.configure_window(w, &ConfigureWindowAux::new().x(x).y(y));
+}
+
+fn find_by_class(c: &RustConnection, root: Window, list: Atom, class: &str) -> Option<Window> {
+    let clients = c.get_property(false, root, list, AtomEnum::WINDOW, 0, 4096).ok()?.reply().ok()?;
+    clients.value32()?.find(|&w| {
+        c.get_property(false, w, AtomEnum::WM_CLASS, AtomEnum::STRING, 0, 256)
+            .ok()
+            .and_then(|r| r.reply().ok())
+            .is_some_and(|r| r.value.split(|b| *b == 0).any(|part| part == class.as_bytes()))
+    })
+}
