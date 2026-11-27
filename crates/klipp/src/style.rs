@@ -358,7 +358,6 @@ pub fn meta(title: &str) -> (Icon, Color, &'static str) {
         "Close instantly" => (I::Flash, o, "Skip the desktop's closing animation for klipp's windows, so they are gone at once. Off: KDE animates the close as for other windows. Default: on."),
         "Close when focus moves away" => (I::Close, gray, "Close the popup when you click another window. Default: on."),
         "Icon in the system tray" => (I::Bell, t, "Show klipp in the system tray, with Open, Settings, Setup guide and Quit. Takes effect when klippd restarts. Default: on."),
-        "Tab shown first" => (I::Home, b, "The tab the popup opens on. Default: Clipboard."),
         "Light or dark" => (I::Moon, i, "Every theme has a light and a dark version. Follow the desktop's setting, or choose one. Default: System."),
         "Accent" => (I::Palette, k, "Color of selections, links and prominent buttons. Default: blue."),
         "Increased contrast" => (I::Sun, y, "Stronger edges on glass and controls. Default: off."),

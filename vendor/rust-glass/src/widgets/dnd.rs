@@ -55,16 +55,25 @@ impl Ui<'_> {
             // The slot stays as a faint outline of what was picked up.
             self.opacity *= 0.28;
         }
+        let first_hit = self.ctx.hit_count();
         let ((), rect) = self.scope_id(id.with("slot"), &mut f);
         self.opacity = old;
+        let before = self.ctx.hit_count();
         let mut r = self.interact(id, rect, Sense::Drag);
+        // (klipp fork) A press on a button or switch in the content that
+        // moves on drags too.
+        let child_held = self.ctx.input.down && rect.contains(self.ctx.input.press_origin) && self.ctx.active_among(first_hit, before);
+        // (klipp fork) Buttons and switches inside the content stay on top.
+        if self.ctx.hit_count() > before {
+            self.ctx.sink_last_hit(first_hit);
+        }
         if r.hovered && !dragging {
             self.ctx.cursor = Cursor::Grab;
         }
-        if r.held
+        if (r.held || child_held)
             && !dragging
             && self.ctx.dragged_id().is_none()
-            && let Some(p) = r.pointer
+            && let Some(p) = self.ctx.input.pointer
             && (p - self.ctx.input.press_origin).length() > SLOP
         {
             let grab = self.ctx.input.press_origin - rect.min;

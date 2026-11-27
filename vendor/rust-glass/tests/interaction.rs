@@ -614,3 +614,31 @@ fn input_method_composes_before_it_commits() {
     assert_eq!(s, "ab日本");
     assert_eq!(changed, 1);
 }
+
+// (klipp fork) A button inside a draggable row still clicks.
+#[test]
+fn button_in_a_reorder_row_clicks() {
+    let mut rig = Rig::new();
+    let mut items = vec![1, 2, 3];
+    let clicks = Cell::new(0);
+    let at = Cell::new(Vec2::ZERO);
+    {
+        let mut ui = |ctx: &mut Context| {
+            page(ctx, |ui| {
+                ui.reorder("list", &mut items, |ui, i| {
+                    let b = ui.button(&format!("Item {i}"));
+                    if *i == 2 {
+                        at.set(b.rect.center());
+                        if b.clicked() {
+                            clicks.set(clicks.get() + 1);
+                        }
+                    }
+                });
+            })
+        };
+        rig.idle(3, &mut ui);
+        rig.click(at.get(), &mut ui);
+    }
+    assert_eq!(clicks.get(), 1);
+    assert_eq!(items, [1, 2, 3]);
+}

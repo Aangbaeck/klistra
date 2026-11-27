@@ -281,7 +281,7 @@ impl SettingsApp {
         let plugins = &self.plugins;
         let pcfg = &mut self.cfg.plugins;
         card(ui, "Tabs", |ui| {
-            ui.caption("Drag a row to change the order of the tabs; the switch turns a tab on or off.");
+            ui.caption("Drag a row to change the order of the tabs; the popup opens on the top one. The switch turns a tab on or off.");
             let mut ids: Vec<String> = order.iter().map(|s| s.to_string()).collect();
             let cfg_cell = std::cell::RefCell::new(&mut *pcfg);
             let changed = std::cell::Cell::new(false);
@@ -316,16 +316,6 @@ impl SettingsApp {
                 changed.set(true);
             }
             *c |= changed.get();
-            let pcfg = cfg_cell.into_inner();
-            let ids: Vec<&str> = pcfg.ordered().into_iter().filter(|id| pcfg.enabled(id)).collect();
-            let titles: Vec<&str> = ids.iter().filter_map(|id| plugins.iter().find(|p| p.id() == *id).map(|p| p.title())).collect();
-            let mut start = ids.iter().position(|i| *i == pcfg.start_tab).unwrap_or(0);
-            style::row(ui, "Tab shown first", |ui| {
-                if (ComboBox { selected: &mut start, options: &titles, width: 160.0 }).show(ui) {
-                    pcfg.start_tab = ids[start].to_string();
-                    *c = true;
-                }
-            });
         });
         card(ui, "Setup", |ui| {
             ui.horizontal(|ui| {
@@ -802,7 +792,6 @@ fields! {
     "Close when focus moves away" => ui.close_on_blur;
     "Close instantly" => ui.instant_close;
     "Icon in the system tray" => ui.tray_icon;
-    "Tab shown first" => plugins.start_tab;
     "Light or dark" => ui.theme;
     "Accent" => ui.accent;
     "Increased contrast" => ui.high_contrast;

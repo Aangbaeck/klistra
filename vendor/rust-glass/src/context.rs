@@ -596,6 +596,27 @@ impl Context {
 
     // ----- input -----
 
+    /// (klipp fork) How many hit areas this frame has so far.
+    pub(crate) fn hit_count(&self) -> usize {
+        self.hits.len()
+    }
+
+    /// (klipp fork) Moves the newest hit area under those added since `at`,
+    /// so a container registered after its children does not cover them.
+    pub(crate) fn sink_last_hit(&mut self, at: usize) {
+        if at < self.hits.len()
+            && let Some(h) = self.hits.pop()
+        {
+            self.hits.insert(at.min(self.hits.len()), h);
+        }
+    }
+
+    /// (klipp fork) True when the pressed widget is one of the hit areas
+    /// added from `from` to `to` this frame.
+    pub(crate) fn active_among(&self, from: usize, to: usize) -> bool {
+        self.active.is_some_and(|a| self.hits.get(from..to).is_some_and(|hs| hs.iter().any(|h| h.id == a)))
+    }
+
     pub fn interact(&mut self, id: Id, rect: Rect, clip: Rect, layer: usize, sense: Sense) -> Response {
         let visible = rect.intersect(clip);
         if visible.is_positive() {

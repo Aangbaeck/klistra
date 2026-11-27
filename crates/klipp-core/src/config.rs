@@ -372,8 +372,6 @@ pub const PLUGIN_IDS: &[&str] = &["history", "favorites", "templates", "emoji", 
 pub struct Plugins {
     /// Tab order by plugin id. Missing ids are appended in default order.
     pub order: Vec<String>,
-    /// Plugin opened with the popup.
-    pub start_tab: String,
     pub history: HistoryPlugin,
     pub favorites: FavoritesPlugin,
     pub templates: TemplatesPlugin,
@@ -397,7 +395,6 @@ impl Default for Plugins {
     fn default() -> Self {
         Self {
             order: PLUGIN_IDS.iter().map(|s| s.to_string()).collect(),
-            start_tab: "history".into(),
             history: HistoryPlugin::default(),
             favorites: FavoritesPlugin::default(),
             templates: TemplatesPlugin::default(),

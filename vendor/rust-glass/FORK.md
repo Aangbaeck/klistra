@@ -33,3 +33,4 @@ Changes, all marked `(klipp fork)` in the source:
 - Scroll bars in a gutter lane stay visible (quieter while idle) over a faint track.
 - `widgets/dnd.rs`: rows of `reorder` take the full width, so a grip at the right edge picks them up.
 - `Icon::Lock`: a padlock.
+- `drag_source`: its hit area goes under the content's, so switches and buttons in a draggable row still work (`Context::sink_last_hit`); a press on them that moves on still starts the drag (`Context::active_among`). Test: `button_in_a_reorder_row_clicks`.

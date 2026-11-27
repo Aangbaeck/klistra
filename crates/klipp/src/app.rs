@@ -226,8 +226,8 @@ pub fn run(page: Page, hidden: bool) -> Result<(), String> {
 impl KlippApp {
     fn new(page: Page, cfg: Config, clips: Vec<Clip>, status: Status, data_dir: PathBuf, daemon_ok: bool) -> KlippApp {
         style::set_blur(status.blur);
-        let enabled = cfg.plugins.ordered();
-        let start = enabled.iter().copied().find(|p| *p == cfg.plugins.start_tab && cfg.plugins.enabled(p)).unwrap_or("history");
+        // The popup opens on the first tab that is on.
+        let start = cfg.plugins.ordered().into_iter().find(|p| cfg.plugins.enabled(p)).unwrap_or("history");
         KlippApp {
             page,
             dark: style::is_dark(&cfg),
@@ -325,8 +325,7 @@ impl KlippApp {
         self.dark = style::is_dark(&self.cfg);
         self.refresh();
         self.page = if self.cfg.onboarded { Page::Main } else { Page::Onboarding };
-        let start = self.cfg.plugins.start_tab.clone();
-        self.tab = self.tabs().into_iter().find(|t| *t == start).unwrap_or("history");
+        self.tab = self.tabs().first().copied().unwrap_or("history");
         self.query.clear();
         self.last_query = "\u{0}".into();
         self.picker = None;
