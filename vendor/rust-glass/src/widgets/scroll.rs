@@ -296,10 +296,20 @@ impl ScrollArea {
             ui.ctx.request_repaint();
         }
         let c = Color::black(0.38).lerp(Color::white(0.45), ui.surface.dark());
-        let alpha = s.bar.x;
+        // In a lane of its own the bar stays in view, quieter while idle, so
+        // there is always a sense of where in the list one is. (klipp fork)
+        let lane = self.gutter > 0.0;
+        let alpha = if lane { 0.45 + 0.55 * s.bar.x } else { s.bar.x };
         for (a, bar_id, hot, start, len) in bars {
             let wide = ui.ctx.animate_bool(bar_id.with("wide"), hot, Tuning::SNAP);
-            let bw = 3.0 + 3.0 * wide;
+            let bw = if lane { 4.0 + 3.0 * wide } else { 3.0 + 3.0 * wide };
+            if lane && a == 1 {
+                let cx = view.max.x - self.gutter * 0.5;
+                let t0 = view.min.y + self.inset_top.max(6.0).max(self.bar_top);
+                let t1 = view.max.y - self.inset_bottom.max(6.0).max(self.bar_bottom);
+                let track = Rect { min: vec2(cx - 1.0, t0), max: vec2(cx + 1.0, t1) };
+                ui.painter().fill(track, Corner::Capsule, c.fade(0.22));
+            }
             let r = if a == 1 {
                 // Centered in the gutter when there is one, else just inside
                 // the view's edge. (klipp fork)

@@ -172,6 +172,8 @@ pub enum HostCmd {
     /// Close the window but keep the process, GPU device, renderer, fonts and
     /// uploaded images. `Waker::show` opens it again quickly. (klipp fork)
     Hide,
+    /// Change the window title, now and for later opens. (klipp fork)
+    Title(String),
 }
 
 pub struct ImageUpload {

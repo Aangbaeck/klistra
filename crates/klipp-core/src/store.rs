@@ -361,16 +361,22 @@ impl Store {
 
     /// Saves encoded PNG bytes. `hash` folds the same image copied twice into one clip.
     pub fn add_image(&mut self, png: &[u8], width: u32, height: u32, hash: u64, source: Option<String>, cfg: &config::History) -> std::io::Result<Added> {
+        self.add_image_file(png, "png", width, height, hash, source, cfg)
+    }
+
+    /// An image kept in its own format (a GIF stays animated), named by `ext`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn add_image_file(&mut self, bytes: &[u8], ext: &str, width: u32, height: u32, hash: u64, source: Option<String>, cfg: &config::History) -> std::io::Result<Added> {
         if let Some(id) = self.find(hash, None) {
             self.touch(id);
             return Ok(Added::Existing(id));
         }
-        let file = format!("{hash:016x}.png");
+        let file = format!("{hash:016x}.{ext}");
         let path = self.image_path(&file);
         let tmp = path.with_extension("tmp");
-        write_private(&tmp, png)?;
+        write_private(&tmp, bytes)?;
         fs::rename(&tmp, &path)?;
-        Ok(self.add(ClipData::Image { file, width, height, bytes: png.len() }, hash, source, cfg))
+        Ok(self.add(ClipData::Image { file, width, height, bytes: bytes.len() }, hash, source, cfg))
     }
 
     /// Id of a clip with this hash (and text, when given).

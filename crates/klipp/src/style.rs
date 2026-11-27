@@ -411,7 +411,7 @@ pub fn meta(title: &str) -> (Icon, Color, &'static str) {
         "Customer id" => (I::User, gray, "Anonymous id some providers ask for. The lightning button makes a random one."),
         "Content rating" => (I::Eye, o, "Highest rating of GIFs shown. Default: PG-13."),
         "Locale" => (I::Mail, gray, "Language and region sent to the provider, such as sv_SE. Default: sv_SE."),
-        "Paste as" => (I::Copy, t, "Paste the link (unfurls in chat apps) or the GIF file itself. Default: link."),
+        "Paste as" => (I::Copy, t, "The GIF itself on the clipboard (with its link as text), or only the link, which chat apps unfurl. Default: GIF file."),
         "Results per page" => (I::Grid, gray, "GIFs loaded at a time. Default: 24."),
         "Play the selected GIF" => (I::Play, g, "Animate the GIF under the cursor or selection. Default: on."),
         _ => (I::Sliders, gray, ""),

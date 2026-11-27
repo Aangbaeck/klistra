@@ -28,3 +28,6 @@ Changes, all marked `(klipp fork)` in the source:
 - COLRv1 color glyphs (`src/colr.rs`): drawn with skrifa's color painter and tiny-skia (transforms, glyph and box clips, solid, linear, radial and sweep fills, layers with blend modes) into the color atlas, before swash, which draws COLRv1 glyphs empty. Fedora ships Noto Color Emoji only as COLRv1. Check by eye: `KLIPP_COLR_FONT=… KLIPP_COLR_OUT=sheet.png cargo test -p rust-glass --release colr_sheet -- --ignored`.
 - `Modifiers::logo`: the Super key, for recording shortcuts.
 - `Waker::show` on an open window brings it forward (one settings window).
+- `HostCmd::Title`: change the window title, now and for the next open.
+- `Icon::Pin`: a pushpin.
+- Scroll bars in a gutter lane stay visible (quieter while idle) over a faint track.

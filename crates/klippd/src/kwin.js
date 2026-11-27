@@ -5,10 +5,25 @@
 const FOLLOW_MOUSE = __FOLLOW_MOUSE__;
 const INSTANT_CLOSE = __INSTANT_CLOSE__;
 
+// The last app window that had focus, and the pinned popup's place.
+let lastActive = null;
+let returnFocus = false;
+let pinnedGeometry = null;
+
 function report(w) {
-    if (!w || String(w.resourceClass || "").startsWith("klipp")) {
+    if (!w) {
         return;
     }
+    const cls = String(w.resourceClass || "");
+    if (cls.startsWith("klipp")) {
+        // A pinned popup back after pasting: the app keeps the focus.
+        if (cls == "klipp" && returnFocus && lastActive) {
+            returnFocus = false;
+            workspace.activeWindow = lastActive;
+        }
+        return;
+    }
+    lastActive = w;
     callDBus("se.klipp.Daemon", "/se/klipp/Daemon", "se.klipp.Daemon", "ActiveWindow",
         String(w.resourceClass || ""), String(w.caption || ""));
 }
@@ -35,18 +50,37 @@ function place(w) {
     if (cls != "klipp") {
         return;
     }
+    const pinned = () => String(w.caption || "").indexOf("pinned") >= 0;
+    const remember = () => {
+        if (pinned()) {
+            const g = w.frameGeometry;
+            pinnedGeometry = { x: g.x, y: g.y, width: g.width, height: g.height };
+        }
+    };
     // When the popup grows (the format list widens it), keep it on screen.
     w.frameGeometryChanged.connect(function (old) {
+        remember();
         const g = w.frameGeometry;
         if (old && old.width == g.width && old.height == g.height) {
             return;
         }
         keepInside(w);
     });
+    w.captionChanged.connect(remember);
     w.keepAbove = true;
     w.skipTaskbar = true;
     w.skipSwitcher = true;
     w.skipPager = true;
+    // Pinned: back where it was, and after a paste without taking focus.
+    if (pinned()) {
+        if (String(w.caption).indexOf("back") >= 0) {
+            returnFocus = true;
+        }
+        if (pinnedGeometry) {
+            w.frameGeometry = pinnedGeometry;
+            return;
+        }
+    }
     if (!FOLLOW_MOUSE) {
         return;
     }

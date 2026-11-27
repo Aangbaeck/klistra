@@ -568,7 +568,7 @@ impl Default for GifsPlugin {
             base_url: String::new(),
             customer_id: String::new(),
             rating: "pg-13".into(),
-            paste_as: GifPaste::Url,
+            paste_as: GifPaste::File,
             locale: "sv_SE".into(),
             limit: 24,
             autoplay: true,

@@ -704,6 +704,12 @@ impl<A: App> ApplicationHandler<UserEvent> for Host<A> {
                     }
                 }
                 HostCmd::Hide => self.hide(),
+                HostCmd::Title(t) => {
+                    if let Some(l) = &self.live {
+                        l.window.set_title(&t);
+                    }
+                    self.options.title = t;
+                }
                 HostCmd::Resize(w, h) => {
                     self.options.size = (w, h);
                     if let Some(l) = &self.live {
@@ -767,6 +773,12 @@ impl<A: App> ApplicationHandler<UserEvent> for Host<A> {
                     }
                 }
                 HostCmd::Hide => self.hide(),
+                HostCmd::Title(t) => {
+                    if let Some(l) = &self.live {
+                        l.window.set_title(&t);
+                    }
+                    self.options.title = t;
+                }
                 HostCmd::Resize(w, h) => {
                     self.options.size = (w, h);
                     if let Some(l) = &self.live {

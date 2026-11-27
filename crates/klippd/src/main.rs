@@ -239,6 +239,27 @@ impl Daemon {
         }
     }
 
+    /// A GIF chosen in the GIF tab also goes into the history, as a GIF.
+    fn keep_gif(&self, content: &Content) {
+        let Content::File { path, mime, .. } = content else { return };
+        if mime != "image/gif" {
+            return;
+        }
+        let Ok(bytes) = std::fs::read(path) else { return };
+        // The logical screen size from the GIF header.
+        let (w, h) = if bytes.len() >= 10 && bytes.starts_with(b"GIF") {
+            (u16::from_le_bytes([bytes[6], bytes[7]]) as u32, u16::from_le_bytes([bytes[8], bytes[9]]) as u32)
+        } else {
+            return;
+        };
+        let hash = klipp_core::clip::content_hash(&bytes);
+        let mut g = self.inner.lock().unwrap();
+        let cfg = g.cfg.history.clone();
+        if let Err(e) = g.store.add_image_file(&bytes, "gif", w, h, hash, Some("GIFs".into()), &cfg) {
+            log::warn!("keeping the GIF: {e}");
+        }
+    }
+
     fn offers_for(&self, content: &Content) -> Result<Vec<Offer>, String> {
         Ok(match content {
             Content::Text { text } => clipboard::text_offers(text),
@@ -249,8 +270,10 @@ impl Daemon {
                 match &clip.data {
                     ClipData::Text { text } => clipboard::text_offers(text),
                     ClipData::Image { file, .. } => {
-                        let png = std::fs::read(g.store.image_path(file)).map_err(|e| e.to_string())?;
-                        vec![Offer { mime: "image/png".into(), data: Arc::new(png) }]
+                        let bytes = std::fs::read(g.store.image_path(file)).map_err(|e| e.to_string())?;
+                        // Kept GIFs paste as GIFs, everything else was stored as PNG.
+                        let mime = if file.ends_with(".gif") { "image/gif" } else { "image/png" };
+                        vec![Offer { mime: mime.into(), data: Arc::new(bytes) }]
                     }
                 }
             }
@@ -410,7 +433,10 @@ impl Daemon {
                 }
                 Reply::Ok
             }
-            Request::Paste { content, clip, paste, cursor_back } => match self.paste(content, clip, paste, cursor_back) {
+            Request::Paste { content, clip, paste, cursor_back } => match {
+                self.keep_gif(&content);
+                self.paste(content, clip, paste, cursor_back)
+            } {
                 Ok(()) => Reply::Ok,
                 Err(message) => Reply::Error { message },
             },

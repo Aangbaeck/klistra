@@ -51,6 +51,9 @@ pub struct KlippApp {
     actions: Vec<Action>,
     onboarding: Onboarding,
     had_focus: bool,
+    /// Pinned with the pin in the header: stays open when focus moves away,
+    /// and comes back after pasting.
+    pinned: bool,
     /// When the window last lost focus, while it stays without it.
     blur_since: Option<f64>,
     closing: bool,
@@ -247,6 +250,7 @@ impl KlippApp {
             actions: Vec::new(),
             onboarding: Onboarding::default(),
             had_focus: false,
+            pinned: false,
             blur_since: None,
             closing: false,
             first: true,
@@ -383,6 +387,25 @@ impl KlippApp {
         } else {
             None
         };
+        // Alt+1, Alt+2, … go straight to a tab.
+        let mut jump = None;
+        if m.alt {
+            for d in 1..=9u8 {
+                let ch = (b'0' + d) as char;
+                if inp.take_key(Key::Char(ch)) {
+                    // The digit is not typed into the search field.
+                    inp.text.retain(|c| c != ch);
+                    jump = Some(d as usize - 1);
+                }
+            }
+        }
+        if let Some(j) = jump {
+            let tabs = self.tabs();
+            if let Some(t) = tabs.get(j) {
+                self.tab = t;
+                self.last_query.push('\u{0}');
+            }
+        }
         if let Some(step) = step {
             let tabs = self.tabs();
             let i = tabs.iter().position(|t| *t == self.tab).unwrap_or(0) as i32;
@@ -445,10 +468,20 @@ impl KlippApp {
         region(ctx, "header", r, |ui| {
             ui.horizontal(|ui| {
                 if page == Page::Main {
-                    let w = ui.available_width() - 42.0;
+                    let w = ui.available_width() - 84.0;
                     let resp = ui.add(TextEdit::new(&mut self.query).hint(plugin_hint).search().icon(Icon::Search).width(w));
                     if !picker_open {
                         ui.ctx.set_focus(Some(resp.id));
+                    }
+                    let pin = if self.pinned {
+                        let a = ui.ctx.theme.accent;
+                        ui.add(Button::icon_only(Icon::Pin).tinted(a)).tip(ui, "Pinned: stays open and on top. Click to unpin")
+                    } else {
+                        ui.icon_button(Icon::Pin).tip(ui, "Pin: keep the window open and on top")
+                    };
+                    if pin.clicked() {
+                        self.pinned = !self.pinned;
+                        ui.ctx.host.push(HostCmd::Title(if self.pinned { "klipp (pinned)".into() } else { "klipp".into() }));
                     }
                     if ui.icon_button(Icon::Gear).tip(ui, "Settings (Ctrl+,)").clicked() {
                         to_settings = true;
@@ -503,6 +536,20 @@ impl KlippApp {
                         let _ = ipc::send_with_timeout(&Request::UiClosed { pid: std::process::id() }, Duration::from_millis(300));
                     }
                     match ipc::send(&Request::Paste { content, clip, paste, cursor_back }) {
+                    Ok(Reply::Ok) if self.pinned => {
+                        // Out of the way so the app gets the paste, then back.
+                        // The title tells klipp's KWin script to hand focus
+                        // back to that app and keep the window where it was.
+                        ctx.host.push(HostCmd::Title("klipp (pinned, back)".into()));
+                        self.close(ctx);
+                        if let Some(w) = ctx.waker.clone() {
+                            let wait = Duration::from_millis(self.cfg.paste.delay_ms + 350);
+                            std::thread::spawn(move || {
+                                std::thread::sleep(wait);
+                                w.show();
+                            });
+                        }
+                    }
                     Ok(Reply::Ok) => {
                         if paste || self.cfg.paste.auto_paste {
                             self.close(ctx);
@@ -554,7 +601,7 @@ impl KlippApp {
 
     fn footer(&mut self, ctx: &mut Context, r: Rect) {
         let hints = match self.page {
-            Page::Main => "↵ paste   ⇧↵ format   Ctrl+↵ copy   ⇧← ⇧→ tabs",
+            Page::Main => "↵ paste   ⇧↵ format   Ctrl+↵ copy   Alt+1… tabs",
             Page::Onboarding => "Enter next   Esc skip",
         };
         let problems = self.status.problems.len();
@@ -593,6 +640,9 @@ impl App for KlippApp {
 
     fn shown(&mut self, ctx: &mut Context) {
         self.visible.store(true, Ordering::SeqCst);
+        if self.pinned {
+            ctx.host.push(HostCmd::Title("klipp (pinned)".into()));
+        }
         self.reset();
         // A changed size in the settings applies to the reopened window.
         ctx.host.push(HostCmd::Resize(self.cfg.ui.width.clamp(320.0, 1200.0), self.cfg.ui.height.clamp(360.0, 1400.0)));
@@ -621,7 +671,7 @@ impl App for KlippApp {
         if ctx.input.focused {
             self.had_focus = true;
             self.blur_since = None;
-        } else if self.had_focus && self.cfg.ui.close_on_blur && self.page == Page::Main && !self.first {
+        } else if self.had_focus && self.cfg.ui.close_on_blur && !self.pinned && self.page == Page::Main && !self.first {
             let since = *self.blur_since.get_or_insert(ctx.time);
             if ctx.time - since >= 0.15 && ctx.time - opened_at >= 0.3 {
                 self.blur_since = None;
