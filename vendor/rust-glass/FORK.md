@@ -36,3 +36,4 @@ Changes, all marked `(klipp fork)` in the source:
 - `drag_source`: its hit area goes under the content's, so switches and buttons in a draggable row still work (`Context::sink_last_hit`); a press on them that moves on still starts the drag (`Context::active_among`). Test: `button_in_a_reorder_row_clicks`.
 - `TextStyle::italic`.
 - `menu_width(ctx, rows)`: width a menu needs for its longest label and shortcut (overlay.rs).
+- `Context::hovered_id()`: the widget under the pointer, so a row can stay hovered while the pointer is on a button inside it (context.rs).

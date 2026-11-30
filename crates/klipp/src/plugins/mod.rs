@@ -34,7 +34,8 @@ pub enum Action {
     ImageFormats(Box<Clip>),
     Pin(u64, bool),
     Reorder(Vec<u64>),
-    Delete(u64),
+    /// Delete these clips; `ask` first shows a prompt (Enter confirms).
+    Delete(Vec<u64>, bool),
     /// Open the editor for a text clip.
     Edit(u64, String),
     /// Read the text in an image clip.
@@ -77,6 +78,8 @@ pub struct Nav {
     /// Ctrl+Enter: copy without pasting.
     pub copy_only: bool,
     pub delete: bool,
+    /// Shift was held with Delete: no prompt.
+    pub delete_now: bool,
     pub pin: bool,
     pub edit: bool,
 }

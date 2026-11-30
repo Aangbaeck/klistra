@@ -950,6 +950,11 @@ impl Context {
     /// The pointer is over the window and over nothing at all, not even a
     /// card, panel or toast: a press there can move the window.
     /// Based on the previous frame's widgets. (klipp fork)
+    /// The widget under the pointer (from the last frame's hits). (klipp fork)
+    pub fn hovered_id(&self) -> Option<Id> {
+        self.hovered
+    }
+
     pub fn pointer_on_background(&self) -> bool {
         self.input.pointer.is_some() && self.hovered_sense.is_none()
     }

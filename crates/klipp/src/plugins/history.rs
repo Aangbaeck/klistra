@@ -183,6 +183,16 @@ impl History {
 }
 
 impl History {
+    /// What a delete on this clip removes: every picked clip when it is one
+    /// of them, else itself.
+    fn delete_targets(&self, id: u64) -> Vec<u64> {
+        if self.marked.contains(&id) {
+            self.marked.clone()
+        } else {
+            vec![id]
+        }
+    }
+
     /// Below the list while clips are picked: how many, the keys, and Clear.
     fn selection_bar(&mut self, ui: &mut Ui, h: f32) {
         let w = ui.available_width() - 12.0;
@@ -190,7 +200,7 @@ impl History {
         let a = ui.ctx.theme.accent;
         ui.painter().fill(r, Corner::Radius(10.0), a.alpha(0.16));
         let n = self.marked.len();
-        let label = format!("{n} picked  ·  Enter pastes them  ·  Shift+Enter formats  ·  Esc clears");
+        let label = format!("{n} picked  ·  Enter pastes them  ·  Del deletes  ·  Esc clears");
         let l = ui.layout_text(&label, &TextStyle::new(ui.ctx.theme.caption).weight(Weight::Medium));
         let c = ui.surface.text();
         ui.painter().text(vec2(r.min.x + 12.0, r.center().y - l.size.y * 0.5), &l, c);
@@ -292,7 +302,8 @@ impl Plugin for History {
         if let Some(Item::Clip(i)) = items.get(self.sel).copied() {
             let c = &pool[i];
             if nav.delete {
-                cx.actions.push(Action::Delete(c.id));
+                let ids = self.delete_targets(c.id);
+                cx.actions.push(Action::Delete(ids, !nav.delete_now));
             }
             if nav.pin && c.secret.is_none() {
                 cx.actions.push(Action::Pin(c.id, !c.pinned));
@@ -337,7 +348,8 @@ impl Plugin for History {
                             cx.actions.push(Action::Pin(clip.id, !clip.pinned));
                         }
                         if ev.delete {
-                            cx.actions.push(Action::Delete(clip.id));
+                            let ids = self.delete_targets(clip.id);
+                            cx.actions.push(Action::Delete(ids, !ui.ctx.input.modifiers.shift));
                         }
                         if ev.secondary {
                             self.menu_clip = Some(clip.id);
@@ -373,7 +385,7 @@ impl Plugin for History {
             // As wide as its longest row.
             let width = match &clip {
                 Some(c) => {
-                    let mut rows = vec![("Paste", "Enter"), ("Paste as…", "Shift+Enter"), ("Copy only", "Ctrl+Enter"), ("Edit", "Ctrl+E"), ("Delete", "Shift+Del")];
+                    let mut rows = vec![("Paste", "Enter"), ("Paste as…", "Shift+Enter"), ("Copy only", "Ctrl+Enter"), ("Edit", "Ctrl+E"), ("Delete", "Del")];
                     if c.secret.is_none() {
                         rows.push((if c.pinned { "Remove from favorites" } else { "Add to favorites" }, "Ctrl+P"));
                     }
@@ -429,8 +441,9 @@ impl Plugin for History {
                     close = true;
                 }
                 ui.separator();
-                if ui.add(MenuItem::new("Delete").icon(Icon::Trash).shortcut("Shift+Del").destructive()).clicked() {
-                    cx.actions.push(Action::Delete(clip.id));
+                if ui.add(MenuItem::new("Delete").icon(Icon::Trash).shortcut("Del").destructive()).clicked() {
+                    let ids = self.delete_targets(clip.id);
+                    cx.actions.push(Action::Delete(ids, !ui.ctx.input.modifiers.shift));
                     close = true;
                 }
             });

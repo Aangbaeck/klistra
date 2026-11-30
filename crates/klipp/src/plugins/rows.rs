@@ -30,7 +30,10 @@ pub fn clip_row(ui: &mut Ui, cfg: &Config, images: &mut Images, data_dir: &std::
     let r = ui.alloc(vec2(w, h));
     let id = ui.make_id(("clip", clip.id));
     let resp = ui.interact(id, r, Sense::Click);
-    let hovered = style::pointer_hover(ui, resp.hovered);
+    // The star and delete buttons sit on the row and take its hover; the
+    // row stays hovered under them, or they would flicker in and out.
+    let on_icons = ui.ctx.hovered_id().is_some_and(|h| h == id.with("pin") || h == id.with("del"));
+    let hovered = style::pointer_hover(ui, resp.hovered || on_icons);
     style::row_fill(ui, r, selected, hovered);
     if mark.is_some() && !selected {
         let a = ui.ctx.theme.accent;

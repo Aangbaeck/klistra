@@ -48,6 +48,9 @@ pub struct KlippApp {
     picker: Option<Picker>,
     edit: Option<(u64, String)>,
     edit_open: bool,
+    /// Clips waiting for the user to confirm their deletion.
+    confirm_delete: Option<Vec<u64>>,
+    confirm_open: bool,
     actions: Vec<Action>,
     onboarding: Onboarding,
     had_focus: bool,
@@ -250,6 +253,8 @@ impl KlippApp {
             picker: None,
             edit: None,
             edit_open: false,
+            confirm_delete: None,
+            confirm_open: false,
             actions: Vec::new(),
             onboarding: Onboarding::default(),
             had_focus: false,
@@ -329,6 +334,14 @@ impl KlippApp {
         true
     }
 
+    /// Deletes clips without asking, and forgets the picked ones.
+    fn delete_now(&mut self, ids: &[u64]) {
+        for &id in ids {
+            let _ = ipc::send(&Request::Delete { id });
+        }
+        self.clear_marks();
+    }
+
     /// Back to a fresh popup, for each show of a resident one.
     fn reset(&mut self) {
         self.cfg = Config::load();
@@ -341,6 +354,8 @@ impl KlippApp {
         self.picker = None;
         self.edit = None;
         self.edit_open = false;
+        self.confirm_delete = None;
+        self.confirm_open = false;
         self.actions.clear();
         self.had_focus = false;
         self.blur_since = None;
@@ -372,6 +387,8 @@ impl KlippApp {
                 }
             } else if self.edit_open {
                 self.edit_open = false;
+            } else if self.confirm_open {
+                self.confirm_open = false;
             } else if self.page != Page::Main {
                 self.page = Page::Main;
             } else if let Some(p) = self.plugins.iter_mut().find(|p| p.id() == self.tab)
@@ -385,6 +402,17 @@ impl KlippApp {
             return nav;
         }
         if self.edit_open {
+            return nav;
+        }
+        if self.confirm_open {
+            // Enter confirms the delete prompt.
+            if inp.take_key(Key::Enter) {
+                if let Some(ids) = self.confirm_delete.take() {
+                    self.delete_now(&ids);
+                    self.refresh();
+                }
+                self.confirm_open = false;
+            }
             return nav;
         }
         if m.command && inp.take_key(Key::Char(',')) {
@@ -468,6 +496,7 @@ impl KlippApp {
         }
         if (m.shift || self.query.is_empty()) && inp.take_key(Key::Delete) {
             nav.delete = true;
+            nav.delete_now = m.shift;
         }
         if m.command && inp.take_key(Key::Char('p')) {
             nav.pin = true;
@@ -480,7 +509,7 @@ impl KlippApp {
 
     fn header(&mut self, ctx: &mut Context, r: Rect, plugin_hint: &str) {
         let page = self.page;
-        let picker_open = self.picker.as_ref().is_some_and(|p| p.open) || self.edit_open;
+        let picker_open = self.picker.as_ref().is_some_and(|p| p.open) || self.edit_open || self.confirm_open;
         let mut to_settings = false;
         region(ctx, "header", r, |ui| {
             ui.horizontal(|ui| {
@@ -533,6 +562,10 @@ impl KlippApp {
                     Action::Formats { text, clip, secret } => self.picker = Some(Picker::new(text, clip, &self.cfg).secret(secret)),
                     Action::FormatsMany(texts, secret) => self.picker = Some(Picker::new_many(texts, &self.cfg).secret(secret)),
                     Action::ImageFormats(c) => self.picker = Some(Picker::for_image(&c, &self.data_dir, None)),
+                    Action::Delete(ids, true) => {
+                        self.confirm_delete = Some(ids);
+                        self.confirm_open = true;
+                    }
                     _ => {}
                 }
             }
@@ -593,8 +626,12 @@ impl KlippApp {
                     let _ = ipc::send(&Request::ReorderPinned { ids });
                     refresh = true;
                 }
-                Action::Delete(id) => {
-                    let _ = ipc::send(&Request::Delete { id });
+                Action::Delete(ids, true) => {
+                    self.confirm_delete = Some(ids);
+                    self.confirm_open = true;
+                }
+                Action::Delete(ids, false) => {
+                    self.delete_now(&ids);
                     refresh = true;
                 }
                 Action::Edit(id, text) => {
@@ -895,6 +932,24 @@ impl App for KlippApp {
             }
         }
 
+        // Asking before a delete (Shift skips this).
+        if self.confirm_delete.is_some() {
+            let n = self.confirm_delete.as_ref().map_or(0, |v| v.len());
+            let title = if n == 1 { "Delete this clip?".to_string() } else { format!("Delete {n} clips?") };
+            let mut open = self.confirm_open;
+            let picked = alert(ctx, Id::new("confirm-delete"), &mut open, &title, "Enter deletes, Esc keeps.\nHold Shift to delete without asking.", &["Cancel", "Delete"]);
+            self.confirm_open = open;
+            if picked == Some(1)
+                && let Some(ids) = self.confirm_delete.take()
+            {
+                self.delete_now(&ids);
+                self.refresh();
+            }
+            if !self.confirm_open && !ctx.wants_repaint() {
+                self.confirm_delete = None;
+            }
+        }
+
         self.footer(ctx, footer);
         self.handle_actions(ctx);
 
@@ -1032,6 +1087,10 @@ pub fn capture(dir: &std::path::Path, dark: bool) -> Result<(), String> {
     let mut menu = vec![vec![Event::PointerMoved(vec2(200.0, 200.0))], vec![Event::SecondaryDown]];
     menu.extend((0..40).map(|_| Vec::new()));
     shot("row-menu", &none, &menu)?;
+    // Delete on a row: the prompt (Enter deletes, Shift+Del skips it).
+    let mut del = vec![key(Key::Down), key(Key::Delete)];
+    del.extend((0..40).map(|_| Vec::new()));
+    shot("delete-prompt", &none, &del)?;
     shot("search", &none, &[vec![Event::Text("wor".into())]])?;
     shot("search-gif", &none, &[vec![Event::Text("cat".into())]])?;
     // The Paste as list of that GIF: the GIF, or its first frame as a still.
