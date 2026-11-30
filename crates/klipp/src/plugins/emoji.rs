@@ -8,6 +8,7 @@ use rust_glass::widgets::scroll::{scroll_offset, set_scroll_offset};
 use super::{Cx, Plugin, move_selection};
 use crate::emoji::{self, EmojiData, GROUPS};
 use crate::style;
+use crate::i18n::{tr, trf};
 use klipp_core::search;
 
 #[derive(Clone, Copy)]
@@ -43,13 +44,13 @@ impl Plugin for EmojiPlugin {
         "emoji"
     }
     fn title(&self) -> &'static str {
-        "Emoji"
+        tr("Emoji")
     }
     fn description(&self) -> &'static str {
-        "Pastes the emoji character. Search uses Unicode CLDR names in the languages you choose."
+        tr("Pastes the emoji character. Search uses Unicode CLDR names in the languages you choose.")
     }
     fn hint(&self) -> &'static str {
-        "Search emoji"
+        tr("Search emoji")
     }
     fn tab_label(&self) -> &'static str {
         "😊"
@@ -145,7 +146,7 @@ impl Plugin for EmojiPlugin {
                 let l = ui.layout_text(ch, &TextStyle::new(17.0).emoji());
                 ui.painter().text_centered(br, &l, Color::WHITE.alpha(if on || resp.hovered { 1.0 } else { 0.75 }), 1.0);
                 if resp.hovered {
-                    tooltip(ui.ctx, resp.id, br, name);
+                    tooltip(ui.ctx, resp.id, br, tr(name));
                 }
                 if resp.clicked
                     && let Some(li) = lines.iter().position(|l| matches!(l, Line::Header(x) if *x == g))
@@ -167,7 +168,7 @@ impl Plugin for EmojiPlugin {
         }
         let mut pick = (nav.enter || nav.copy_only).then_some(self.sel).filter(|_| n > 0);
         if n == 0 {
-            style::empty(ui, "No emoji found", "Search covers the languages chosen in Settings → Emoji.");
+            style::empty(ui, tr("No emoji found"), tr("Search covers the languages chosen in Settings → Emoji."));
             return;
         }
         let sel = self.sel;
@@ -177,7 +178,7 @@ impl Plugin for EmojiPlugin {
                 let r = ui.alloc(vec2(w, cell));
                 match lines[li] {
                     Line::Header(g) => {
-                        let name = if g == RECENT { "Recently used" } else { GROUPS[g].0 };
+                        let name = if g == RECENT { tr("Recently used") } else { tr(GROUPS[g].0) };
                         let l = ui.layout_text(name, &TextStyle::new(ui.ctx.theme.caption).weight(Weight::Semibold));
                         let c = ui.surface.secondary();
                         ui.painter().text(vec2(r.min.x + 6.0, r.max.y - l.size.y - 6.0), &l, c);
@@ -219,7 +220,7 @@ impl Plugin for EmojiPlugin {
             p.text(vec2(r.min.x + 12.0 + big.size.x, r.center().y - l.size.y * 0.5), &l, c);
         }
         if !data.missing.is_empty() {
-            ui.caption(&format!("No keyword data for: {}", data.missing.join(", ")));
+            ui.caption(&trf("No keyword data for: {languages}", &[("languages", &data.missing.join(", "))]));
         }
         if let Some(i) = pick {
             self.sel = i;
@@ -240,8 +241,8 @@ impl Plugin for EmojiPlugin {
     fn settings(&mut self, ui: &mut Ui, cfg: &mut Config) -> bool {
         let e = &mut cfg.plugins.emoji;
         let mut changed = false;
-        ui.strong("Search languages");
-        ui.caption("Emoji are found by their names and keywords in every checked language. Names are shown in the first one.");
+        ui.strong(tr("Search languages"));
+        ui.caption(tr("Emoji are found by their names and keywords in every checked language. Names are shown in the first one."));
         let available = self.available.get_or_insert_with(emoji::available_languages).clone();
         // Chosen languages first, in their order, with buttons to move them.
         let mut order: Vec<String> = e.languages.iter().filter(|l| available.contains(l)).cloned().collect();
@@ -269,13 +270,13 @@ impl Plugin for EmojiPlugin {
         }
         ui.space(4.0);
         let w = ui.available_width().min(360.0);
-        ui.add(TextEdit::new(&mut self.lang_query).hint("Search languages, such as tyska, german or de").search().icon(Icon::Search).width(w));
+        ui.add(TextEdit::new(&mut self.lang_query).hint(tr("Search languages, such as tyska, german or de")).search().icon(Icon::Search).width(w));
         let q = self.lang_query.trim().to_lowercase();
         let searching = !q.is_empty();
         if searching {
             rest.retain(|l| emoji::language_matches(l, &q));
             if rest.is_empty() {
-                ui.caption("No other language matches.");
+                ui.caption(tr("No other language matches."));
             }
         }
         let list = |ui: &mut Ui, rest: &mut Vec<String>, new_order: &mut Vec<String>, changed: &mut bool| {
@@ -294,7 +295,7 @@ impl Plugin for EmojiPlugin {
         if searching {
             list(ui, &mut rest, &mut new_order, &mut changed);
         } else {
-            ui.collapsing("More languages", |ui| list(ui, &mut rest, &mut new_order, &mut changed));
+            ui.collapsing(tr("More languages"), |ui| list(ui, &mut rest, &mut new_order, &mut changed));
         }
         order = new_order;
         if changed {
@@ -304,9 +305,9 @@ impl Plugin for EmojiPlugin {
         // A hand in each tone, in full colour; the bare tone marks draw as
         // pale squares. The chosen one sits on the accent.
         let labels = ["👋", "👋🏻", "👋🏼", "👋🏽", "👋🏾", "👋🏿"];
-        let tips = ["No skin tone (yellow)", "Light", "Medium-light", "Medium", "Medium-dark", "Dark"];
+        let tips = [tr("No skin tone (yellow)"), tr("Light"), tr("Medium-light"), tr("Medium"), tr("Medium-dark"), tr("Dark")];
         let tone = SkinTone::ALL.iter().position(|t| *t == e.skin_tone).unwrap_or(0);
-        style::row(ui, "Skin tone", |ui| {
+        style::row(ui, tr("Skin tone"), |ui| {
             for (k, l) in labels.iter().enumerate() {
                 let r = ui.alloc(vec2(36.0, 36.0));
                 let resp = ui.interact(ui.make_id(("tone", k)), r, Sense::Click);
@@ -329,7 +330,7 @@ impl Plugin for EmojiPlugin {
                 }
             }
         });
-        style::row(ui, "Cell size", |ui| {
+        style::row(ui, tr("Cell size"), |ui| {
             changed |= ui.add(Slider::new(&mut e.cell_size, 30.0..=72.0).step(2.0).width(160.0)).changed();
             let st = TextStyle::new(ui.ctx.theme.body).weight(Weight::Medium);
             let l = ui.layout_text(&format!("{:.0} pt", e.cell_size), &st);
@@ -338,11 +339,11 @@ impl Plugin for EmojiPlugin {
             ui.painter().text(vec2(r.max.x - l.size.x, r.center().y - l.size.y * 0.5), &l, c);
         });
         cell_preview(ui, e.cell_size, e.skin_tone);
-        style::row(ui, "Show recently used first", |ui| changed |= ui.add(Toggle::new(&mut e.recents)).changed());
+        style::row(ui, tr("Show recently used first"), |ui| changed |= ui.add(Toggle::new(&mut e.recents)).changed());
         let mut max = e.recent_max as i32;
-        style::row(ui, "Recent emoji kept", |ui| changed |= style::stepper(ui, &mut max, 4..=64).changed());
+        style::row(ui, tr("Recent emoji kept"), |ui| changed |= style::stepper(ui, &mut max, 4..=64).changed());
         e.recent_max = max as usize;
-        if !e.recent.is_empty() && ui.add(Button::new("Forget recent emoji").plain()).clicked() {
+        if !e.recent.is_empty() && ui.add(Button::new(tr("Forget recent emoji")).plain()).clicked() {
             e.recent.clear();
             changed = true;
         }

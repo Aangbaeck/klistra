@@ -128,7 +128,7 @@ pub trait Plugin {
     fn title(&self) -> &'static str;
     fn description(&self) -> &'static str;
     fn hint(&self) -> &'static str {
-        "Search"
+        crate::i18n::tr("Search")
     }
     /// Label of the tab in the popup.
     fn tab_label(&self) -> &'static str {

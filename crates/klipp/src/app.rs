@@ -16,6 +16,7 @@ use rust_glass::context::HostCmd;
 use rust_glass::input::Key;
 use rust_glass::prelude::*;
 
+use crate::i18n::{tr, trf};
 use crate::onboarding::{Done, Onboarding};
 use crate::picker::{Picked, Picker};
 use crate::plugins::{self, Action, Cx, Nav, Plugin};
@@ -176,10 +177,16 @@ fn listen(waker: rust_glass::app::Waker, visible: Arc<AtomicBool>, tx: Sender<Re
         .unwrap();
 }
 
+/// Sets the language from the setting, unless KLIPP_LANG names one (as
+/// `capture` does for screenshots in a given language).
+fn set_lang(setting: &str) {
+    crate::i18n::set(&std::env::var("KLIPP_LANG").unwrap_or_else(|_| setting.to_string()));
+}
+
 pub fn run(page: Page, hidden: bool) -> Result<(), String> {
     let pid = std::process::id();
     let cfg = Config::load();
-    crate::i18n::set(&cfg.ui.language);
+    set_lang(&cfg.ui.language);
     // A resident popup is already loaded: let it open (or close) instead.
     if !hidden && page == Page::Main && poke_resident("toggle") {
         return Ok(());
@@ -363,7 +370,7 @@ impl KlippApp {
     /// Back to a fresh popup, for each show of a resident one.
     fn reset(&mut self) {
         self.cfg = Config::load();
-        crate::i18n::set(&self.cfg.ui.language);
+        set_lang(&self.cfg.ui.language);
         self.dark = style::is_dark(&self.cfg);
         self.refresh();
         self.page = if self.cfg.onboarded { Page::Main } else { Page::Onboarding };
@@ -540,15 +547,15 @@ impl KlippApp {
                     }
                     let pin = if self.pinned {
                         let a = ui.ctx.theme.accent;
-                        ui.add(Button::icon_only(Icon::Pin).tinted(a)).tip(ui, "Pinned: stays open and on top. Click to unpin")
+                        ui.add(Button::icon_only(Icon::Pin).tinted(a)).tip(ui, tr("Pinned: stays open and on top. Click to unpin"))
                     } else {
-                        ui.icon_button(Icon::Pin).tip(ui, "Pin: keep the window open and on top")
+                        ui.icon_button(Icon::Pin).tip(ui, tr("Pin: keep the window open and on top"))
                     };
                     if pin.clicked() {
                         self.pinned = !self.pinned;
                         ui.ctx.host.push(HostCmd::Title(if self.pinned { "klipp (pinned)".into() } else { "klipp".into() }));
                     }
-                    if ui.icon_button(Icon::Gear).tip(ui, "Settings (Ctrl+,)").clicked() {
+                    if ui.icon_button(Icon::Gear).tip(ui, tr("Settings (Ctrl+,)")).clicked() {
                         to_settings = true;
                     }
                 }
@@ -620,12 +627,12 @@ impl KlippApp {
                         if paste || self.cfg.paste.auto_paste {
                             self.close(ctx);
                         } else {
-                            ctx.toast(Some(Icon::Check), "Copied");
+                            ctx.toast(Some(Icon::Check), tr("Copied"));
                             self.close(ctx);
                         }
                     }
                     Ok(Reply::Error { message }) => ctx.toast(Some(Icon::Warning), message),
-                    _ => ctx.toast(Some(Icon::Warning), "klippd is not running"),
+                    _ => ctx.toast(Some(Icon::Warning), tr("klippd is not running")),
                     }
                 }
                 Action::Formats { text, clip, secret } => self.picker = Some(Picker::new(text, clip, &self.cfg).secret(secret)),
@@ -634,11 +641,11 @@ impl KlippApp {
                 Action::PasteOcr(id, paste) => match ipc::send(&Request::PasteOcr { id, paste }) {
                     Ok(Reply::Ok) => self.close(ctx),
                     Ok(Reply::Error { message }) => ctx.toast(Some(Icon::Warning), message),
-                    _ => ctx.toast(Some(Icon::Warning), "klippd is not running"),
+                    _ => ctx.toast(Some(Icon::Warning), tr("klippd is not running")),
                 },
                 Action::Pin(id, pinned) => {
                     let _ = ipc::send(&Request::Pin { id, pinned });
-                    ctx.toast(Some(Icon::Star), if pinned { "Added to favorites" } else { "Removed from favorites" });
+                    ctx.toast(Some(Icon::Star), if pinned { tr("Added to favorites") } else { tr("Removed from favorites") });
                     refresh = true;
                 }
                 Action::Reorder(ids) => {
@@ -660,7 +667,7 @@ impl KlippApp {
                 Action::Toast(t) => ctx.toast(None, t),
                 Action::Ocr(id) => match ipc::send(&Request::Ocr { id }) {
                     Ok(Reply::Error { message }) => ctx.toast(Some(Icon::Warning), message),
-                    _ => ctx.toast(Some(Icon::Search), "Reading the text…"),
+                    _ => ctx.toast(Some(Icon::Search), tr("Reading the text…")),
                 },
             }
         }
@@ -673,7 +680,7 @@ impl KlippApp {
         let hints = match self.page {
             // The keys are in each row's menu; the main page shows no hints.
             Page::Main => "",
-            Page::Onboarding => "Enter next   Esc skip",
+            Page::Onboarding => tr("Enter next   Esc skip"),
         };
         let problems = self.status.problems.len();
         let ok = self.daemon_ok;
@@ -682,9 +689,9 @@ impl KlippApp {
             let c = ui.surface.tertiary();
             ui.painter().text(vec2(r.min.x, r.center().y - l.size.y * 0.5), &l, c);
             let (txt, col) = if !ok {
-                ("klippd not running", Color::RED)
+                (tr("klippd not running"), Color::RED)
             } else if problems > 0 {
-                ("see settings", Color::ORANGE)
+                (tr("see settings"), Color::ORANGE)
             } else {
                 ("", c)
             };
@@ -803,7 +810,7 @@ impl App for KlippApp {
         }
         style::title_handle(ctx, s.center().x);
 
-        let hint = self.plugins.iter().find(|p| p.id() == self.tab).map_or("Search", |p| p.hint());
+        let hint = self.plugins.iter().find(|p| p.id() == self.tab).map_or(tr("Search"), |p| p.hint());
         self.header(ctx, header, hint);
 
         match self.page {
@@ -835,8 +842,8 @@ impl App for KlippApp {
                     let mut start = false;
                     region(ctx, "daemon", br, |ui| {
                         ui.horizontal(|ui| {
-                            ui.add(Button::new("klippd is not running").icon(Icon::Warning).tinted(Color::RED).plain());
-                            start = ui.button("Start").clicked();
+                            ui.add(Button::new(tr("klippd is not running")).icon(Icon::Warning).tinted(Color::RED).plain());
+                            start = ui.button(tr("Start")).clicked();
                         });
                     });
                     if start {
@@ -908,7 +915,7 @@ impl App for KlippApp {
                     Some(Done::RestartDaemon) => {
                         self.save_now();
                         start_daemon(true);
-                        ctx.toast(Some(Icon::Flash), "Restarting klippd…");
+                        ctx.toast(Some(Icon::Flash), tr("Restarting klippd…"));
                         std::thread::sleep(Duration::from_millis(600));
                         self.refresh();
                     }
@@ -925,14 +932,14 @@ impl App for KlippApp {
             let width = (s.width() - 32.0).min(460.0);
             let (_, text) = self.edit.as_mut().unwrap();
             modal(ctx, Id::new("edit"), &mut open, width, |ui| {
-                ui.subheading("Edit clip");
+                ui.subheading(tr("Edit clip"));
                 let w = ui.available_width();
                 ui.add(TextEdit::new(text).rows(8).width(w));
                 ui.horizontal_right(|ui| {
-                    if ui.prominent_button("Save").clicked() {
+                    if ui.prominent_button(tr("Save")).clicked() {
                         save = true;
                     }
-                    if ui.button("Cancel").clicked() {
+                    if ui.button(tr("Cancel")).clicked() {
                         cancel = true;
                     }
                 });
@@ -950,9 +957,9 @@ impl App for KlippApp {
         // Asking before a delete (Shift skips this).
         if self.confirm_delete.is_some() {
             let n = self.confirm_delete.as_ref().map_or(0, |v| v.len());
-            let title = if n == 1 { "Delete this clip?".to_string() } else { format!("Delete {n} clips?") };
+            let title = if n == 1 { tr("Delete this clip?").to_string() } else { trf("Delete {n} clips?", &[("n", &n.to_string())]) };
             let mut open = self.confirm_open;
-            let picked = alert(ctx, Id::new("confirm-delete"), &mut open, &title, "Enter deletes, Esc keeps.\nHold Shift to delete without asking.", &["Cancel", "Delete"]);
+            let picked = alert(ctx, Id::new("confirm-delete"), &mut open, &title, tr("Enter deletes, Esc keeps.\nHold Shift to delete without asking."), &[tr("Cancel"), tr("Delete")]);
             self.confirm_open = open;
             if picked == Some(1)
                 && let Some(ids) = self.confirm_delete.take()
@@ -1001,6 +1008,9 @@ fn still_frame(gif: &std::path::Path, id: u64) -> Result<std::path::PathBuf, Str
 /// Renders every page with sample data to PNG files, without a window or
 /// daemon. Used during development: `klipp --capture DIR`.
 pub fn capture(dir: &std::path::Path, dark: bool) -> Result<(), String> {
+    if let Ok(l) = std::env::var("KLIPP_LANG") {
+        crate::i18n::set(&l);
+    }
     // Renders show the look with blur, as on Plasma.
     style::set_blur(true);
     use klipp_core::ClipData;

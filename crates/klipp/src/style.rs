@@ -4,6 +4,8 @@
 use klipp_core::config::{Config, ThemeMode};
 use rust_glass::prelude::*;
 
+use crate::i18n::{tr, trf};
+
 /// The favorite star: yellow, whatever the accent.
 pub const STAR: Color = Color::hex(0xF5B800);
 
@@ -270,10 +272,10 @@ pub fn mark_badge(ui: &mut Ui, center: Vec2, n: usize) {
 pub fn ago(ms: i64) -> String {
     let s = (klipp_core::now_ms() - ms).max(0) / 1000;
     match s {
-        0..=59 => "now".into(),
-        60..=3599 => format!("{} min", s / 60),
-        3600..=86_399 => format!("{} h", s / 3600),
-        86_400..=604_799 => format!("{} d", s / 86_400),
+        0..=59 => tr("now").into(),
+        60..=3599 => trf("{n} min", &[("n", &(s / 60).to_string())]),
+        3600..=86_399 => trf("{n} h", &[("n", &(s / 3600).to_string())]),
+        86_400..=604_799 => trf("{n} d", &[("n", &(s / 86_400).to_string())]),
         _ => chrono::DateTime::from_timestamp_millis(ms).map_or_else(String::new, |d| d.with_timezone(&chrono::Local).format("%-d %b").to_string()),
     }
 }
@@ -346,75 +348,83 @@ pub fn segmented_row(ui: &mut Ui, title: &str, width: f32, f: impl FnOnce(&mut U
     info(ui, top, title, help);
 }
 
-/// Icon, icon color and explanation of a setting, by its title.
+/// Icon, icon color and explanation of a setting, by its English title.
+/// The explanation is English; `meta` translates it.
+const META: &[(&str, Icon, Color, &str)] = &[
+    ("Mode", Icon::Flash, Color::ORANGE, "Fast keeps the popup loaded in the background so it opens in about 30 ms. Balanced starts it on each use (about 0.2 s). Pretty adds liquid animations. Default: Balanced."),
+    ("Animation speed", Icon::Play, Color::PURPLE, "How fast animations run, on top of the mode. 1 is normal, 2 twice as fast. Default: 1."),
+    ("Prefer the integrated GPU", Icon::Layers, GRAY, "On machines with two GPUs, draw on the integrated one to save power. Default: off."),
+    ("Open at the mouse pointer", Icon::ChevronsUpDown, Color::BLUE, "Place the popup at the mouse pointer (X11, and on KDE through klipp's KWin script). Default: on."),
+    ("Close instantly", Icon::Flash, Color::ORANGE, "Skip the desktop's closing animation for klipp's windows, so they are gone at once. Off: KDE animates the close as for other windows. Default: on."),
+    ("Close when focus moves away", Icon::Close, GRAY, "Close the popup when you click another window. Default: on."),
+    ("Icon in the system tray", Icon::Bell, Color::TEAL, "Show klipp in the system tray, with Open, Settings, Setup guide and Quit. Takes effect when klippd restarts. Default: on."),
+    ("Light or dark", Icon::Moon, Color::INDIGO, "Every theme has a light and a dark version. Follow the desktop's setting, or choose one. Default: System."),
+    ("Accent", Icon::Palette, Color::PINK, "Color of selections, links and prominent buttons. Default: blue."),
+    ("Increased contrast", Icon::Sun, Color::YELLOW, "Stronger edges on glass and controls. Default: off."),
+    ("Rounded, translucent window", Icon::Drop, Color::TEAL, "Rounded corners and a see-through background; on KDE Plasma the desktop behind is blurred. Off: an opaque rectangle. Default: on."),
+    ("Corner radius", Icon::Window, Color::BLUE, "Roundness of the window corners in points. Default: 18."),
+    ("Window opacity", Icon::Eye, Color::INDIGO, "How much of the desktop shows through the window, 0.3 (much) to 1 (none). Default: 0.72."),
+    ("Glass tint of controls", Icon::Drop, Color::PURPLE, "0 is clear glass, 1 fully tinted, for the search field, tabs and buttons. Default: 0.35."),
+    ("Text size", Icon::Pencil, Color::ORANGE, "Body text size in points. Default: 14."),
+    ("Width", Icon::ChevronRight, Color::BLUE, "Width of the popup window in points. You can also drag the popup's edges; it remembers the size. Default: 460."),
+    ("Height", Icon::ChevronDown, Color::BLUE, "Height of the popup window in points. You can also drag the popup's edges; it remembers the size. Default: 600."),
+    ("Show the app a clip came from", Icon::Window, GRAY, "Show the source app (such as firefox) under each clip. Default: on."),
+    ("Show how long ago", Icon::Calendar, GRAY, "Show the age of each clip (now, 5 min, 2 d). Default: off."),
+    ("Show how often a clip was pasted", Icon::Copy, GRAY, "Show how many times you pasted a clip (pasted 2×). Default: off."),
+    ("Treat password manager clips as secrets", Icon::Eye, Color::RED, "Password managers mark copied passwords. Such clips are kept like keys: in memory only, masked, for the time below; with 0 minutes they are never even read. Off: they are saved like any other clip. Default: on."),
+    ("Skip text that looks like keys and tokens", Icon::Warning, Color::RED, "Patterns for API keys, tokens, private keys and URLs with passwords. Default: on."),
+    ("Keep keys and tokens for", Icon::Eye, Color::ORANGE, "Keys and tokens you copy stay in klipp for this long, so you can paste them again. This includes passwords from password managers. They are kept in memory only, never written to disk, shown masked, and gone after a restart. 0: never kept. Default: 10 min."),
+    ("Skip single random-looking tokens", Icon::Warning, Color::ORANGE, "Skip one-word texts that look like generated passwords (mixed characters, high randomness). Default: on."),
+    ("Preferred", Icon::Keyboard, Color::INDIGO, "Key that opens klipp, such as SUPER+V. Applies when klippd restarts. Default: SUPER+V."),
+    ("Shortcut", Icon::Keyboard, Color::INDIGO, "Key that opens klipp, such as SUPER+V. Applies when klippd restarts. Default: SUPER+V."),
+    ("Fallback (X11)", Icon::Keyboard, GRAY, "Used on X11 when the preferred key is taken. Default: CTRL+ALT+V."),
+    ("Register through the desktop portal (Wayland)", Icon::Link, Color::BLUE, "Ask the desktop for the shortcut through the XDG GlobalShortcuts portal. Default: on."),
+    ("Paste right away (off: only copy)", Icon::Check, Color::GREEN, "After choosing a clip, press the paste key in the app you came from. Off: the clip is only copied. Default: on."),
+    ("Paste key", Icon::Keyboard, Color::ORANGE, "The key klipp presses to paste. Terminals listed below always get Ctrl+Shift+V. Default: Ctrl+V."),
+    ("Wait before pasting", Icon::Calendar, Color::PURPLE, "Pause between closing the popup and pasting, so focus is back in the app. Default: 60 ms."),
+    ("Between picked clips", Icon::Layers, Color::BLUE, "Put between clips pasted together (picked with Ctrl+click or Shift+Up/Down). \\n is a new line, \\t a tab. Default: \\n."),
+    ("Also set the primary selection (middle click)", Icon::Copy, GRAY, "Also put the clip where middle click pastes from. Default: off."),
+    ("Clips kept (favorites not counted)", Icon::Layers, Color::BLUE, "How many clips the history keeps; the oldest are dropped. Favorites are always kept. Default: 100."),
+    ("Newest clips kept in memory", Icon::Flash, Color::ORANGE, "The newest clips are held whole in the daemon's memory; the rest are read from disk when needed. Default: 10."),
+    ("Forget after (days, 0 = never)", Icon::Calendar, GRAY, "Drop clips older than this. 0 keeps them until the count limit. Default: 0."),
+    ("Save images", Icon::Photo, Color::GREEN, "Keep copied images in the history. Default: on."),
+    ("Largest image", Icon::Photo, Color::ORANGE, "Larger images are not saved. Default: 25 MB."),
+    ("Largest image for OCR", Icon::Photo, Color::ORANGE, "Larger images are not read with OCR. Default: 40 megapixels."),
+    ("Longest text", Icon::Pencil, Color::ORANGE, "Longer texts are not saved. Default: 512 KB."),
+    ("Pasting an old clip moves it to the top", Icon::ChevronUp, Color::BLUE, "A clip you paste becomes the newest. Default: on."),
+    ("Ignore whitespace-only text", Icon::Minus, GRAY, "Do not save clips that are only spaces and line breaks. Default: on."),
+    ("Read text in copied images", Icon::Search, Color::TEAL, "Run OCR (Tesseract) on copied images so their text is searchable and can be pasted. Default: off."),
+    ("Remove an image whose text looks like a secret", Icon::Warning, Color::RED, "If OCR finds a key or password in a screenshot, the image is removed. Default: on."),
+    ("Image thumbnails", Icon::Photo, Color::GREEN, "Show small previews of image clips. Default: on."),
+    ("Fuzzy search", Icon::Search, Color::PURPLE, "If nothing matches, also match letters in order with gaps (hlwd finds hello world). Default: on."),
+    ("Templates in search results", Icon::Layers, Color::INDIGO, "Templates show up when you search the clipboard tab. Default: on."),
+    ("Preview lines", Icon::ChevronsUpDown, GRAY, "Lines of text shown per clip. Default: 2."),
+    ("Also show them in the clipboard tab", Icon::Star, Color::YELLOW, "Favorites also appear in the clipboard tab, in time order with a yellow star. Default: on."),
+    ("Search prefix", Icon::Search, Color::INDIGO, "Typing this first in the clipboard tab searches only templates. Default: /."),
+    ("Skin tone", Icon::User, Color::ORANGE, "Skin tone used for emoji that have one. Default: none."),
+    ("Cell size", Icon::Grid, Color::BLUE, "Size of the emoji grid cells in points. Default: 44."),
+    ("Show recently used first", Icon::Star, Color::YELLOW, "Recently used emoji come first. Default: on."),
+    ("Recent emoji kept", Icon::Layers, GRAY, "How many recent emoji are remembered. Default: 24."),
+    ("Provider", Icon::Share, Color::BLUE, "Where GIFs come from: Klipy, GIPHY or any Tenor compatible service. Default: Klipy."),
+    ("API key", Icon::Eye, Color::RED, "Your key from the GIF provider. Stored in the config file."),
+    ("Base URL (optional)", Icon::Link, GRAY, "Another API address, such as your own proxy that holds the key. Empty: the provider's own."),
+    ("Customer id", Icon::User, GRAY, "Anonymous id some providers ask for. The lightning button makes a random one."),
+    ("Content rating", Icon::Eye, Color::ORANGE, "Highest rating of GIFs shown. Default: PG-13."),
+    ("Locale", Icon::Mail, GRAY, "Language and region sent to the provider, such as sv_SE. Default: sv_SE."),
+    ("Paste as", Icon::Copy, Color::TEAL, "The GIF itself on the clipboard (with its link as text), or only the link, which chat apps unfurl. Default: GIF file."),
+    ("Results per page", Icon::Grid, GRAY, "GIFs loaded at a time. Default: 24."),
+    ("Play the selected GIF", Icon::Play, Color::GREEN, "Animate the GIF under the cursor or selection. Default: on."),
+];
+
+/// Gray of settings without a color of their own.
+const GRAY: Color = Color::gray(0.55);
+
+/// Icon, icon color and explanation of a setting, by its title (English or
+/// in the current language).
 pub fn meta(title: &str) -> (Icon, Color, &'static str) {
-    use Icon as I;
-    let (b, g, o, p, r, t, y, i, k, gray) = (Color::BLUE, Color::GREEN, Color::ORANGE, Color::PURPLE, Color::RED, Color::TEAL, Color::YELLOW, Color::INDIGO, Color::PINK, Color::gray(0.55));
-    match title {
-        "Mode" => (I::Flash, o, "Fast keeps the popup loaded in the background so it opens in about 30 ms. Balanced starts it on each use (about 0.2 s). Pretty adds liquid animations. Default: Balanced."),
-        "Animation speed" => (I::Play, p, "How fast animations run, on top of the mode. 1 is normal, 2 twice as fast. Default: 1."),
-        "Prefer the integrated GPU" => (I::Layers, gray, "On machines with two GPUs, draw on the integrated one to save power. Default: off."),
-        "Open at the mouse pointer" => (I::ChevronsUpDown, b, "Place the popup at the mouse pointer (X11, and on KDE through klipp's KWin script). Default: on."),
-        "Close instantly" => (I::Flash, o, "Skip the desktop's closing animation for klipp's windows, so they are gone at once. Off: KDE animates the close as for other windows. Default: on."),
-        "Close when focus moves away" => (I::Close, gray, "Close the popup when you click another window. Default: on."),
-        "Icon in the system tray" => (I::Bell, t, "Show klipp in the system tray, with Open, Settings, Setup guide and Quit. Takes effect when klippd restarts. Default: on."),
-        "Light or dark" => (I::Moon, i, "Every theme has a light and a dark version. Follow the desktop's setting, or choose one. Default: System."),
-        "Accent" => (I::Palette, k, "Color of selections, links and prominent buttons. Default: blue."),
-        "Increased contrast" => (I::Sun, y, "Stronger edges on glass and controls. Default: off."),
-        "Rounded, translucent window" => (I::Drop, t, "Rounded corners and a see-through background; on KDE Plasma the desktop behind is blurred. Off: an opaque rectangle. Default: on."),
-        "Corner radius" => (I::Window, b, "Roundness of the window corners in points. Default: 18."),
-        "Window opacity" => (I::Eye, i, "How much of the desktop shows through the window, 0.3 (much) to 1 (none). Default: 0.72."),
-        "Glass tint of controls" => (I::Drop, p, "0 is clear glass, 1 fully tinted, for the search field, tabs and buttons. Default: 0.35."),
-        "Text size" => (I::Pencil, o, "Body text size in points. Default: 14."),
-        "Width" => (I::ChevronRight, b, "Width of the popup window in points. You can also drag the popup's edges; it remembers the size. Default: 460."),
-        "Height" => (I::ChevronDown, b, "Height of the popup window in points. You can also drag the popup's edges; it remembers the size. Default: 600."),
-        "Show the app a clip came from" => (I::Window, gray, "Show the source app (such as firefox) under each clip. Default: on."),
-        "Show how long ago" => (I::Calendar, gray, "Show the age of each clip (now, 5 min, 2 d). Default: off."),
-        "Show how often a clip was pasted" => (I::Copy, gray, "Show how many times you pasted a clip (pasted 2×). Default: off."),
-        "Treat password manager clips as secrets" => (I::Eye, r, "Password managers mark copied passwords. Such clips are kept like keys: in memory only, masked, for the time below; with 0 minutes they are never even read. Off: they are saved like any other clip. Default: on."),
-        "Skip text that looks like keys and tokens" => (I::Warning, r, "Patterns for API keys, tokens, private keys and URLs with passwords. Default: on."),
-        "Keep keys and tokens for" => (I::Eye, o, "Keys and tokens you copy stay in klipp for this long, so you can paste them again. This includes passwords from password managers. They are kept in memory only, never written to disk, shown masked, and gone after a restart. 0: never kept. Default: 10 min."),
-        "Skip single random-looking tokens" => (I::Warning, o, "Skip one-word texts that look like generated passwords (mixed characters, high randomness). Default: on."),
-        "Preferred" | "Shortcut" => (I::Keyboard, i, "Key that opens klipp, such as SUPER+V. Applies when klippd restarts. Default: SUPER+V."),
-        "Fallback (X11)" => (I::Keyboard, gray, "Used on X11 when the preferred key is taken. Default: CTRL+ALT+V."),
-        "Register through the desktop portal (Wayland)" => (I::Link, b, "Ask the desktop for the shortcut through the XDG GlobalShortcuts portal. Default: on."),
-        "Paste right away (off: only copy)" => (I::Check, g, "After choosing a clip, press the paste key in the app you came from. Off: the clip is only copied. Default: on."),
-        "Paste key" => (I::Keyboard, o, "The key klipp presses to paste. Terminals listed below always get Ctrl+Shift+V. Default: Ctrl+V."),
-        "Wait before pasting" => (I::Calendar, p, "Pause between closing the popup and pasting, so focus is back in the app. Default: 60 ms."),
-        "Between picked clips" => (I::Layers, b, "Put between clips pasted together (picked with Ctrl+click or Shift+Up/Down). \\n is a new line, \\t a tab. Default: \\n."),
-        "Also set the primary selection (middle click)" => (I::Copy, gray, "Also put the clip where middle click pastes from. Default: off."),
-        "Clips kept (favorites not counted)" => (I::Layers, b, "How many clips the history keeps; the oldest are dropped. Favorites are always kept. Default: 100."),
-        "Newest clips kept in memory" => (I::Flash, o, "The newest clips are held whole in the daemon's memory; the rest are read from disk when needed. Default: 10."),
-        "Forget after (days, 0 = never)" => (I::Calendar, gray, "Drop clips older than this. 0 keeps them until the count limit. Default: 0."),
-        "Save images" => (I::Photo, g, "Keep copied images in the history. Default: on."),
-        "Largest image" => (I::Photo, o, "Larger images are not saved. Default: 25 MB."),
-        "Largest image for OCR" => (I::Photo, o, "Larger images are not read with OCR. Default: 40 megapixels."),
-        "Longest text" => (I::Pencil, o, "Longer texts are not saved. Default: 512 KB."),
-        "Pasting an old clip moves it to the top" => (I::ChevronUp, b, "A clip you paste becomes the newest. Default: on."),
-        "Ignore whitespace-only text" => (I::Minus, gray, "Do not save clips that are only spaces and line breaks. Default: on."),
-        "Read text in copied images" => (I::Search, t, "Run OCR (Tesseract) on copied images so their text is searchable and can be pasted. Default: off."),
-        "Remove an image whose text looks like a secret" => (I::Warning, r, "If OCR finds a key or password in a screenshot, the image is removed. Default: on."),
-        "Image thumbnails" => (I::Photo, g, "Show small previews of image clips. Default: on."),
-        "Fuzzy search" => (I::Search, p, "If nothing matches, also match letters in order with gaps (hlwd finds hello world). Default: on."),
-        "Templates in search results" => (I::Layers, i, "Templates show up when you search the clipboard tab. Default: on."),
-        "Preview lines" => (I::ChevronsUpDown, gray, "Lines of text shown per clip. Default: 2."),
-        "Also show them in the clipboard tab" => (I::Star, y, "Favorites also appear in the clipboard tab, in time order with a yellow star. Default: on."),
-        "Search prefix" => (I::Search, i, "Typing this first in the clipboard tab searches only templates. Default: /."),
-        "Skin tone" => (I::User, o, "Skin tone used for emoji that have one. Default: none."),
-        "Cell size" => (I::Grid, b, "Size of the emoji grid cells in points. Default: 44."),
-        "Show recently used first" => (I::Star, y, "Recently used emoji come first. Default: on."),
-        "Recent emoji kept" => (I::Layers, gray, "How many recent emoji are remembered. Default: 24."),
-        "Provider" => (I::Share, b, "Where GIFs come from: Klipy, GIPHY or any Tenor compatible service. Default: Klipy."),
-        "API key" => (I::Eye, r, "Your key from the GIF provider. Stored in the config file."),
-        "Base URL (optional)" => (I::Link, gray, "Another API address, such as your own proxy that holds the key. Empty: the provider's own."),
-        "Customer id" => (I::User, gray, "Anonymous id some providers ask for. The lightning button makes a random one."),
-        "Content rating" => (I::Eye, o, "Highest rating of GIFs shown. Default: PG-13."),
-        "Locale" => (I::Mail, gray, "Language and region sent to the provider, such as sv_SE. Default: sv_SE."),
-        "Paste as" => (I::Copy, t, "The GIF itself on the clipboard (with its link as text), or only the link, which chat apps unfurl. Default: GIF file."),
-        "Results per page" => (I::Grid, gray, "GIFs loaded at a time. Default: 24."),
-        "Play the selected GIF" => (I::Play, g, "Animate the GIF under the cursor or selection. Default: on."),
-        _ => (I::Sliders, gray, ""),
-    }
+    META.iter()
+        .find(|e| e.0 == title || tr(e.0) == title)
+        .map_or((Icon::Sliders, GRAY, ""), |&(_, icon, color, help)| (icon, color, tr(help)))
 }
 
 /// A settings row: colored icon, title, a small info mark with the
@@ -585,14 +595,14 @@ pub fn shortcut_field(ui: &mut Ui, key: &str, value: &mut String, width: f32) ->
     if recording {
         ui.painter().stroke(r, Corner::Capsule, 1.5, accent);
     }
-    let text = if recording { "Press the keys…".to_string() } else { value.replace('+', " + ") };
+    let text = if recording { tr("Press the keys…").to_string() } else { value.replace('+', " + ") };
     let l = ui.layout_text(&text, &TextStyle::new(ui.ctx.theme.body).weight(if recording { Weight::Regular } else { Weight::Medium }));
     let fg = if recording { accent } else if dark { Color::white(0.92) } else { Color::black(0.85) };
     let ic = if recording { accent } else { ui.surface.secondary() };
     ui.painter().icon(vec2(r.min.x + 18.0, r.center().y), 14.0, Icon::Keyboard, ic);
     ui.painter().text(vec2(r.min.x + 34.0, r.center().y - l.size.y * 0.5), &l, fg);
     if resp.hovered && !recording {
-        tooltip(ui.ctx, id, r, "Click, then press the keys you want");
+        tooltip(ui.ctx, id, r, tr("Click, then press the keys you want"));
     }
     if resp.clicked() {
         ui.ctx.set::<Option<Id>>(recording_id(), if recording { None } else { Some(id) });

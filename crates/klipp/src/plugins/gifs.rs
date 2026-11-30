@@ -10,6 +10,7 @@ use rust_glass::prelude::*;
 use super::{Action, Cx, Plugin, keep_visible, move_selection};
 use crate::gif_api::{self, Gif, Page};
 use crate::style;
+use crate::i18n::{tr, trf};
 use crate::thumbs::{self, Source};
 
 #[derive(Default)]
@@ -73,13 +74,13 @@ impl Plugin for Gifs {
         "gifs"
     }
     fn title(&self) -> &'static str {
-        "GIFs"
+        tr("GIFs")
     }
     fn description(&self) -> &'static str {
-        "Search GIFs through Klipy, GIPHY or a Tenor compatible service. Needs an API key."
+        tr("Search GIFs through Klipy, GIPHY or a Tenor compatible service. Needs an API key.")
     }
     fn hint(&self) -> &'static str {
-        "Search GIFs"
+        tr("Search GIFs")
     }
     fn grid(&self) -> bool {
         true
@@ -128,17 +129,17 @@ impl Plugin for Gifs {
                     paste: true,
                     cursor_back: 0,
                 }),
-                Err(e) => cx.actions.push(Action::Toast(format!("Download failed: {e}"))),
+                Err(e) => cx.actions.push(Action::Toast(trf("Download failed: {error}", &[("error", &e.to_string())]))),
             }
         }
 
         let provider = match cx.cfg.plugins.gifs.provider.as_str() {
             "giphy" => "GIPHY",
-            "tenor_compatible" => "Tenor compatible API",
+            "tenor_compatible" => tr("Tenor compatible API"),
             _ => "Klipy",
         };
         if let Some(e) = &self.error {
-            style::empty(ui, "GIFs are not available", e);
+            style::empty(ui, tr("GIFs are not available"), e);
             return;
         }
         // The scroll area keeps 12 pt on the right for its bar.
@@ -161,7 +162,7 @@ impl Plugin for Gifs {
                 ui.space(40.0);
                 ui.horizontal_centered(|ui| ui.spinner());
             } else {
-                style::empty(ui, "No GIFs found", "Try another search.");
+                style::empty(ui, tr("No GIFs found"), tr("Try another search."));
             }
             return;
         }
@@ -241,7 +242,7 @@ impl Plugin for Gifs {
         if need_more && self.next.is_some() && self.loading.is_none() {
             self.start(cx.cfg, self.query.clone(), true, waker.clone());
         }
-        let status = if self.downloading.is_some() { "Downloading…".to_string() } else { format!("Powered by {provider}") };
+        let status = if self.downloading.is_some() { tr("Downloading…").to_string() } else { trf("Powered by {provider}", &[("provider", provider)]) };
         ui.caption(&status);
         if let Some(i) = pick {
             self.sel = i;
@@ -253,44 +254,44 @@ impl Plugin for Gifs {
         let g = &mut cfg.plugins.gifs;
         let mut changed = false;
         let providers = ["klipy", "giphy", "tenor_compatible"];
-        let names = ["Klipy", "GIPHY", "Tenor compatible"];
+        let names = ["Klipy", "GIPHY", tr("Tenor compatible")];
         let mut p = providers.iter().position(|x| *x == g.provider).unwrap_or(0);
-        style::row(ui, "Provider", |ui| {
+        style::row(ui, tr("Provider"), |ui| {
             if (ComboBox { selected: &mut p, options: &names, width: 170.0 }).show(ui) {
                 g.provider = providers[p].into();
                 changed = true;
             }
         });
-        style::row(ui, "API key", |ui| changed |= ui.add(TextEdit::new(&mut g.api_key).password().hint("key").width(200.0)).changed());
-        style::row(ui, "Base URL (optional)", |ui| changed |= ui.add(TextEdit::new(&mut g.base_url).hint("provider default").width(200.0)).changed());
-        ui.caption("A base URL pointing at your own proxy lets the proxy hold the key instead.");
-        style::row(ui, "Customer id", |ui| {
-            changed |= ui.add(TextEdit::new(&mut g.customer_id).hint("anonymous").width(150.0)).changed();
-            if ui.add(Button::icon_only(Icon::Flash).plain().small()).tip(ui, "Generate a random id").clicked() {
+        style::row(ui, tr("API key"), |ui| changed |= ui.add(TextEdit::new(&mut g.api_key).password().hint(tr("key")).width(200.0)).changed());
+        style::row(ui, tr("Base URL (optional)"), |ui| changed |= ui.add(TextEdit::new(&mut g.base_url).hint(tr("provider default")).width(200.0)).changed());
+        ui.caption(tr("A base URL pointing at your own proxy lets the proxy hold the key instead."));
+        style::row(ui, tr("Customer id"), |ui| {
+            changed |= ui.add(TextEdit::new(&mut g.customer_id).hint(tr("anonymous")).width(150.0)).changed();
+            if ui.add(Button::icon_only(Icon::Flash).plain().small()).tip(ui, tr("Generate a random id")).clicked() {
                 g.customer_id = format!("{:016x}", klipp_core::clip::content_hash(format!("{}{}", klipp_core::now_ms(), std::process::id()).as_bytes()));
                 changed = true;
             }
         });
         let ratings = ["g", "pg", "pg-13", "r"];
         let mut r = ratings.iter().position(|x| *x == g.rating).unwrap_or(2);
-        style::segmented_row(ui, "Content rating", 260.0, |ui| {
+        style::segmented_row(ui, tr("Content rating"), 260.0, |ui| {
             if ui.add(Segmented::new(&mut r, &["G", "PG", "PG-13", "R"]).width(260.0)).changed() {
                 g.rating = ratings[r].into();
                 changed = true;
             }
         });
-        style::row(ui, "Locale", |ui| changed |= ui.add(TextEdit::new(&mut g.locale).width(90.0)).changed());
+        style::row(ui, tr("Locale"), |ui| changed |= ui.add(TextEdit::new(&mut g.locale).width(90.0)).changed());
         let mut how = if g.paste_as == GifPaste::Url { 0 } else { 1 };
-        style::segmented_row(ui, "Paste as", 200.0, |ui| {
-            if ui.add(Segmented::new(&mut how, &["Link", "GIF file"]).width(200.0)).changed() {
+        style::segmented_row(ui, tr("Paste as"), 200.0, |ui| {
+            if ui.add(Segmented::new(&mut how, &[tr("Link"), tr("GIF file")]).width(200.0)).changed() {
                 g.paste_as = if how == 0 { GifPaste::Url } else { GifPaste::File };
                 changed = true;
             }
         });
         let mut limit = g.limit as i32;
-        style::row(ui, "Results per page", |ui| changed |= style::stepper(ui, &mut limit, 8..=50).changed());
+        style::row(ui, tr("Results per page"), |ui| changed |= style::stepper(ui, &mut limit, 8..=50).changed());
         g.limit = limit as u32;
-        style::row(ui, "Play the selected GIF", |ui| changed |= ui.add(Toggle::new(&mut g.autoplay)).changed());
+        style::row(ui, tr("Play the selected GIF"), |ui| changed |= ui.add(Toggle::new(&mut g.autoplay)).changed());
         if changed {
             self.started = false;
             self.gifs.clear();

@@ -4,6 +4,7 @@
 use klipp_core::config::Config;
 use klipp_core::ipc::Status;
 use rust_glass::prelude::*;
+use crate::i18n::{tr, trf};
 use crate::style;
 
 use crate::plugins::Plugin;
@@ -116,7 +117,7 @@ fn free_gnome_super_v() -> bool {
 impl Onboarding {
     pub fn show(&mut self, ui: &mut Ui, cfg: &mut Config, plugins: &[Box<dyn Plugin>], status: &Status, changed: &mut bool) -> Option<Done> {
         let mut done = None;
-        let names = ["Tabs", "Shortcut", "Permissions", "Done"];
+        let names = [tr("Tabs"), tr("Shortcut"), tr("Permissions"), tr("Done")];
         ui.horizontal(|ui| {
             for (i, n) in names.iter().enumerate() {
                 let col = if i == self.step { ui.ctx.theme.accent } else { ui.surface.tertiary() };
@@ -130,10 +131,10 @@ impl Onboarding {
         ui.in_rect(("onboarding", self.step), body, |ui| {
             ScrollArea::new().id("onboarding").gutter(12.0).show(ui, |ui| match self.step {
                 0 => {
-                    ui.heading("Welcome to klipp");
+                    ui.heading(tr("Welcome to klipp"));
                     *changed |= crate::settings::language_row(ui, &mut cfg.ui.language);
                     ui.space(4.0);
-                    ui.label("The clipboard history is always there. Choose which other tabs you want:");
+                    ui.label(tr("The clipboard history is always there. Choose which other tabs you want:"));
                     ui.space(6.0);
                     for p in plugins.iter().filter(|p| p.id() != "history") {
                         ui.scope_id(Id::new(("ob", p.id())), |ui| {
@@ -152,34 +153,34 @@ impl Onboarding {
                     }
                 }
                 1 => {
-                    ui.heading("Shortcut");
+                    ui.heading(tr("Shortcut"));
                     // Sway and Hyprland bind keys in their own config: no portal.
                     let own_config = sway() || hyprland();
                     if own_config {
                     } else if status.hotkey.is_empty() {
-                        ui.label(&format!("klipp asks the desktop for {} when the daemon starts. On Wayland the desktop shows a dialog to confirm it.", cfg.hotkey.trigger));
+                        ui.label(&trf("klipp asks the desktop for {key} when the daemon starts. On Wayland the desktop shows a dialog to confirm it.", &[("key", &cfg.hotkey.trigger)]));
                     } else {
-                        ui.label(&format!("The shortcut is active: {}.", status.hotkey));
+                        ui.label(&trf("The shortcut is active: {key}.", &[("key", &status.hotkey)]));
                     }
                     ui.space(6.0);
                     if kde() {
-                        ui.secondary("On KDE Plasma, Klipper already uses Meta+V. Remove it under System Settings → Keyboard → Shortcuts → Plasma Workspace → \"Show Clipboard Items at Mouse Position\", then restart klippd so it can take Meta+V.");
+                        ui.secondary(tr("On KDE Plasma, Klipper already uses Meta+V. Remove it under System Settings → Keyboard → Shortcuts → Plasma Workspace → \"Show Clipboard Items at Mouse Position\", then restart klippd so it can take Meta+V."));
                         ui.horizontal(|ui| {
-                            if ui.add(Button::new("Open shortcut settings").icon(Icon::Keyboard)).clicked() {
+                            if ui.add(Button::new(tr("Open shortcut settings")).icon(Icon::Keyboard)).clicked() {
                                 let _ = std::process::Command::new("systemsettings").arg("kcm_keys").spawn();
                             }
                         });
                     } else if sway() {
                         if sway_conf().exists() {
-                            ui.label("Super+V opens klipp (in ~/.config/sway/config.d/60-klipp.conf).");
+                            ui.label(tr("Super+V opens klipp (in ~/.config/sway/config.d/60-klipp.conf)."));
                         } else {
-                            ui.secondary("Sway has no shortcut service for apps; the key is bound in Sway's config. klipp can add Super+V for you.");
+                            ui.secondary(tr("Sway has no shortcut service for apps; the key is bound in Sway's config. klipp can add Super+V for you."));
                             ui.horizontal(|ui| {
-                                if ui.add(Button::new("Add Super+V to Sway").icon(Icon::Keyboard)).clicked() {
+                                if ui.add(Button::new(tr("Add Super+V to Sway")).icon(Icon::Keyboard)).clicked() {
                                     self.note = Some(if bind_sway() {
-                                        "Done: Super+V works now and after a restart.".into()
+                                        tr("Done: Super+V works now and after a restart.").into()
                                     } else {
-                                        format!("Super+V works until Sway restarts. To keep it, add to ~/.config/sway/config:\nbindsym $mod+v exec {} toggle", klipp_path())
+                                        format!("{}\nbindsym $mod+v exec {} toggle", tr("Super+V works until Sway restarts. To keep it, add to ~/.config/sway/config:"), klipp_path())
                                     });
                                 }
                             });
@@ -188,12 +189,12 @@ impl Onboarding {
                             ui.caption(n);
                         }
                     } else if hyprland() {
-                        ui.secondary("Hyprland binds keys in its config. Add this line to ~/.config/hypr/hyprland.conf:");
+                        ui.secondary(tr("Hyprland binds keys in its config. Add this line to ~/.config/hypr/hyprland.conf:"));
                         ui.text_with(&format!("bind = SUPER, V, exec, {} toggle", klipp_path()), TextStyle::new(ui.ctx.theme.caption).mono(), ui.surface.text());
                         ui.horizontal(|ui| {
-                            if ui.add(Button::new("Bind it now").icon(Icon::Keyboard)).clicked() {
+                            if ui.add(Button::new(tr("Bind it now")).icon(Icon::Keyboard)).clicked() {
                                 let _ = std::process::Command::new("hyprctl").args(["keyword", "bind", &format!("SUPER,V,exec,{} toggle", klipp_path())]).output();
-                                self.note = Some("Super+V works until Hyprland restarts; the line above keeps it.".into());
+                                self.note = Some(tr("Super+V works until Hyprland restarts; the line above keeps it.").into());
                             }
                         });
                         if let Some(n) = &self.note {
@@ -202,42 +203,42 @@ impl Onboarding {
                     } else if gnome() {
                         let taken = *self.gnome_v.get_or_insert_with(gnome_super_v_taken);
                         if taken {
-                            ui.secondary("GNOME opens the notification list with Super+V (and Super+M). klipp can leave it on Super+M only, so Super+V opens klipp. GNOME then asks once to confirm the shortcut.");
+                            ui.secondary(tr("GNOME opens the notification list with Super+V (and Super+M). klipp can leave it on Super+M only, so Super+V opens klipp. GNOME then asks once to confirm the shortcut."));
                             ui.horizontal(|ui| {
-                                if ui.add(Button::new("Free Super+V").icon(Icon::Keyboard)).clicked() && free_gnome_super_v() {
+                                if ui.add(Button::new(tr("Free Super+V")).icon(Icon::Keyboard)).clicked() && free_gnome_super_v() {
                                     self.gnome_v = Some(false);
                                     done = Some(Done::RestartDaemon);
                                 }
                             });
                         } else {
-                            ui.secondary("GNOME asks once to confirm the shortcut, in a dialog titled Add Keyboard Shortcuts. It can be changed later under Settings → Apps → klipp.");
+                            ui.secondary(tr("GNOME asks once to confirm the shortcut, in a dialog titled Add Keyboard Shortcuts. It can be changed later under Settings → Apps → klipp."));
                         }
                     }
                     if !own_config {
                         ui.space(6.0);
-                        style::row(ui, "Shortcut", |ui| *changed |= style::shortcut_field(ui, "onboarding", &mut cfg.hotkey.trigger, 200.0));
-                        ui.caption("If no shortcut works, bind the command `klipp toggle` to a key in the system settings. It always works.");
-                        if ui.add(Button::new("Restart klippd to apply").icon(Icon::Flash)).clicked() {
+                        style::row(ui, tr("Shortcut"), |ui| *changed |= style::shortcut_field(ui, "onboarding", &mut cfg.hotkey.trigger, 200.0));
+                        ui.caption(tr("If no shortcut works, bind the command `klipp toggle` to a key in the system settings. It always works."));
+                        if ui.add(Button::new(tr("Restart klippd to apply")).icon(Icon::Flash)).clicked() {
                             done = Some(Done::RestartDaemon);
                         }
                     }
                 }
                 2 => {
-                    ui.heading("Permissions");
+                    ui.heading(tr("Permissions"));
                     if status.paste_ready {
-                        ui.label("Pasting works: klippd can type the paste key through /dev/uinput.");
+                        ui.label(tr("Pasting works: klippd can type the paste key through /dev/uinput."));
                     } else {
-                        ui.label("To paste for you, klippd needs write access to /dev/uinput. Without it klipp copies and you press Ctrl+V yourself.");
+                        ui.label(tr("To paste for you, klippd needs write access to /dev/uinput. Without it klipp copies and you press Ctrl+V yourself."));
                         ui.space(4.0);
-                        ui.secondary("Run once, then log out and in:");
+                        ui.secondary(tr("Run once, then log out and in:"));
                         ui.text_with("  sudo ./packaging/install.sh --permissions", TextStyle::new(ui.ctx.theme.caption).mono(), ui.surface.text());
-                        ui.caption("It installs a udev rule that gives the logged in user access to /dev/uinput.");
+                        ui.caption(tr("It installs a udev rule that gives the logged in user access to /dev/uinput."));
                     }
                     ui.space(8.0);
                     // Text in images: on by default, needs Tesseract.
                     ui.space(4.0);
-                    ui.strong("Text in images");
-                    style::row(ui, "Read text in copied images", |ui| *changed |= ui.add(Toggle::new(&mut cfg.ocr.enabled)).changed());
+                    ui.strong(tr("Text in images"));
+                    style::row(ui, tr("Read text in copied images"), |ui| *changed |= ui.add(Toggle::new(&mut cfg.ocr.enabled)).changed());
                     // First visit: the desktop's languages are chosen too.
                     if !self.langs_seeded {
                         self.langs_seeded = true;
@@ -251,9 +252,9 @@ impl Onboarding {
                         }
                     }
                     if status.ocr_languages.is_empty() {
-                        ui.caption("Reading text needs Tesseract, which is not installed. Choose the languages you copy text in; they are installed with it.");
+                        ui.caption(tr("Reading text needs Tesseract, which is not installed. Choose the languages you copy text in; they are installed with it."));
                     } else {
-                        ui.caption("Choose the languages you copy text in. Letters such as å, ä, ö and ü are only read with their language.");
+                        ui.caption(tr("Choose the languages you copy text in. Letters such as å, ä, ö and ü are only read with their language."));
                     }
                     let (c, installed_now) = crate::ocr_langs::chooser(ui, &mut cfg.ocr, &status.ocr_languages, &mut self.langs, false);
                     *changed |= c;
@@ -262,18 +263,18 @@ impl Onboarding {
                     }
                     ui.space(8.0);
                     match status.backend.as_str() {
-                        "wayland" => ui.label("Clipboard: Wayland data control, works without extra permissions."),
-                        "x11" => ui.label("Clipboard: X11."),
-                        "xwayland" => ui.label("Clipboard: through XWayland (this desktop has no Wayland clipboard protocol for managers)."),
-                        _ => ui.label("The clipboard watcher is not running. Check `klipp status`."),
+                        "wayland" => ui.label(tr("Clipboard: Wayland data control, works without extra permissions.")),
+                        "x11" => ui.label(tr("Clipboard: X11.")),
+                        "xwayland" => ui.label(tr("Clipboard: through XWayland (this desktop has no Wayland clipboard protocol for managers).")),
+                        _ => ui.label(tr("The clipboard watcher is not running. Check `klipp status`.")),
                     };
                     for p in &status.problems {
                         ui.caption(&format!("⚠ {p}"));
                     }
                 }
                 _ => {
-                    ui.heading("Done");
-                    ui.label("Press the shortcut anywhere to open klipp.");
+                    ui.heading(tr("Done"));
+                    ui.label(tr("Press the shortcut anywhere to open klipp."));
                     ui.space(6.0);
                     for line in [
                         "Enter pastes · Shift+Enter picks a format · Ctrl+Enter only copies",
@@ -281,20 +282,20 @@ impl Onboarding {
                         "Ctrl+P adds to favorites · Shift+Del deletes · Ctrl+E edits",
                         "Type / to search templates · Ctrl+, opens the settings",
                     ] {
-                        ui.secondary(line);
+                        ui.secondary(tr(line));
                     }
                     ui.space(6.0);
-                    ui.caption("Everything can be changed later in the settings.");
+                    ui.caption(tr("Everything can be changed later in the settings."));
                 }
             });
         });
         ui.horizontal(|ui| {
-            if self.step > 0 && ui.button("Back").clicked() {
+            if self.step > 0 && ui.button(tr("Back")).clicked() {
                 self.step -= 1;
             }
             ui.horizontal_right(|ui| {
                 let last = self.step + 1 == STEPS;
-                if ui.prominent_button(if last { "Start" } else { "Next" }).clicked() || ui.ctx.input.take_key(rust_glass::input::Key::Enter) {
+                if ui.prominent_button(if last { tr("Start") } else { tr("Next") }).clicked() || ui.ctx.input.take_key(rust_glass::input::Key::Enter) {
                     if last {
                         finish(cfg);
                         *changed = true;
@@ -303,7 +304,7 @@ impl Onboarding {
                         self.step += 1;
                     }
                 }
-                if !last && ui.add(Button::new("Skip").plain()).clicked() {
+                if !last && ui.add(Button::new(tr("Skip")).plain()).clicked() {
                     finish(cfg);
                     *changed = true;
                     done = Some(Done::Finished);

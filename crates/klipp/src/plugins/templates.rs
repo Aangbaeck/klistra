@@ -6,6 +6,7 @@ use rust_glass::prelude::*;
 
 use super::{Action, Cx, Plugin, keep_visible, move_selection};
 use crate::style;
+use crate::i18n::{tr, trf};
 use klipp_core::search;
 
 #[derive(Default)]
@@ -18,13 +19,13 @@ impl Plugin for Templates {
         "templates"
     }
     fn title(&self) -> &'static str {
-        "Templates"
+        tr("Templates")
     }
     fn description(&self) -> &'static str {
-        "Saved text with variables. Also found from the clipboard tab by typing the prefix."
+        tr("Saved text with variables. Also found from the clipboard tab by typing the prefix.")
     }
     fn hint(&self) -> &'static str {
-        "Search templates"
+        tr("Search templates")
     }
 
     fn show(&mut self, ui: &mut Ui, cx: &mut Cx) {
@@ -56,7 +57,7 @@ impl Plugin for Templates {
         }
         let mut pick = (nav.enter || nav.formats || nav.copy_only).then_some(self.sel).filter(|_| n > 0);
         if n == 0 {
-            style::empty(ui, "No templates", "Add templates in Settings → Templates.");
+            style::empty(ui, tr("No templates"), tr("Add templates in Settings → Templates."));
             return;
         }
         let clip = cx.latest_text();
@@ -101,23 +102,28 @@ impl Plugin for Templates {
     fn settings(&mut self, ui: &mut Ui, cfg: &mut Config) -> bool {
         let t = &mut cfg.plugins.templates;
         let mut changed = false;
-        style::row(ui, "Search prefix", |ui| {
+        style::row(ui, tr("Search prefix"), |ui| {
             changed |= ui.add(TextEdit::new(&mut t.prefix).width(70.0)).changed();
         });
-        ui.caption("Variables: {date}, {time}, {datetime}, {date:%A %e %B}, {week}, {weekday}, {clipboard}, {cursor}. {{ and }} for braces.");
+        // The braces go in as values: the translation check sees `{{ and }}`
+        // as a placeholder.
+        ui.caption(&trf(
+            "Variables: {date}, {time}, {datetime}, {date:%A %e %B}, {week}, {weekday}, {clipboard}, {cursor}. {open} and {close} for braces.",
+            &[("open", "{{"), ("close", "}}")],
+        ));
         let mut remove = None;
         for (i, tpl) in t.items.iter_mut().enumerate() {
             ui.scope_id(Id::new(("tpl-edit", i)), |ui| {
                 ui.card(|ui| {
                     ui.horizontal(|ui| {
-                        changed |= ui.add(TextEdit::new(&mut tpl.name).hint("Name").width(170.0)).changed();
-                        changed |= ui.add(TextEdit::new(&mut tpl.keyword).hint("Keyword").width(90.0)).changed();
-                        if ui.icon_button(Icon::Trash).tip(ui, "Delete template").clicked() {
+                        changed |= ui.add(TextEdit::new(&mut tpl.name).hint(tr("Name")).width(170.0)).changed();
+                        changed |= ui.add(TextEdit::new(&mut tpl.keyword).hint(tr("Keyword")).width(90.0)).changed();
+                        if ui.icon_button(Icon::Trash).tip(ui, tr("Delete template")).clicked() {
                             remove = Some(i);
                         }
                     });
                     let w = ui.available_width();
-                    changed |= ui.add(TextEdit::new(&mut tpl.body).hint("Text").rows(3).width(w)).changed();
+                    changed |= ui.add(TextEdit::new(&mut tpl.body).hint(tr("Text")).rows(3).width(w)).changed();
                 });
             });
         }
@@ -126,11 +132,11 @@ impl Plugin for Templates {
             changed = true;
         }
         ui.horizontal(|ui| {
-            if ui.add(Button::new("Add template").icon(Icon::Plus)).clicked() {
-                t.items.push(Template { name: "New template".into(), body: String::new(), keyword: String::new() });
+            if ui.add(Button::new(tr("Add template")).icon(Icon::Plus)).clicked() {
+                t.items.push(Template { name: tr("New template").into(), body: String::new(), keyword: String::new() });
                 changed = true;
             }
-            if ui.add(Button::new("Restore examples").plain()).clicked() {
+            if ui.add(Button::new(tr("Restore examples")).plain()).clicked() {
                 for d in templates::defaults() {
                     if !t.items.iter().any(|x| x.name == d.name) {
                         t.items.push(d);

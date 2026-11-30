@@ -9,6 +9,7 @@ use rust_glass::prelude::*;
 use super::chars_data::{self, Entry};
 use super::{Cx, Plugin, keep_visible, move_selection};
 use crate::style;
+use crate::i18n::tr;
 
 /// Cells the size of a character, or wider cells for strings.
 #[derive(Clone, Copy)]
@@ -54,13 +55,13 @@ impl Plugin for Chars {
         self.id
     }
     fn title(&self) -> &'static str {
-        self.title
+        tr(self.title)
     }
     fn description(&self) -> &'static str {
-        self.about
+        tr(self.about)
     }
     fn hint(&self) -> &'static str {
-        self.hint
+        tr(self.hint)
     }
     fn tab_label(&self) -> &'static str {
         self.label
@@ -135,7 +136,7 @@ impl Plugin for Chars {
             keep_visible(ui, self.id, line_of(self.sel), stride, view);
         }
         if n == 0 {
-            style::empty(ui, "Nothing found", "Try another word, in English or Swedish.");
+            style::empty(ui, tr("Nothing found"), tr("Try another word, in English or Swedish."));
             return;
         }
         let mut pick = (nav.enter || nav.copy_only).then_some(self.sel);
@@ -198,7 +199,7 @@ impl Plugin for Chars {
     }
 
     fn settings(&mut self, ui: &mut Ui, _cfg: &mut Config) -> bool {
-        ui.caption("Search in English or Swedish. Enter pastes, Ctrl+Enter only copies.");
+        ui.caption(tr("Search in English or Swedish. Enter pastes, Ctrl+Enter only copies."));
         false
     }
 }

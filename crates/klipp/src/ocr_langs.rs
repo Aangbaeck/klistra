@@ -1,6 +1,7 @@
 //! Tesseract's languages: which there are, which the desktop uses, how to
 //! install them, and the chooser shown in the setup guide and the settings.
 
+use crate::i18n::{tr, trf};
 use klipp_core::config::Ocr;
 use rust_glass::prelude::*;
 use std::sync::mpsc::Receiver;
@@ -255,7 +256,7 @@ impl Installer {
             let r = std::process::Command::new("pkexec").args(&cmd).status();
             let _ = tx.send(match r {
                 Ok(s) if s.success() => Ok(()),
-                Ok(s) => Err(format!("the installer stopped ({s})")),
+                Ok(s) => Err(trf("the installer stopped ({status})", &[("status", &s.to_string())])),
                 Err(e) => Err(format!("pkexec: {e}")),
             });
             if let Some(w) = waker {
@@ -342,10 +343,10 @@ pub fn chooser(ui: &mut Ui, ocr: &mut Ocr, installed: &[String], inst: &mut Inst
                 let resp = ui.add(b);
                 if resp.hovered {
                     let tip = match (on, have) {
-                        (true, true) => "Read. Click to stop reading it.",
-                        (true, false) => "Chosen, not installed yet: install below.",
-                        (false, true) => "Installed. Click to read it too.",
-                        (false, false) => "Click to choose it; it is installed below.",
+                        (true, true) => tr("Read. Click to stop reading it."),
+                        (true, false) => tr("Chosen, not installed yet: install below."),
+                        (false, true) => tr("Installed. Click to read it too."),
+                        (false, false) => tr("Click to choose it; it is installed below."),
                     };
                     tooltip(ui.ctx, resp.id, resp.rect, tip);
                 }
@@ -361,7 +362,7 @@ pub fn chooser(ui: &mut Ui, ocr: &mut Ocr, installed: &[String], inst: &mut Inst
     }
     if more {
         // Every other language, found by typing its name.
-        ui.add(TextEdit::new(&mut inst.query).hint("Find another language…").icon(Icon::Search).width(260.0));
+        ui.add(TextEdit::new(&mut inst.query).hint(tr("Find another language…")).icon(Icon::Search).width(260.0));
         let q = inst.query.trim().to_lowercase();
         if !q.is_empty() {
             let hits: Vec<&(&str, &str)> = ALL.iter().filter(|(c, n)| !shown.iter().any(|s| s == c) && (n.to_lowercase().contains(&q) || *c == q)).take(8).collect();
@@ -375,7 +376,7 @@ pub fn chooser(ui: &mut Ui, ocr: &mut Ocr, installed: &[String], inst: &mut Inst
                     }
                 }
                 if hits.is_empty() {
-                    ui.caption("No such language in Tesseract.");
+                    ui.caption(tr("No such language in Tesseract."));
                 }
             });
         }
@@ -384,24 +385,24 @@ pub fn chooser(ui: &mut Ui, ocr: &mut Ocr, installed: &[String], inst: &mut Inst
     if inst.busy() {
         ui.horizontal(|ui| {
             ui.spinner();
-            ui.caption("Installing…");
+            ui.caption(tr("Installing…"));
         });
         ui.ctx.request_repaint();
     } else if !missing.is_empty() {
         let tesseract = installed.is_empty();
         if let Some(cmd) = install_command(&missing, tesseract) {
             let names: Vec<&str> = missing.iter().map(|l| name(l)).collect();
-            let label = if tesseract { "Install Tesseract".to_string() } else if names.len() == 1 { format!("Install {}", names[0]) } else { format!("Install {} languages", names.len()) };
+            let label = if tesseract { tr("Install Tesseract").to_string() } else if names.len() == 1 { trf("Install {language}", &[("language", names[0])]) } else { trf("Install {n} languages", &[("n", &names.len().to_string())]) };
             if ui.add(Button::new(&label).icon(Icon::Plus)).clicked() {
                 inst.start(cmd.clone(), Vec::new(), ui.ctx.waker.clone());
             }
             ui.text_with(&format!("  sudo {}", cmd.join(" ")), TextStyle::new(ui.ctx.theme.caption).mono(), ui.surface.secondary());
         } else {
-            ui.caption("Install Tesseract and its language data with your package manager.");
+            ui.caption(tr("Install Tesseract and its language data with your package manager."));
         }
     }
     if let Some(e) = &inst.error {
-        ui.caption(&format!("Not installed: {e}"));
+        ui.caption(&trf("Not installed: {error}", &[("error", e)]));
     }
     (changed, done)
 }

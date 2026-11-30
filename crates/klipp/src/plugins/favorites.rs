@@ -7,6 +7,7 @@ use rust_glass::prelude::*;
 use super::rows::clip_row;
 use super::{Action, Cx, Plugin, move_selection};
 use crate::style;
+use crate::i18n::tr;
 use klipp_core::search;
 
 #[derive(Default)]
@@ -19,13 +20,13 @@ impl Plugin for Favorites {
         "favorites"
     }
     fn title(&self) -> &'static str {
-        "Favorites"
+        tr("Favorites")
     }
     fn description(&self) -> &'static str {
-        "Pinned clips. They are never removed and can be reordered by dragging."
+        tr("Pinned clips. They are never removed and can be reordered by dragging.")
     }
     fn hint(&self) -> &'static str {
-        "Search favorites"
+        tr("Search favorites")
     }
 
     fn show(&mut self, ui: &mut Ui, cx: &mut Cx) {
@@ -59,7 +60,7 @@ impl Plugin for Favorites {
             cx.actions.push(Action::Pin(cx.clips[i].id, false));
         }
         if n == 0 {
-            style::empty(ui, "No favorites", "Star a clip with Ctrl+P or the star on its row.");
+            style::empty(ui, tr("No favorites"), tr("Star a clip with Ctrl+P or the star on its row."));
             return;
         }
         let mut ids: Vec<u64> = pinned.iter().map(|i| cx.clips[*i].id).collect();
@@ -106,7 +107,7 @@ impl Plugin for Favorites {
 
     fn settings(&mut self, ui: &mut Ui, cfg: &mut Config) -> bool {
         let mut changed = false;
-        style::row(ui, "Also show them in the clipboard tab", |ui| changed |= ui.add(Toggle::new(&mut cfg.plugins.favorites.show_in_history)).changed());
+        style::row(ui, tr("Also show them in the clipboard tab"), |ui| changed |= ui.add(Toggle::new(&mut cfg.plugins.favorites.show_in_history)).changed());
         changed
     }
 }

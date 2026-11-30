@@ -11,6 +11,7 @@ use klipp_core::formats::BUILTINS;
 use klipp_core::rules::{self, RuleError};
 use rust_glass::prelude::*;
 
+use crate::i18n::{tr, trf};
 use crate::plugins::Nav;
 use crate::style;
 
@@ -98,9 +99,10 @@ pub fn icon(id: &str) -> &'static str {
     }
 }
 
-/// What a format does, for the ones whose name does not say it.
+/// What a format does, for the ones whose name does not say it, in the
+/// current language.
 pub fn about(id: &str) -> &'static str {
-    match id {
+    tr(match id {
         "plain" => "Without fonts, colors or links",
         "pascal" => "Words joined, each starting with a capital",
         "camel" => "Words joined, the first in lowercase",
@@ -123,7 +125,7 @@ pub fn about(id: &str) -> &'static str {
         "img:still" => "The GIF's first frame, as a picture that does not move",
         "img:ocr" => "The text recognized in the picture",
         _ => "",
-    }
+    })
 }
 
 /// The formats and rules for texts; with several, each applies to each and
@@ -139,7 +141,7 @@ fn text_items(texts: &[String], sep: &str, cfg: &Config) -> Vec<Fmt> {
         for (k, t) in texts.iter().enumerate() {
             match f(t) {
                 Ok(r) => parts.push(r),
-                Err(e) if many => return Err(format!("{e} for clip {}", k + 1)),
+                Err(e) if many => return Err(trf("{error} for clip {n}", &[("n", &(k + 1).to_string()), ("error", &e)])),
                 Err(e) => return Err(e),
             }
         }
@@ -148,18 +150,18 @@ fn text_items(texts: &[String], sep: &str, cfg: &Config) -> Vec<Fmt> {
     let mut items: Vec<Fmt> = BUILTINS
         .iter()
         .map(|b| {
-            let r = each(&|t| (b.apply)(t).ok_or_else(|| "does not apply".to_string()));
-            text_fmt(b.id.into(), b.name.into(), icon(b.id), about(b.id).into(), r, b.default_visible)
+            let r = each(&|t| (b.apply)(t).ok_or_else(|| tr("does not apply").to_string()));
+            text_fmt(b.id.into(), tr(b.name).into(), icon(b.id), about(b.id).into(), r, b.default_visible)
         })
         .collect();
     for r in cfg.rules.iter().filter(|r| r.enabled) {
         let result = each(&|t| {
             rules::apply(r, t, rules::DEFAULT_TIMEOUT).map_err(|e| match e {
-                RuleError::NoMatch => "no match".to_string(),
+                RuleError::NoMatch => tr("no match").to_string(),
                 e => e.to_string(),
             })
         });
-        let about = format!("Your rule: {} → {}", r.pattern, if r.replacement.is_empty() { "(removed)" } else { &r.replacement });
+        let about = trf("Your rule: {pattern} → {replacement}", &[("pattern", &r.pattern), ("replacement", if r.replacement.is_empty() { tr("(removed)") } else { &r.replacement })]);
         items.push(text_fmt(r.id(), r.name.clone(), "⚙️", about, result, true));
     }
     items
@@ -174,7 +176,7 @@ fn mask(t: &str) -> String {
 impl Picker {
     pub fn new(text: String, clip: Option<u64>, cfg: &Config) -> Picker {
         let items = text_items(std::slice::from_ref(&text), "", cfg);
-        Picker { text, clip, title: "Paste as", items, sel: 0, show_hidden: false, open: true, image: None, reading: None, many: None, custom_sep: None, secret: false }
+        Picker { text, clip, title: tr("Paste as"), items, sel: 0, show_hidden: false, open: true, image: None, reading: None, many: None, custom_sep: None, secret: false }
     }
 
     /// Masks the texts in the list while it is open.
@@ -182,7 +184,7 @@ impl Picker {
         self.secret = on;
         if on {
             self.text = match &self.many {
-                Some((t, _)) => format!("{} clips, one of them a secret", t.len()),
+                Some((t, _)) => trf("{n} clips, one of them a secret", &[("n", &t.len().to_string())]),
                 None => mask(&self.text),
             };
         }
@@ -193,8 +195,9 @@ impl Picker {
     pub fn new_many(texts: Vec<String>, cfg: &Config) -> Picker {
         let sep = klipp_core::config::unescape_separator(&cfg.formats.separator);
         let items = text_items(&texts, &sep, cfg);
-        let text = format!("{} clips  ·  {}", texts.len(), texts.first().map(|t| style::clamp_text(t, 1, 40)).unwrap_or_default());
-        Picker { text, clip: None, title: "Paste clips as", items, sel: 0, show_hidden: false, open: true, image: None, reading: None, many: Some((texts, sep)), custom_sep: None, secret: false }
+        let first = texts.first().map(|t| style::clamp_text(t, 1, 40)).unwrap_or_default();
+        let text = trf("{n} clips  ·  {text}", &[("n", &texts.len().to_string()), ("text", &first)]);
+        Picker { text, clip: None, title: tr("Paste clips as"), items, sel: 0, show_hidden: false, open: true, image: None, reading: None, many: Some((texts, sep)), custom_sep: None, secret: false }
     }
 
     /// The list for an image: the image itself, or the text in it (read
@@ -217,7 +220,7 @@ impl Picker {
                 let r = match klipp_core::ipc::send_with_timeout(&klipp_core::ipc::Request::ReadText { id }, std::time::Duration::from_secs(40)) {
                     Ok(klipp_core::ipc::Reply::Text { text }) => Ok(text),
                     Ok(klipp_core::ipc::Reply::Error { message }) => Err(message),
-                    Ok(_) => Err("unexpected answer".into()),
+                    Ok(_) => Err(tr("unexpected answer").into()),
                     Err(e) => Err(e.to_string()),
                 };
                 let _ = tx.send(r);
@@ -229,13 +232,13 @@ impl Picker {
         });
         let gif = image.as_ref().is_some_and(|(p, ..)| p.extension().is_some_and(|e| e == "gif"));
         let mut items = vec![
-            Fmt { id: "img:image".into(), name: if gif { "GIF".into() } else { "Image".into() }, icon: icon("img:image"), about: about("img:image").into(), result: Ok(size.clone()), out: Some(Out::Clip(clip.id)), default_visible: true },
+            Fmt { id: "img:image".into(), name: if gif { "GIF".into() } else { tr("Image").into() }, icon: icon("img:image"), about: about("img:image").into(), result: Ok(size.clone()), out: Some(Out::Clip(clip.id)), default_visible: true },
             Fmt {
                 id: "img:ocr".into(),
-                name: "Text in image (OCR)".into(),
+                name: tr("Text in image (OCR)").into(),
                 icon: icon("img:ocr"),
                 about: about("img:ocr").into(),
-                result: Ok(ocr.clone().unwrap_or_else(|| "Reading the text…".into())),
+                result: Ok(ocr.clone().unwrap_or_else(|| tr("Reading the text…").into())),
                 out: Some(match ocr {
                     Some(t) => Out::Text(t),
                     None => Out::Ocr(clip.id),
@@ -244,9 +247,9 @@ impl Picker {
             },
         ];
         if gif && let Some((path, ..)) = &image {
-            items.insert(1, Fmt { id: "img:still".into(), name: "Still image".into(), icon: icon("img:still"), about: about("img:still").into(), result: Ok("First frame, as PNG".into()), out: Some(Out::Still(clip.id, path.clone())), default_visible: true });
+            items.insert(1, Fmt { id: "img:still".into(), name: tr("Still image").into(), icon: icon("img:still"), about: about("img:still").into(), result: Ok(tr("First frame, as PNG").into()), out: Some(Out::Still(clip.id, path.clone())), default_visible: true });
         }
-        Picker { text: format!("{}  {size}", if gif { "GIF" } else { "Image" }), clip: Some(clip.id), title: if gif { "Paste GIF as" } else { "Paste image as" }, items, sel: 0, show_hidden: false, open: true, image, reading, many: None, custom_sep: None, secret: false }
+        Picker { text: format!("{}  {size}", if gif { "GIF" } else { tr("Image") }), clip: Some(clip.id), title: if gif { tr("Paste GIF as") } else { tr("Paste image as") }, items, sel: 0, show_hidden: false, open: true, image, reading, many: None, custom_sep: None, secret: false }
     }
 
     /// Visible formats in the saved order, and hidden ones apart (indexes into `items`).
@@ -279,7 +282,7 @@ impl Picker {
                     }
                     Ok(_) => {
                         it.out = None;
-                        it.result = Err("no text found in the image".into());
+                        it.result = Err(tr("no text found in the image").into());
                     }
                     Err(e) => {
                         it.out = None;
@@ -372,7 +375,7 @@ impl Picker {
                 // Hidden formats, apart at the bottom.
                 if *show_hidden && !hidden.is_empty() {
                     ui.space(8.0);
-                    ui.caption("HIDDEN");
+                    ui.caption(tr("HIDDEN"));
                     for (k, &i) in hidden.iter().enumerate() {
                         let pos = shown.len() + k;
                         let it = &items[i];
@@ -421,7 +424,7 @@ impl Picker {
                     let wheel = if !gif && ui.ctx.input.pointer.is_some_and(|p| pr.contains(p)) { ui.ctx.input.scroll.y } else { 0.0 };
                     let uv = if gif { Rect::from_min_size(Vec2::ZERO, vec2(1.0, 1.0)) } else { style::zoom_uv(ui.ctx, Id::new(("picker-zoom", img)), pr, wheel) };
                     ui.painter().image(pr, Corner::Radius(8.0), img, uv, Color::WHITE);
-                    let hint = ui.layout_text(if gif { "GIF, plays as pasted" } else { "Scroll to zoom" }, &TextStyle::new(ui.ctx.theme.caption));
+                    let hint = ui.layout_text(if gif { tr("GIF, plays as pasted") } else { tr("Scroll to zoom") }, &TextStyle::new(ui.ctx.theme.caption));
                     let t = ui.surface.tertiary();
                     ui.painter().text(vec2(r.center().x - hint.size.x * 0.5, r.max.y - 10.0 - hint.size.y), &hint, t);
                     ui.alloc(vec2(preview_w, list_h));
@@ -430,7 +433,7 @@ impl Picker {
                 let dark = ui.ctx.theme.dark;
                 ui.painter().fill(r, Corner::Radius(14.0), if dark { Color::black(0.28) } else { Color::white(0.7) });
                 ui.in_rect("fmt-preview-box", r.shrink(12.0), |ui| {
-                    ui.caption("PREVIEW");
+                    ui.caption(tr("PREVIEW"));
                     ScrollArea::new().id("fmt-preview").gutter(12.0).height(list_h - 44.0).show(ui, |ui| {
                         let w = ui.available_width();
                         let c = ui.surface.text();
@@ -443,10 +446,10 @@ impl Picker {
             ui.space(4.0);
             if !hidden.is_empty() {
                 ui.horizontal(|ui| {
-                    ui.toggle(show_hidden, &format!("Show hidden ({})", hidden.len()));
+                    ui.toggle(show_hidden, &trf("Show hidden ({n})", &[("n", &hidden.len().to_string())]));
                 });
             }
-            ui.caption("Enter pastes · drag a row to move it · the eye hides it · ⓘ explains · Esc closes");
+            ui.caption(tr("Enter pastes · drag a row to move it · the eye hides it · ⓘ explains · Esc closes"));
         });
         if let Some(h) = hover_sel {
             self.sel = h;
@@ -489,12 +492,12 @@ impl Picker {
 fn separator_row(ui: &mut Ui, sep: &mut String, custom: &mut Option<String>) -> bool {
     use klipp_core::config::{SEPARATORS, escape_separator, unescape_separator};
     let mut changed = false;
-    let mut names: Vec<&str> = SEPARATORS.iter().map(|s| s.0).collect();
-    names.push("Custom");
+    let mut names: Vec<&str> = SEPARATORS.iter().map(|s| tr(s.0)).collect();
+    names.push(tr("Custom"));
     let current = unescape_separator(sep);
     let mut k = if custom.is_some() { SEPARATORS.len() } else { SEPARATORS.iter().position(|s| s.1 == current).unwrap_or(SEPARATORS.len()) };
     ui.horizontal(|ui| {
-        ui.label("Between clips");
+        ui.label(tr("Between clips"));
         let before = k;
         if ui.add(Segmented::new(&mut k, &names).width(500.0)).changed() && k != before {
             if k < SEPARATORS.len() {
@@ -507,7 +510,7 @@ fn separator_row(ui: &mut Ui, sep: &mut String, custom: &mut Option<String>) -> 
         }
         if k == SEPARATORS.len() {
             let field = custom.get_or_insert_with(|| sep.clone());
-            if ui.add(TextEdit::new(field).hint("\\n is a new line").width(110.0)).changed() {
+            if ui.add(TextEdit::new(field).hint(tr("\\n is a new line")).width(110.0)).changed() {
                 *sep = field.clone();
                 changed = true;
             }
@@ -537,7 +540,7 @@ fn row(ui: &mut Ui, it: &Fmt, selected: bool, visible: bool) -> RowEvents {
         ev.toggle_visible = Some(!visible);
     }
     if eye.hovered {
-        tooltip(ui.ctx, eye.id, eye_r, if visible { "Hide this format" } else { "Show this format again" });
+        tooltip(ui.ctx, eye.id, eye_r, if visible { tr("Hide this format") } else { tr("Show this format again") });
     }
     let mut x = r.min.x + 12.0;
     let ic = ui.layout_text(it.icon, &TextStyle::new(17.0).emoji());

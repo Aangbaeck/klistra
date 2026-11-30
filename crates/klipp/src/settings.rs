@@ -12,6 +12,7 @@ use klipp_core::rules::{self, Rule};
 use klipp_core::secrets::{SecretFilter, SecretPattern, default_patterns};
 use rust_glass::prelude::*;
 
+use crate::i18n::{tr, trf};
 use crate::plugins::{self, Plugin};
 use crate::style::{self, ACCENTS};
 
@@ -164,14 +165,14 @@ impl SettingsApp {
                 ui.heading("klipp");
             });
             ui.space(8.0);
-            ui.caption("GENERAL");
-            let items: Vec<(Icon, &str)> = GENERAL.iter().map(|g| (g.1, g.2)).collect();
+            ui.caption(tr("GENERAL"));
+            let items: Vec<(Icon, &str)> = GENERAL.iter().map(|g| (g.1, tr(g.2))).collect();
             let mut sel = GENERAL.iter().position(|g| g.0 == page).unwrap_or(usize::MAX);
             if nav_list(ui, &mut sel, &items) && sel < GENERAL.len() {
                 picked = Some(GENERAL[sel].0);
             }
             ui.space(10.0);
-            ui.caption("TABS");
+            ui.caption(tr("TABS"));
             let items: Vec<(Icon, &str)> = titles.iter().map(|(id, t)| (plugin_icon(id), *t)).collect();
             let mut sel = titles.iter().position(|(id, _)| Page::Plugin(id) == page).unwrap_or(usize::MAX);
             if nav_list(ui, &mut sel, &items) && sel < titles.len() {
@@ -209,7 +210,7 @@ impl SettingsApp {
                 let accent = ui.ctx.theme.accent;
                 if r.hovered {
                     ui.painter().fill(at, Corner::Capsule, accent.alpha(0.18));
-                    tooltip(ui.ctx, id, at, &format!("Changed. Click to reset to the default: {default}"));
+                    tooltip(ui.ctx, id, at, &trf("Changed. Click to reset to the default: {default}", &[("default", &default)]));
                 }
                 ui.painter().icon(at.center(), 14.0, Icon::Reset, accent);
                 if r.clicked() {
@@ -226,7 +227,7 @@ impl SettingsApp {
                 if changed.is_empty() {
                     continue;
                 }
-                let label = ui.layout_text("Reset", &TextStyle::new(ui.ctx.theme.caption).weight(Weight::Medium));
+                let label = ui.layout_text(tr("Reset"), &TextStyle::new(ui.ctx.theme.caption).weight(Weight::Medium));
                 let br = Rect::from_min_size(vec2(head.max.x - label.size.x - 34.0, head.min.y - 3.0), vec2(label.size.x + 30.0, 24.0));
                 let id = ui.make_id(("card-reset", &title));
                 let r = ui.interact(id, br, Sense::Click);
@@ -235,7 +236,7 @@ impl SettingsApp {
                 ui.painter().icon(vec2(br.min.x + 13.0, br.center().y), 12.0, Icon::Reset, accent);
                 ui.painter().text(vec2(br.min.x + 23.0, br.center().y - label.size.y * 0.5), &label, accent);
                 if r.hovered {
-                    tooltip(ui.ctx, id, br, &format!("Back to the defaults: {}", changed.join(", ")));
+                    tooltip(ui.ctx, id, br, &trf("Back to the defaults: {settings}", &[("settings", &changed.join(", "))]));
                 }
                 if r.clicked() {
                     self.fields.undo = Some((self.cfg.clone(), ui.ctx.time));
@@ -253,26 +254,26 @@ impl SettingsApp {
     }
 
     fn general(&mut self, ui: &mut Ui, c: &mut bool) {
-        header(ui, "General", "How klipp opens and behaves. Each plugin has its own page in the sidebar.");
+        header(ui, tr("General"), tr("How klipp opens and behaves. Each plugin has its own page in the sidebar."));
         let u = &mut self.cfg.ui;
-        card(ui, "Language", |ui| {
+        card(ui, tr("Language"), |ui| {
             if language_row(ui, &mut u.language) {
                 *c = true;
             }
         });
-        card(ui, "Window", |ui| {
-            toggle(ui, "Open at the mouse pointer", &mut u.follow_mouse, c);
-            toggle(ui, "Close when focus moves away", &mut u.close_on_blur, c);
-            toggle(ui, "Close instantly", &mut u.instant_close, c);
-            style::row(ui, "Animation speed", |ui| *c |= ui.add(Slider::new(&mut u.animation_speed, 0.5..=3.0).width(180.0)).changed());
-            toggle(ui, "Icon in the system tray", &mut u.tray_icon, c);
-            ui.caption("The tray icon appears or disappears after klippd restarts. The pin in the popup keeps it open and on top.");
+        card(ui, tr("Window"), |ui| {
+            toggle(ui, tr("Open at the mouse pointer"), &mut u.follow_mouse, c);
+            toggle(ui, tr("Close when focus moves away"), &mut u.close_on_blur, c);
+            toggle(ui, tr("Close instantly"), &mut u.instant_close, c);
+            style::row(ui, tr("Animation speed"), |ui| *c |= ui.add(Slider::new(&mut u.animation_speed, 0.5..=3.0).width(180.0)).changed());
+            toggle(ui, tr("Icon in the system tray"), &mut u.tray_icon, c);
+            ui.caption(tr("The tray icon appears or disappears after klippd restarts. The pin in the popup keeps it open and on top."));
         });
         let order = self.cfg.plugins.ordered();
         let plugins = &self.plugins;
         let pcfg = &mut self.cfg.plugins;
-        card(ui, "Tabs", |ui| {
-            ui.caption("Drag a row to change the order of the tabs; the popup opens on the top one. The switch turns a tab on or off.");
+        card(ui, tr("Tabs"), |ui| {
+            ui.caption(tr("Drag a row to change the order of the tabs; the popup opens on the top one. The switch turns a tab on or off."));
             let mut ids: Vec<String> = order.iter().map(|s| s.to_string()).collect();
             let cfg_cell = std::cell::RefCell::new(&mut *pcfg);
             let changed = std::cell::Cell::new(false);
@@ -308,12 +309,12 @@ impl SettingsApp {
             }
             *c |= changed.get();
         });
-        card(ui, "Setup", |ui| {
+        card(ui, tr("Setup"), |ui| {
             ui.horizontal(|ui| {
-                if ui.add(Button::new("Run the setup guide").icon(Icon::Sliders)).clicked() {
+                if ui.add(Button::new(tr("Run the setup guide")).icon(Icon::Sliders)).clicked() {
                     spawn(&["setup"]);
                 }
-                if ui.add(Button::new("Open the config file").icon(Icon::Folder).plain()).clicked() {
+                if ui.add(Button::new(tr("Open the config file")).icon(Icon::Folder).plain()).clicked() {
                     let _ = std::process::Command::new("xdg-open").arg(klipp_core::paths::config_file()).spawn();
                 }
             });
@@ -321,22 +322,22 @@ impl SettingsApp {
     }
 
     fn appearance(&mut self, ui: &mut Ui, c: &mut bool) {
-        header(ui, "Appearance", "Look of the popup.");
+        header(ui, tr("Appearance"), tr("Look of the popup."));
         let u = &mut self.cfg.ui;
         let dark = ui.ctx.theme.dark;
-        card(ui, "Theme", |ui| {
+        card(ui, tr("Theme"), |ui| {
             *c |= theme_grid(ui, u, dark);
         });
-        card(ui, "Colors", |ui| {
+        card(ui, tr("Colors"), |ui| {
             let themes = [ThemeMode::Auto, ThemeMode::Light, ThemeMode::Dark];
             let mut t = themes.iter().position(|x| *x == u.theme).unwrap_or(0);
-            style::segmented_row(ui, "Light or dark", 260.0, |ui| {
-                if ui.add(Segmented::new(&mut t, &["System", "Light", "Dark"]).width(260.0)).changed() {
+            style::segmented_row(ui, tr("Light or dark"), 260.0, |ui| {
+                if ui.add(Segmented::new(&mut t, &[tr("System"), tr("Light"), tr("Dark")]).width(260.0)).changed() {
                     u.theme = themes[t];
                     *c = true;
                 }
             });
-            style::row(ui, "Accent", |ui| {
+            style::row(ui, tr("Accent"), |ui| {
                 // The theme's own accent first, when it is not one of the plain ones.
                 let own = crate::themes::get(&u.look).accent;
                 let own = (!ACCENTS.iter().any(|a| a.0 == own)).then(|| (own, style::accent(own)));
@@ -353,57 +354,57 @@ impl SettingsApp {
                     }
                 }
             });
-            toggle(ui, "Increased contrast", &mut u.high_contrast, c);
+            toggle(ui, tr("Increased contrast"), &mut u.high_contrast, c);
         });
-        card(ui, "Glass window", |ui| {
-            toggle(ui, "Rounded, translucent window", &mut u.window_glass, c);
+        card(ui, tr("Glass window"), |ui| {
+            toggle(ui, tr("Rounded, translucent window"), &mut u.window_glass, c);
             ui.add_enabled(u.window_glass, |ui| {
-                style::row(ui, "Corner radius", |ui| *c |= ui.add(Slider::new(&mut u.corner_radius, 0.0..=32.0).step(1.0).width(180.0)).changed());
-                style::row(ui, "Window opacity", |ui| *c |= ui.add(Slider::new(&mut u.window_opacity, 0.3..=1.0).width(180.0)).changed());
+                style::row(ui, tr("Corner radius"), |ui| *c |= ui.add(Slider::new(&mut u.corner_radius, 0.0..=32.0).step(1.0).width(180.0)).changed());
+                style::row(ui, tr("Window opacity"), |ui| *c |= ui.add(Slider::new(&mut u.window_opacity, 0.3..=1.0).width(180.0)).changed());
             });
-            style::row(ui, "Glass tint of controls", |ui| *c |= ui.add(Slider::new(&mut u.frost, 0.0..=1.0).width(180.0)).changed());
-            ui.caption("On KDE Plasma the desktop behind the window is blurred. Desktops without blur keep the window at least 92% opaque.");
+            style::row(ui, tr("Glass tint of controls"), |ui| *c |= ui.add(Slider::new(&mut u.frost, 0.0..=1.0).width(180.0)).changed());
+            ui.caption(tr("On KDE Plasma the desktop behind the window is blurred. Desktops without blur keep the window at least 92% opaque."));
         });
-        card(ui, "Size", |ui| {
-            style::row(ui, "Text size", |ui| *c |= ui.add(Slider::new(&mut u.font_size, 11.0..=20.0).step(1.0).width(180.0)).changed());
-            style::row(ui, "Width", |ui| *c |= style::number(ui, "u.width", &mut u.width, 320.0..=3000.0, " pt"));
-            style::row(ui, "Height", |ui| *c |= style::number(ui, "u.height", &mut u.height, 360.0..=2400.0, " pt"));
-            ui.caption("Size applies the next time the popup opens.");
+        card(ui, tr("Size"), |ui| {
+            style::row(ui, tr("Text size"), |ui| *c |= ui.add(Slider::new(&mut u.font_size, 11.0..=20.0).step(1.0).width(180.0)).changed());
+            style::row(ui, tr("Width"), |ui| *c |= style::number(ui, "u.width", &mut u.width, 320.0..=3000.0, " pt"));
+            style::row(ui, tr("Height"), |ui| *c |= style::number(ui, "u.height", &mut u.height, 360.0..=2400.0, " pt"));
+            ui.caption(tr("Size applies the next time the popup opens."));
         });
     }
 
     fn privacy(&mut self, ui: &mut Ui, c: &mut bool) {
-        header(ui, "Privacy", "Passwords and keys are secrets. A secret is never written to disk: klipp keeps it in memory for a while so you can paste it again, then forgets it.");
+        header(ui, tr("Privacy"), tr("Passwords and keys are secrets. A secret is never written to disk: klipp keeps it in memory for a while so you can paste it again, then forgets it."));
         let ocr_on = self.cfg.ocr.enabled;
         let p = &mut self.cfg.privacy;
         let o = &mut self.cfg.ocr;
         let f = &mut self.fields;
-        card(ui, "Secrets", |ui| {
+        card(ui, tr("Secrets"), |ui| {
             let mut mins = p.keep_secrets_minutes as f32;
-            style::row(ui, "Keep secrets in memory for", |ui| {
+            style::row(ui, tr("Keep secrets in memory for"), |ui| {
                 *c |= style::number(ui, "mins", &mut mins, 0.0..=1440.0, " min");
             });
             p.keep_secrets_minutes = mins.round() as u32;
             ui.caption(&if p.keep_secrets_minutes == 0 {
-                "0: a secret is not kept at all, it is only on the clipboard until you copy something else.".to_string()
+                tr("0: a secret is not kept at all, it is only on the clipboard until you copy something else.").to_string()
             } else {
-                format!("Secrets show with a lock in the history and are gone after {} min, or when klippd stops. The same goes for every kind below. Images that are secrets are never kept.", p.keep_secrets_minutes)
+                trf("Secrets show with a lock in the history and are gone after {n} min, or when klippd stops. The same goes for every kind below. Images that are secrets are never kept.", &[("n", &p.keep_secrets_minutes.to_string())])
             });
         });
-        card(ui, "Password managers", |ui| {
-            toggle(ui, "Clips a password manager marks as secret", &mut p.respect_password_hints, c);
-            ui.caption("KeePassXC, Bitwarden and KDE apps mark the passwords they copy.");
+        card(ui, tr("Password managers"), |ui| {
+            toggle(ui, tr("Clips a password manager marks as secret"), &mut p.respect_password_hints, c);
+            ui.caption(tr("KeePassXC, Bitwarden and KDE apps mark the passwords they copy."));
         });
-        card(ui, "Secret apps", |ui| {
-            ui.caption("Everything copied in these apps is a secret, marked or not.");
+        card(ui, tr("Secret apps"), |ui| {
+            ui.caption(tr("Everything copied in these apps is a secret, marked or not."));
             app_picker(ui, f, "ignored", &mut p.secret_apps, c);
         });
-        card(ui, "Patterns", |ui| {
-            toggle(ui, "Text that looks like a key or token", &mut p.filter_patterns, c);
-            toggle(ui, "Single random-looking words", &mut p.entropy_check, c);
-            toggle(ui, "Images whose text looks like a key or token", &mut o.filter_secrets, c);
+        card(ui, tr("Patterns"), |ui| {
+            toggle(ui, tr("Text that looks like a key or token"), &mut p.filter_patterns, c);
+            toggle(ui, tr("Single random-looking words"), &mut p.entropy_check, c);
+            toggle(ui, tr("Images whose text looks like a key or token"), &mut o.filter_secrets, c);
             if !ocr_on {
-                ui.caption("Images need text in images turned on, under Clipboard.");
+                ui.caption(tr("Images need text in images turned on, under Clipboard."));
             }
             let mut remove = None;
             for (i, pat) in p.patterns.iter_mut().enumerate() {
@@ -425,100 +426,100 @@ impl SettingsApp {
             }
             ui.separator();
             ui.horizontal(|ui| {
-                ui.add(TextEdit::new(&mut f.new_pattern.0).hint("Name").width(160.0));
-                ui.add(TextEdit::new(&mut f.new_pattern.1).hint("Regex").width(260.0));
+                ui.add(TextEdit::new(&mut f.new_pattern.0).hint(tr("Name")).width(160.0));
+                ui.add(TextEdit::new(&mut f.new_pattern.1).hint(tr("Regex")).width(260.0));
             });
             let valid = rules::validate(&f.new_pattern.1);
             if let Err(e) = &valid
                 && !f.new_pattern.1.is_empty()
             {
-                ui.caption(&format!("Invalid: {}", e.lines().last().unwrap_or(e)));
+                ui.caption(&trf("Invalid: {error}", &[("error", e.lines().last().unwrap_or(e))]));
             }
             ui.horizontal(|ui| {
                 let ok = valid.is_ok() && !f.new_pattern.0.trim().is_empty() && !f.new_pattern.1.is_empty();
                 ui.add_enabled(ok, |ui| {
-                    if ui.add(Button::new("Add pattern").icon(Icon::Plus)).clicked() {
+                    if ui.add(Button::new(tr("Add pattern")).icon(Icon::Plus)).clicked() {
                         p.patterns.push(SecretPattern { name: f.new_pattern.0.trim().into(), pattern: std::mem::take(&mut f.new_pattern.1), enabled: true });
                         f.new_pattern.0.clear();
                         *c = true;
                     }
                 });
-                if ui.add(Button::new("Restore defaults").plain()).clicked() {
+                if ui.add(Button::new(tr("Restore defaults")).plain()).clicked() {
                     p.patterns = default_patterns();
                     *c = true;
                 }
             });
         });
-        card(ui, "Try it", |ui| {
+        card(ui, tr("Try it"), |ui| {
             let w = ui.available_width();
-            ui.add(TextEdit::new(&mut f.pattern_test).hint("Paste something to see whether it would be saved").width(w));
+            ui.add(TextEdit::new(&mut f.pattern_test).hint(tr("Paste something to see whether it would be saved")).width(w));
             if !f.pattern_test.is_empty() {
                 let verdict = SecretFilter::new(&p.patterns, p.entropy_check).check(&f.pattern_test);
                 ui.caption(&match verdict {
-                    Some(why) if p.keep_secrets_minutes > 0 => format!("A secret ({why}): kept in memory for {} min, never saved.", p.keep_secrets_minutes),
-                    Some(why) => format!("A secret ({why}): not kept."),
-                    None => "Not a secret: saved in the history.".into(),
+                    Some(why) if p.keep_secrets_minutes > 0 => trf("A secret ({why}): kept in memory for {n} min, never saved.", &[("why", &why.to_string()), ("n", &p.keep_secrets_minutes.to_string())]),
+                    Some(why) => trf("A secret ({why}): not kept.", &[("why", &why.to_string())]),
+                    None => tr("Not a secret: saved in the history.").into(),
                 });
             }
         });
     }
 
     fn pasting(&mut self, ui: &mut Ui, c: &mut bool) {
-        header(ui, "Shortcut & pasting", "How the popup opens and how klipp pastes into the app you came from.");
+        header(ui, tr("Shortcut & pasting"), tr("How the popup opens and how klipp pastes into the app you came from."));
         let status_hotkey = self.status.hotkey.clone();
         let paste_ready = self.status.paste_ready;
         let h = &mut self.cfg.hotkey;
-        card(ui, "Shortcut", |ui| {
-            style::row(ui, "Preferred", |ui| *c |= style::shortcut_field(ui, "trigger", &mut h.trigger, 200.0));
-            style::row(ui, "Fallback (X11)", |ui| *c |= style::shortcut_field(ui, "fallback", &mut h.fallback, 200.0));
-            toggle(ui, "Register through the desktop portal (Wayland)", &mut h.use_portal, c);
+        card(ui, tr("Shortcut"), |ui| {
+            style::row(ui, tr("Preferred"), |ui| *c |= style::shortcut_field(ui, "trigger", &mut h.trigger, 200.0));
+            style::row(ui, tr("Fallback (X11)"), |ui| *c |= style::shortcut_field(ui, "fallback", &mut h.fallback, 200.0));
+            toggle(ui, tr("Register through the desktop portal (Wayland)"), &mut h.use_portal, c);
             ui.caption(&if status_hotkey.is_empty() {
-                "No shortcut is active. Bind the command `klipp toggle` to a key in the system settings.".to_string()
+                tr("No shortcut is active. Bind the command `klipp toggle` to a key in the system settings.").to_string()
             } else {
-                format!("Active: {status_hotkey}. Changes apply after klippd restarts; on KDE the key can also be changed in System Settings → Shortcuts.")
+                trf("Active: {key}. Changes apply after klippd restarts; on KDE the key can also be changed in System Settings → Shortcuts.", &[("key", &status_hotkey)])
             });
         });
         let p = &mut self.cfg.paste;
         let f = &mut self.fields;
-        card(ui, "Pasting", |ui| {
-            toggle(ui, "Paste right away (off: only copy)", &mut p.auto_paste, c);
+        card(ui, tr("Pasting"), |ui| {
+            toggle(ui, tr("Paste right away (off: only copy)"), &mut p.auto_paste, c);
             let keys = [PasteKey::CtrlV, PasteKey::CtrlShiftV, PasteKey::ShiftInsert];
             let mut k = keys.iter().position(|x| *x == p.key).unwrap_or(0);
-            style::segmented_row(ui, "Paste key", 360.0, |ui| {
+            style::segmented_row(ui, tr("Paste key"), 360.0, |ui| {
                 if ui.add(Segmented::new(&mut k, &["Ctrl+V", "Ctrl+Shift+V", "Shift+Insert"]).width(360.0)).changed() {
                     p.key = keys[k];
                     *c = true;
                 }
             });
             let mut delay = p.delay_ms as f32;
-            style::row(ui, "Wait before pasting", |ui| *c |= style::number(ui, "delay", &mut delay, 0.0..=2000.0, " ms"));
+            style::row(ui, tr("Wait before pasting"), |ui| *c |= style::number(ui, "delay", &mut delay, 0.0..=2000.0, " ms"));
             p.delay_ms = delay.round() as u64;
-            toggle(ui, "Also set the primary selection (middle click)", &mut p.set_primary, c);
+            toggle(ui, tr("Also set the primary selection (middle click)"), &mut p.set_primary, c);
             if !paste_ready {
-                ui.caption("Pasting is off: klippd cannot open /dev/uinput. Run `sudo ./packaging/install.sh --permissions`.");
+                ui.caption(tr("Pasting is off: klippd cannot open /dev/uinput. Run `sudo ./packaging/install.sh --permissions`."));
             }
         });
-        card(ui, "Terminals", |ui| {
-            ui.caption("These get Ctrl+Shift+V instead of Ctrl+V.");
+        card(ui, tr("Terminals"), |ui| {
+            ui.caption(tr("These get Ctrl+Shift+V instead of Ctrl+V."));
             app_picker(ui, f, "terminals", &mut p.terminal_apps, c);
         });
     }
 
     fn about(&mut self, ui: &mut Ui) {
-        ui.heading("About");
-        ui.secondary("klipp, a clipboard history for Linux.");
+        ui.heading(tr("About"));
+        ui.secondary(tr("klipp, a clipboard history for Linux."));
         ui.space(6.0);
         let s = &self.status;
-        card(ui, "Status", |ui| {
+        card(ui, tr("Status"), |ui| {
             let rows = [
                 ("klipp", env!("CARGO_PKG_VERSION").to_string()),
-                ("klippd", if s.version.is_empty() { "not running".into() } else { s.version.clone() }),
-                ("Clipboard", s.backend.clone()),
-                ("Clips", s.items.to_string()),
-                ("On disk", format!("{:.1} MB", s.disk_bytes as f64 / 1e6)),
-                ("Shortcut", if s.hotkey.is_empty() { "none".into() } else { s.hotkey.clone() }),
-                ("Pasting", if s.paste_ready { "ready".into() } else { "copy only".into() }),
-                ("Text in images", s.ocr.clone()),
+                ("klippd", if s.version.is_empty() { tr("not running").into() } else { s.version.clone() }),
+                (tr("Clipboard"), s.backend.clone()),
+                (tr("Clips"), s.items.to_string()),
+                (tr("On disk"), format!("{:.1} MB", s.disk_bytes as f64 / 1e6)),
+                (tr("Shortcut"), if s.hotkey.is_empty() { tr("none").into() } else { s.hotkey.clone() }),
+                (tr("Pasting"), if s.paste_ready { tr("ready").into() } else { tr("copy only").into() }),
+                (tr("Text in images"), s.ocr.clone()),
             ];
             for (k, v) in rows {
                 Row { icon: None, title: k }.show(ui, |ui| {
@@ -529,9 +530,9 @@ impl SettingsApp {
                 ui.caption(&format!("⚠ {p}"));
             }
         });
-        card(ui, "Files", |ui| {
-            ui.caption(&format!("Settings: {}", klipp_core::paths::config_file().display()));
-            ui.caption(&format!("History: {}", klipp_core::paths::data_dir().display()));
+        card(ui, tr("Files"), |ui| {
+            ui.caption(&trf("Settings: {path}", &[("path", &klipp_core::paths::config_file().display().to_string())]));
+            ui.caption(&trf("History: {path}", &[("path", &klipp_core::paths::data_dir().display().to_string())]));
         });
     }
 
@@ -555,7 +556,7 @@ impl SettingsApp {
         let enabled = self.cfg.plugins.enabled(id);
         ui.add_enabled(enabled, |ui| {
             let (plugins, cfg) = (&mut self.plugins, &mut self.cfg);
-            card(ui, "Options", |ui| {
+            card(ui, tr("Options"), |ui| {
                 *c |= plugins[idx].settings(ui, cfg);
             });
             if id == "history" {
@@ -569,28 +570,28 @@ impl SettingsApp {
         let (items, disk) = (self.status.items, self.status.disk_bytes);
         let h = &mut self.cfg.history;
         let mut clear = false;
-        card(ui, "Storage", |ui| {
-            ui.caption("Every clip is stored on disk with a search index. Only the newest are also kept in memory.");
+        card(ui, tr("Storage"), |ui| {
+            ui.caption(tr("Every clip is stored on disk with a search index. Only the newest are also kept in memory."));
             let mut max = h.max_items as f32;
-            style::row(ui, "Clips kept (favorites not counted)", |ui| *c |= style::number(ui, "max", &mut max, 10.0..=100_000.0, ""));
+            style::row(ui, tr("Clips kept (favorites not counted)"), |ui| *c |= style::number(ui, "max", &mut max, 10.0..=100_000.0, ""));
             h.max_items = max.round() as usize;
             let mut mem = h.memory_items as i32;
-            style::row(ui, "Newest clips kept in memory", |ui| *c |= style::stepper(ui, &mut mem, 0..=500).changed());
+            style::row(ui, tr("Newest clips kept in memory"), |ui| *c |= style::stepper(ui, &mut mem, 0..=500).changed());
             h.memory_items = mem.max(0) as usize;
             let mut days = h.max_age_days as f32;
-            style::row(ui, "Forget after (days, 0 = never)", |ui| *c |= style::number(ui, "days", &mut days, 0.0..=3650.0, " d"));
+            style::row(ui, tr("Forget after (days, 0 = never)"), |ui| *c |= style::number(ui, "days", &mut days, 0.0..=3650.0, " d"));
             h.max_age_days = days.round() as u32;
-            toggle(ui, "Save images", &mut h.save_images, c);
+            toggle(ui, tr("Save images"), &mut h.save_images, c);
             let mut mb = (h.max_image_bytes / (1024 * 1024)) as f32;
-            style::row(ui, "Largest image", |ui| *c |= style::number(ui, "mb", &mut mb, 1.0..=200.0, " MB"));
+            style::row(ui, tr("Largest image"), |ui| *c |= style::number(ui, "mb", &mut mb, 1.0..=200.0, " MB"));
             h.max_image_bytes = (mb.round() as usize).max(1) * 1024 * 1024;
             let mut kb = (h.max_text_bytes / 1024) as f32;
-            style::row(ui, "Longest text", |ui| *c |= style::number(ui, "kb", &mut kb, 1.0..=65536.0, " KB"));
+            style::row(ui, tr("Longest text"), |ui| *c |= style::number(ui, "kb", &mut kb, 1.0..=65536.0, " KB"));
             h.max_text_bytes = (kb.round() as usize).max(1) * 1024;
-            toggle(ui, "Pasting an old clip moves it to the top", &mut h.move_to_top_on_paste, c);
-            toggle(ui, "Ignore whitespace-only text", &mut h.ignore_blank, c);
-            ui.caption(&format!("{items} clips, {:.1} MB on disk.", disk as f64 / 1e6));
-            clear = ui.add(Button::new("Clear history…").icon(Icon::Trash).tinted(Color::RED)).clicked();
+            toggle(ui, tr("Pasting an old clip moves it to the top"), &mut h.move_to_top_on_paste, c);
+            toggle(ui, tr("Ignore whitespace-only text"), &mut h.ignore_blank, c);
+            ui.caption(&trf("{n} clips, {size} MB on disk.", &[("n", &items.to_string()), ("size", &format!("{:.1}", disk as f64 / 1e6))]));
+            clear = ui.add(Button::new(tr("Clear history…")).icon(Icon::Trash).tinted(Color::RED)).clicked();
         });
         if clear {
             self.fields.confirm_clear = true;
@@ -600,18 +601,18 @@ impl SettingsApp {
         let ocr_status = self.status.ocr.clone();
         let langs = &mut self.fields.langs;
         let mut restart = false;
-        card(ui, "Text in images (OCR)", |ui| {
-            toggle(ui, "Read text in copied images", &mut o.enabled, c);
-            ui.caption("The text is searchable and can be pasted. Tesseract runs in the background at low priority.");
-            ui.strong("Languages");
-            ui.caption("Text is read in the chosen languages. Letters such as å, ä, ö and ü are only read with their language.");
+        card(ui, tr("Text in images (OCR)"), |ui| {
+            toggle(ui, tr("Read text in copied images"), &mut o.enabled, c);
+            ui.caption(tr("The text is searchable and can be pasted. Tesseract runs in the background at low priority."));
+            ui.strong(tr("Languages"));
+            ui.caption(tr("Text is read in the chosen languages. Letters such as å, ä, ö and ü are only read with their language."));
             let (changed, installed_now) = crate::ocr_langs::chooser(ui, o, &installed, langs, true);
             *c |= changed;
             if installed_now {
                 restart = true;
             }
-            style::row(ui, "Largest image for OCR", |ui| *c |= style::number(ui, "o.max_megapixels", &mut o.max_megapixels, 1.0..=200.0, " MP"));
-            ui.caption(&format!("Status: {ocr_status}"));
+            style::row(ui, tr("Largest image for OCR"), |ui| *c |= style::number(ui, "o.max_megapixels", &mut o.max_megapixels, 1.0..=200.0, " MP"));
+            ui.caption(&trf("Status: {status}", &[("status", &ocr_status)]));
         });
         // New language data: the daemon looks again at what is installed.
         if restart && !self.offline {
@@ -621,12 +622,12 @@ impl SettingsApp {
         }
         let rule_ids: Vec<(String, String)> = self.cfg.rules.iter().filter(|r| r.enabled).map(|r| (r.id(), r.name.clone())).collect();
         let fmt = &mut self.cfg.formats;
-        card(ui, "Paste formats", |ui| {
-            ui.caption("Shift+Enter lists these. Drag a row to change the order; the switch shows or hides a format.");
-            style::row(ui, "Between picked clips", |ui| *c |= ui.add(TextEdit::new(&mut fmt.separator).hint("\\n").width(120.0)).changed());
-            ui.caption("Pick several clips with Ctrl+click or Shift+Up/Down; Enter pastes them with this between. \\n is a new line, \\t a tab.");
+        card(ui, tr("Paste formats"), |ui| {
+            ui.caption(tr("Shift+Enter lists these. Drag a row to change the order; the switch shows or hides a format."));
+            style::row(ui, tr("Between picked clips"), |ui| *c |= ui.add(TextEdit::new(&mut fmt.separator).hint("\\n").width(120.0)).changed());
+            ui.caption(tr("Pick several clips with Ctrl+click or Shift+Up/Down; Enter pastes them with this between. \\n is a new line, \\t a tab."));
             // Built in formats and enabled rules, in the user's order.
-            let mut all: Vec<(String, String, bool)> = BUILTINS.iter().map(|b| (b.id.to_string(), b.name.to_string(), b.default_visible)).collect();
+            let mut all: Vec<(String, String, bool)> = BUILTINS.iter().map(|b| (b.id.to_string(), tr(b.name).to_string(), b.default_visible)).collect();
             all.extend(rule_ids.iter().map(|(id, name)| (id.clone(), name.clone(), true)));
             let mut ordered: Vec<String> = fmt.ordered(all.iter().map(|a| a.0.as_str())).into_iter().map(String::from).collect();
             let fmt_cell = std::cell::RefCell::new(&mut *fmt);
@@ -667,17 +668,17 @@ impl SettingsApp {
         });
         let rules_list = &mut self.cfg.rules;
         let test = &mut self.fields.rule_test;
-        card(ui, "Own rules (regex)", |ui| {
-            ui.caption("A rule replaces every match; $1 or ${name} insert capture groups. Rules appear among the formats. Each run stops after 250 ms.");
+        card(ui, tr("Own rules (regex)"), |ui| {
+            ui.caption(tr("A rule replaces every match; $1 or ${name} insert capture groups. Rules appear among the formats. Each run stops after 250 ms."));
             let w = ui.available_width();
-            ui.add(TextEdit::new(test).hint("Test text").width(w));
+            ui.add(TextEdit::new(test).hint(tr("Test text")).width(w));
             let mut remove = None;
             for (i, r) in rules_list.iter_mut().enumerate() {
                 ui.scope_id(Id::new(("rule", i)), |ui| {
                     ui.separator();
                     ui.horizontal(|ui| {
                         *c |= ui.add(Toggle::new(&mut r.enabled).scale(0.8)).changed();
-                        *c |= ui.add(TextEdit::new(&mut r.name).hint("Name").width(240.0)).changed();
+                        *c |= ui.add(TextEdit::new(&mut r.name).hint(tr("Name")).width(240.0)).changed();
                         ui.horizontal_right(|ui| {
                             if ui.add(Button::icon_only(Icon::Trash).plain().small()).clicked() {
                                 remove = Some(i);
@@ -685,10 +686,10 @@ impl SettingsApp {
                         });
                     });
                     let w = ui.available_width();
-                    *c |= ui.add(TextEdit::new(&mut r.pattern).hint("Pattern").width(w)).changed();
-                    *c |= ui.add(TextEdit::new(&mut r.replacement).hint("Replacement").width(w)).changed();
+                    *c |= ui.add(TextEdit::new(&mut r.pattern).hint(tr("Pattern")).width(w)).changed();
+                    *c |= ui.add(TextEdit::new(&mut r.replacement).hint(tr("Replacement")).width(w)).changed();
                     if let Err(e) = rules::validate(&r.pattern) {
-                        ui.caption(&format!("Invalid: {}", e.lines().last().unwrap_or(&e)));
+                        ui.caption(&trf("Invalid: {error}", &[("error", e.lines().last().unwrap_or(&e))]));
                     } else if !test.is_empty() {
                         ui.caption(&match rules::apply(r, test, rules::DEFAULT_TIMEOUT) {
                             Ok(s) => format!("→ {}", style::clamp_text(&s, 2, 80)),
@@ -701,8 +702,8 @@ impl SettingsApp {
                 rules_list.remove(i);
                 *c = true;
             }
-            if ui.add(Button::new("Add rule").icon(Icon::Plus)).clicked() {
-                rules_list.push(Rule { name: format!("Rule {}", rules_list.len() + 1), pattern: String::new(), replacement: String::new(), enabled: true });
+            if ui.add(Button::new(tr("Add rule")).icon(Icon::Plus)).clicked() {
+                rules_list.push(Rule { name: trf("Rule {n}", &[("n", &(rules_list.len() + 1).to_string())]), pattern: String::new(), replacement: String::new(), enabled: true });
                 *c = true;
             }
         });
@@ -733,8 +734,8 @@ fn describe(title: &str, debug: String) -> String {
         _ => {}
     }
     match v.as_str() {
-        "true" => "on".into(),
-        "false" => "off".into(),
+        "true" => tr("on").into(),
+        "false" => tr("off").into(),
         _ if v.ends_with(".0") => v.trim_end_matches(".0").into(),
         _ if v.chars().next().is_some_and(char::is_uppercase) && !v.contains(' ') => {
             // Enum names: CtrlShiftV -> Ctrl Shift V
@@ -747,7 +748,7 @@ fn describe(title: &str, debug: String) -> String {
             }
             out
         }
-        _ if v.is_empty() => "empty".into(),
+        _ if v.is_empty() => tr("empty").into(),
         _ => v,
     }
 }
@@ -756,17 +757,18 @@ fn describe(title: &str, debug: String) -> String {
 macro_rules! fields {
     ($($title:literal => $($path:ident).+;)*) => {
         /// Whether the setting is at its default, and the default described.
+        /// `title` is the row title as shown, in the current language.
         fn field(c: &Config, d: &Config, title: &str) -> Option<(bool, String)> {
-            match title {
-                $($title => Some((c.$($path).+ == d.$($path).+, describe(title, format!("{:?}", d.$($path).+)))),)*
-                _ => None,
-            }
+            $(if title == tr($title) {
+                return Some((c.$($path).+ == d.$($path).+, describe($title, format!("{:?}", d.$($path).+))));
+            })*
+            None
         }
         fn reset_field(c: &mut Config, d: &Config, title: &str) {
-            match title {
-                $($title => c.$($path).+ = d.$($path).+.clone(),)*
-                _ => {}
-            }
+            $(if title == tr($title) {
+                c.$($path).+ = d.$($path).+.clone();
+                return;
+            })*
         }
     };
 }
@@ -891,7 +893,7 @@ fn app_picker(ui: &mut Ui, f: &mut Fields, kind: &'static str, list: &mut Vec<St
         let xc = if xb.hovered { Color::RED } else { ui.surface.tertiary() };
         ui.painter().icon(xr.center(), 11.0, Icon::Close, xc);
         if xb.hovered {
-            tooltip(ui.ctx, xb.id, xr, &format!("Remove {} ({})", name_of(&list[i]), list[i]));
+            tooltip(ui.ctx, xb.id, xr, &trf("Remove {app} ({key})", &[("app", &name_of(&list[i])), ("key", &list[i])]));
         }
         if xb.clicked() {
             remove = Some(i);
@@ -902,11 +904,11 @@ fn app_picker(ui: &mut Ui, f: &mut Fields, kind: &'static str, list: &mut Vec<St
         *changed = true;
     }
     if list.is_empty() {
-        ui.caption("None yet.");
+        ui.caption(tr("None yet."));
     }
     let open = f.picker == Some(kind);
     ui.horizontal(|ui| {
-        let label = if open { "Done" } else { "Choose apps…" };
+        let label = if open { tr("Done") } else { tr("Choose apps…") };
         if ui.add(Button::new(label).icon(if open { Icon::Check } else { Icon::Plus }).plain()).clicked() {
             f.picker = if open { None } else { Some(kind) };
             f.app_search.clear();
@@ -916,7 +918,7 @@ fn app_picker(ui: &mut Ui, f: &mut Fields, kind: &'static str, list: &mut Vec<St
         return;
     }
     let w = ui.available_width();
-    ui.add(TextEdit::new(&mut f.app_search).hint("Search apps, or type a window class to add").width(w));
+    ui.add(TextEdit::new(&mut f.app_search).hint(tr("Search apps, or type a window class to add")).width(w));
     let q = f.app_search.trim().to_lowercase();
     let suggested = |a: &crate::apps::App| if kind == "terminals" { a.terminal } else { a.password_manager };
     let matches = |a: &crate::apps::App| q.is_empty() || a.name.to_lowercase().contains(&q) || a.key.contains(&q);
@@ -941,13 +943,13 @@ fn app_picker(ui: &mut Ui, f: &mut Fields, kind: &'static str, list: &mut Vec<St
             }
             ui.space(6.0);
         };
-        section(ui, if kind == "terminals" { "FOUND ON THIS COMPUTER: TERMINALS" } else { "FOUND ON THIS COMPUTER: PASSWORD MANAGERS" }, apps.iter().filter(|a| suggested(a) && matches(a)).collect());
-        section(ui, "ALL APPS", apps.iter().filter(|a| !suggested(a) && matches(a)).collect());
+        section(ui, if kind == "terminals" { tr("FOUND ON THIS COMPUTER: TERMINALS") } else { tr("FOUND ON THIS COMPUTER: PASSWORD MANAGERS") }, apps.iter().filter(|a| suggested(a) && matches(a)).collect());
+        section(ui, tr("ALL APPS"), apps.iter().filter(|a| !suggested(a) && matches(a)).collect());
     });
     // A name that is no installed app: add it as typed.
     if !q.is_empty() && !list.iter().any(|k| k.to_lowercase() == q) {
         ui.horizontal(|ui| {
-            if ui.add(Button::new(&format!("Add \"{q}\" as typed")).icon(Icon::Plus).plain()).clicked() {
+            if ui.add(Button::new(&trf("Add \"{name}\" as typed", &[("name", &q)])).icon(Icon::Plus).plain()).clicked() {
                 toggle_key = Some((q.clone(), true));
             }
         });
@@ -1018,7 +1020,7 @@ impl App for SettingsApp {
             let ic = if b.hovered { Color::WHITE } else { ui.surface.secondary() };
             ui.painter().icon(cr.center(), 13.0, Icon::Close, ic);
             if b.hovered {
-                tooltip(ui.ctx, b.id, cr, "Close (Esc)");
+                tooltip(ui.ctx, b.id, cr, tr("Close (Esc)"));
             }
             close |= b.clicked();
         });
@@ -1027,7 +1029,7 @@ impl App for SettingsApp {
             ctx.host.push(HostCmd::Close);
         }
         let mut open = self.fields.confirm_clear;
-        let picked = alert(ctx, Id::new("confirm-clear"), &mut open, "Clear the history?", "Favorites are kept. This cannot be undone.", &["Cancel", "Clear"]);
+        let picked = alert(ctx, Id::new("confirm-clear"), &mut open, tr("Clear the history?"), tr("Favorites are kept. This cannot be undone."), &[tr("Cancel"), tr("Clear")]);
         self.fields.confirm_clear = open;
         // After a card was reset: Undo, for a while.
         if let Some((before, at)) = &self.fields.undo {
@@ -1037,8 +1039,8 @@ impl App for SettingsApp {
                 Panel::new("undo-bar", bar).corner(Corner::Capsule).padding(8.0).order(Order::Popup).show(ctx, |ui| {
                     ui.horizontal(|ui| {
                         ui.space(8.0);
-                        ui.label("Settings reset");
-                        ui.horizontal_right(|ui| undo = ui.add(Button::new("Undo").icon(Icon::Reset)).clicked());
+                        ui.label(tr("Settings reset"));
+                        ui.horizontal_right(|ui| undo = ui.add(Button::new(tr("Undo")).icon(Icon::Reset)).clicked());
                     });
                 });
                 if undo {
@@ -1057,7 +1059,7 @@ impl App for SettingsApp {
         if picked == Some(1) && !self.offline {
             let _ = ipc::send_with_timeout(&Request::Clear { keep_pinned: true }, Duration::from_secs(3));
             self.status = status();
-            ctx.toast(Some(Icon::Trash), "History cleared");
+            ctx.toast(Some(Icon::Trash), tr("History cleared"));
         }
         // Save shortly after the last change.
         if self.dirty {
@@ -1145,11 +1147,11 @@ fn theme_grid(ui: &mut Ui, u: &mut klipp_core::config::Ui, dark: bool) -> bool {
                 let rc = if chosen { a } else if dark { Color::white(if resp.hovered { 0.35 } else { 0.14 }) } else { Color::black(if resp.hovered { 0.25 } else { 0.10 }) };
                 p.stroke(pic.expand(if chosen { 2.0 } else { 0.0 }), Corner::Radius(if chosen { 12.0 } else { 10.0 }), ring, rc);
             }
-            let name = ui.layout_text(t.name, &TextStyle::new(ui.ctx.theme.body - 1.0).weight(if chosen { Weight::Semibold } else { Weight::Regular }));
+            let name = ui.layout_text(tr(t.name), &TextStyle::new(ui.ctx.theme.body - 1.0).weight(if chosen { Weight::Semibold } else { Weight::Regular }));
             let fg = if chosen { ui.surface.text() } else { ui.surface.secondary() };
             ui.painter().text(vec2(pic.min.x + 2.0, pic.max.y + 5.0), &name, fg);
             if resp.hovered {
-                tooltip(ui.ctx, resp.id, cell, t.about);
+                tooltip(ui.ctx, resp.id, cell, tr(t.about));
                 ui.ctx.cursor = rust_glass::context::Cursor::Pointer;
             }
             if resp.clicked && !chosen {
@@ -1166,13 +1168,13 @@ fn theme_grid(ui: &mut Ui, u: &mut klipp_core::config::Ui, dark: bool) -> bool {
 /// Language of klipp's text: Automatic (the desktop's) or one of the
 /// translations. Returns true when it changed; it applies at once.
 pub fn language_row(ui: &mut Ui, setting: &mut String) -> bool {
-    let mut names: Vec<String> = vec![format!("Automatic ({})", crate::i18n::LANGUAGES.iter().find(|(c, _)| *c == crate::i18n::desktop()).map_or("English", |l| l.1))];
+    let mut names: Vec<String> = vec![trf("Automatic ({language})", &[("language", crate::i18n::LANGUAGES.iter().find(|(c, _)| *c == crate::i18n::desktop()).map_or("English", |l| l.1))])];
     names.extend(crate::i18n::LANGUAGES.iter().map(|(_, n)| n.to_string()));
     let refs: Vec<&str> = names.iter().map(String::as_str).collect();
     let now = crate::i18n::LANGUAGES.iter().position(|(c, _)| *c == setting.as_str()).map_or(0, |i| i + 1);
     let mut pick = now;
     let mut changed = false;
-    style::row(ui, crate::i18n::tr("Language"), |ui| {
+    style::row(ui, tr("Language"), |ui| {
         if (ComboBox { selected: &mut pick, options: &refs, width: 200.0 }).show(ui) || pick != now {
             *setting = if pick == 0 { "auto".into() } else { crate::i18n::LANGUAGES[pick - 1].0.to_string() };
             crate::i18n::set(setting);

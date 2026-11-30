@@ -5,6 +5,7 @@ use klipp_core::{Clip, ClipData};
 use rust_glass::prelude::*;
 
 use crate::style;
+use crate::i18n::{tr, trf};
 use crate::thumbs::{Images, Source};
 
 pub struct RowEvents {
@@ -52,11 +53,11 @@ pub fn clip_row(ui: &mut Ui, cfg: &Config, images: &mut Images, data_dir: &std::
         meta.push(style::ago(clip.last_used));
     }
     if cfg.ui.show_use_count && clip.uses > 0 {
-        meta.push(format!("pasted {}×", clip.uses));
+        meta.push(trf("pasted {n}×", &[("n", &clip.uses.to_string())]));
     }
     if let (Some(why), Some(exp)) = (&clip.secret, clip.expires) {
         let mins = ((exp - klipp_core::now_ms()).max(0) as f64 / 60_000.0).ceil() as i64;
-        meta = vec![format!("{why} · gone in {mins} min")];
+        meta = vec![trf("{why} · gone in {mins} min", &[("why", why), ("mins", &mins.to_string())])];
     }
     let meta = (!meta.is_empty()).then(|| ui.layout_text(&meta.join(" · "), &TextStyle::new(ui.ctx.theme.caption)));
 
@@ -197,7 +198,7 @@ pub fn clip_row(ui: &mut Ui, cfg: &Config, images: &mut Images, data_dir: &std::
                 let tid = id.with("label-tip");
                 let t = ui.interact(tid, tip_r, Sense::Hover);
                 if t.hovered {
-                    tooltip(ui.ctx, tid, tip_r, "What you searched for in the GIFs tab. It finds the GIF here, but is not pasted.");
+                    tooltip(ui.ctx, tid, tip_r, tr("What you searched for in the GIFs tab. It finds the GIF here, but is not pasted."));
                 }
                 text_y += l.size.y + 4.0;
             }
@@ -275,7 +276,7 @@ fn preview(ctx: &mut Context, image: Option<ImageId>, width: u32, height: u32, b
     let text = if gif {
         format!("GIF  ·  {width} × {height}  ·  {}", style::bytes(bytes))
     } else {
-        format!("{width} × {height}  ·  {}  ·  scroll to zoom", style::bytes(bytes))
+        format!("{width} × {height}  ·  {}  ·  {}", style::bytes(bytes), tr("scroll to zoom"))
     };
     let l = ctx.text.layout(&text, &TextStyle::new(ctx.theme.caption).weight(Weight::Medium));
     let uv = if gif { Rect::from_min_size(Vec2::ZERO, vec2(1.0, 1.0)) } else { style::zoom_uv(ctx, Id::new(("row-zoom", id)), r, wheel) };

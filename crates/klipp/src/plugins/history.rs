@@ -11,6 +11,7 @@ use rust_glass::prelude::*;
 use super::rows::{self, clip_row};
 use super::{Action, Cx, Plugin, keep_visible, move_selection};
 use crate::style;
+use crate::i18n::{tr, trf};
 use klipp_core::search;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -135,20 +136,20 @@ impl History {
     fn activate_marked(&mut self, cx: &mut Cx, pool: &[klipp_core::Clip], formats: bool) {
         let (texts, missing, secret) = self.marked_texts(cx, pool);
         if texts.is_empty() {
-            cx.actions.push(Action::Toast("None of the picked clips has text".into()));
+            cx.actions.push(Action::Toast(tr("None of the picked clips has text").into()));
             return;
         }
         if formats {
             if missing > 0 {
-                let what = if missing == 1 { "1 picked clip has" } else { "Some picked clips have" };
-                cx.actions.push(Action::Toast(format!("{what} no text to format")));
+                let msg = if missing == 1 { tr("1 picked clip has no text to format") } else { tr("Some picked clips have no text to format") };
+                cx.actions.push(Action::Toast(msg.into()));
                 return;
             }
             cx.actions.push(Action::FormatsMany(texts, secret));
             return;
         }
         if missing > 0 {
-            cx.actions.push(Action::Toast(format!("Skipped {missing} without text")));
+            cx.actions.push(Action::Toast(trf("Skipped {n} without text", &[("n", &missing.to_string())])));
         }
         let sep = klipp_core::config::unescape_separator(&cx.cfg.formats.separator);
         cx.paste_text(texts.join(&sep), 0);
@@ -200,7 +201,7 @@ impl History {
         let a = ui.ctx.theme.accent;
         ui.painter().fill(r, Corner::Radius(10.0), a.alpha(0.16));
         let n = self.marked.len();
-        let label = format!("{n} picked  ·  Enter pastes them  ·  Del deletes  ·  Esc clears");
+        let label = trf("{n} picked  ·  Enter pastes them  ·  Del deletes  ·  Esc clears", &[("n", &n.to_string())]);
         let l = ui.layout_text(&label, &TextStyle::new(ui.ctx.theme.caption).weight(Weight::Medium));
         let c = ui.surface.text();
         ui.painter().text(vec2(r.min.x + 12.0, r.center().y - l.size.y * 0.5), &l, c);
@@ -209,7 +210,7 @@ impl History {
         let xc = if x.hovered { a } else { ui.surface.secondary() };
         ui.painter().icon(x_r.center(), 13.0, Icon::Close, xc);
         if x.hovered {
-            tooltip(ui.ctx, x.id, x_r, "Clear the picked clips");
+            tooltip(ui.ctx, x.id, x_r, tr("Clear the picked clips"));
         }
         if x.clicked {
             self.marked.clear();
@@ -223,13 +224,13 @@ impl Plugin for History {
         "history"
     }
     fn title(&self) -> &'static str {
-        "Clipboard"
+        tr("Clipboard")
     }
     fn description(&self) -> &'static str {
-        "Everything you copy, newest first. Always on."
+        tr("Everything you copy, newest first. Always on.")
     }
     fn hint(&self) -> &'static str {
-        "Search  ·  / for templates"
+        tr("Search  ·  / for templates")
     }
 
     fn show(&mut self, ui: &mut Ui, cx: &mut Cx) {
@@ -315,9 +316,9 @@ impl Plugin for History {
 
         if n == 0 {
             if cx.query.is_empty() {
-                style::empty(ui, "Nothing copied yet", "Copy some text or an image and it shows up here.");
+                style::empty(ui, tr("Nothing copied yet"), tr("Copy some text or an image and it shows up here."));
             } else {
-                style::empty(ui, "No matches", "Try fewer letters, or turn on fuzzy search in the settings.");
+                style::empty(ui, tr("No matches"), tr("Try fewer letters, or turn on fuzzy search in the settings."));
             }
             self.results = results;
             return;
@@ -385,12 +386,12 @@ impl Plugin for History {
             // As wide as its longest row.
             let width = match &clip {
                 Some(c) => {
-                    let mut rows = vec![("Paste", "Enter"), ("Paste as…", "Shift+Enter"), ("Copy only", "Ctrl+Enter"), ("Edit", "Ctrl+E"), ("Delete", "Del")];
+                    let mut rows = vec![(tr("Paste"), "Enter"), (tr("Paste as…"), "Shift+Enter"), (tr("Copy only"), "Ctrl+Enter"), (tr("Edit"), "Ctrl+E"), (tr("Delete"), "Del")];
                     if c.secret.is_none() {
-                        rows.push((if c.pinned { "Remove from favorites" } else { "Add to favorites" }, "Ctrl+P"));
+                        rows.push((if c.pinned { tr("Remove from favorites") } else { tr("Add to favorites") }, "Ctrl+P"));
                     }
                     if c.is_image() {
-                        rows.push((if c.ocr.as_deref().is_some_and(|o| !o.is_empty()) { "Copy text from image" } else { "Read text in image (OCR)" }, ""));
+                        rows.push((if c.ocr.as_deref().is_some_and(|o| !o.is_empty()) { tr("Copy text from image") } else { tr("Read text in image (OCR)") }, ""));
                     }
                     menu_width(ui.ctx, &rows)
                 }
@@ -398,12 +399,12 @@ impl Plugin for History {
             };
             context_menu(ui.ctx, &resp, width, |ui| {
                 let Some(clip) = &clip else { return };
-                if ui.add(MenuItem::new("Paste").icon(Icon::Check).shortcut("Enter")).clicked() {
+                if ui.add(MenuItem::new(tr("Paste")).icon(Icon::Check).shortcut("Enter")).clicked() {
                     cx.actions.push(Action::Paste { content: Content::Clip { id: clip.id }, clip: Some(clip.id), paste: true, cursor_back: 0 });
                     close = true;
                 }
                 let has_text = clip.text().is_some() || clip.ocr.as_deref().is_some_and(|o| !o.is_empty());
-                if has_text && ui.add(MenuItem::new("Paste as…").icon(Icon::ChevronRight).shortcut("Shift+Enter")).clicked() {
+                if has_text && ui.add(MenuItem::new(tr("Paste as…")).icon(Icon::ChevronRight).shortcut("Shift+Enter")).clicked() {
                     if let Some(t) = super::full_text(clip, cx.offline) {
                         cx.actions.push(Action::Formats { text: t, clip: Some(clip.id), secret: clip.secret.is_some() });
                     }
@@ -412,36 +413,36 @@ impl Plugin for History {
                 if clip.is_image() {
                     match clip.ocr.as_deref() {
                         Some(o) if !o.is_empty() => {
-                            if ui.add(MenuItem::new("Copy text from image").icon(Icon::Copy)).clicked() {
+                            if ui.add(MenuItem::new(tr("Copy text from image")).icon(Icon::Copy)).clicked() {
                                 cx.actions.push(Action::Paste { content: Content::Text { text: o.to_string() }, clip: None, paste: false, cursor_back: 0 });
                                 close = true;
                             }
                         }
                         _ => {
-                            if ui.add(MenuItem::new("Read text in image (OCR)").icon(Icon::Search)).clicked() {
+                            if ui.add(MenuItem::new(tr("Read text in image (OCR)")).icon(Icon::Search)).clicked() {
                                 cx.actions.push(Action::Ocr(clip.id));
                                 close = true;
                             }
                         }
                     }
                 }
-                if ui.add(MenuItem::new("Copy only").icon(Icon::Copy).shortcut("Ctrl+Enter")).clicked() {
+                if ui.add(MenuItem::new(tr("Copy only")).icon(Icon::Copy).shortcut("Ctrl+Enter")).clicked() {
                     cx.actions.push(Action::Paste { content: Content::Clip { id: clip.id }, clip: Some(clip.id), paste: false, cursor_back: 0 });
                     close = true;
                 }
-                let pin_label = if clip.pinned { "Remove from favorites" } else { "Add to favorites" };
+                let pin_label = if clip.pinned { tr("Remove from favorites") } else { tr("Add to favorites") };
                 if clip.secret.is_none() && ui.add(MenuItem::new(pin_label).icon(Icon::Star).shortcut("Ctrl+P")).clicked() {
                     cx.actions.push(Action::Pin(clip.id, !clip.pinned));
                     close = true;
                 }
-                if clip.text().is_some() && clip.secret.is_none() && ui.add(MenuItem::new("Edit").icon(Icon::Pencil).shortcut("Ctrl+E")).clicked() {
+                if clip.text().is_some() && clip.secret.is_none() && ui.add(MenuItem::new(tr("Edit")).icon(Icon::Pencil).shortcut("Ctrl+E")).clicked() {
                     if let Some(t) = super::full_text(clip, cx.offline) {
                         cx.actions.push(Action::Edit(clip.id, t));
                     }
                     close = true;
                 }
                 ui.separator();
-                if ui.add(MenuItem::new("Delete").icon(Icon::Trash).shortcut("Del").destructive()).clicked() {
+                if ui.add(MenuItem::new(tr("Delete")).icon(Icon::Trash).shortcut("Del").destructive()).clicked() {
                     let ids = self.delete_targets(clip.id);
                     cx.actions.push(Action::Delete(ids, !ui.ctx.input.modifiers.shift));
                     close = true;
@@ -462,11 +463,11 @@ impl Plugin for History {
     fn settings(&mut self, ui: &mut Ui, cfg: &mut Config) -> bool {
         let h = &mut cfg.plugins.history;
         let mut changed = false;
-        style::row(ui, "Image thumbnails", |ui| changed |= ui.add(Toggle::new(&mut h.thumbnails)).changed());
-        style::row(ui, "Fuzzy search", |ui| changed |= ui.add(Toggle::new(&mut h.fuzzy_search)).changed());
-        style::row(ui, "Templates in search results", |ui| changed |= ui.add(Toggle::new(&mut h.include_templates)).changed());
+        style::row(ui, tr("Image thumbnails"), |ui| changed |= ui.add(Toggle::new(&mut h.thumbnails)).changed());
+        style::row(ui, tr("Fuzzy search"), |ui| changed |= ui.add(Toggle::new(&mut h.fuzzy_search)).changed());
+        style::row(ui, tr("Templates in search results"), |ui| changed |= ui.add(Toggle::new(&mut h.include_templates)).changed());
         let mut lines = h.preview_lines as i32;
-        style::row(ui, "Preview lines", |ui| {
+        style::row(ui, tr("Preview lines"), |ui| {
             if style::stepper(ui, &mut lines, 1..=4).changed() {
                 changed = true;
             }
@@ -474,9 +475,9 @@ impl Plugin for History {
         h.preview_lines = lines as u8;
         // What each row shows besides the clip.
         let u = &mut cfg.ui;
-        style::row(ui, "Show the app a clip came from", |ui| changed |= ui.add(Toggle::new(&mut u.show_source_app)).changed());
-        style::row(ui, "Show how long ago", |ui| changed |= ui.add(Toggle::new(&mut u.show_times)).changed());
-        style::row(ui, "Show how often a clip was pasted", |ui| changed |= ui.add(Toggle::new(&mut u.show_use_count)).changed());
+        style::row(ui, tr("Show the app a clip came from"), |ui| changed |= ui.add(Toggle::new(&mut u.show_source_app)).changed());
+        style::row(ui, tr("Show how long ago"), |ui| changed |= ui.add(Toggle::new(&mut u.show_times)).changed());
+        style::row(ui, tr("Show how often a clip was pasted"), |ui| changed |= ui.add(Toggle::new(&mut u.show_use_count)).changed());
         changed
     }
 }
