@@ -66,6 +66,7 @@ impl Plugin for Favorites {
         let before = ids.clone();
         let mut clicked = None;
         let mut unpin = None;
+        let mut hovered = None;
         let sel = self.sel;
         let (cfg, images, data_dir, clips) = (&*cx.cfg, &mut *cx.images, cx.data_dir, cx.clips);
         ScrollArea::new().id("favorites").gutter(12.0).fade(8.0, 12.0).show(ui, |ui| {
@@ -74,6 +75,10 @@ impl Plugin for Favorites {
                 let Some(clip) = clips.iter().find(|c| c.id == *id) else { return };
                 let pos = before.iter().position(|b| b == id).unwrap_or(0);
                 let ev = clip_row(ui, cfg, images, data_dir, clip, None, pos == sel);
+                // The row under a moving pointer is selected, as in the clipboard tab.
+                if ev.hovered && ui.ctx.input.delta != Vec2::ZERO {
+                    hovered = Some(pos);
+                }
                 if ev.clicked {
                     clicked = Some(pos);
                 }
@@ -86,6 +91,9 @@ impl Plugin for Favorites {
                 cx.actions.push(Action::Reorder(ids.clone()));
             }
         });
+        if let Some(pos) = hovered {
+            self.sel = pos;
+        }
         if let Some(pos) = clicked {
             self.sel = pos;
             let c = &cx.clips[pinned[pos]];
