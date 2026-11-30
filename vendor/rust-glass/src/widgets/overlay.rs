@@ -206,6 +206,23 @@ impl Widget for MenuItem<'_> {
     }
 }
 
+/// Width of a menu whose rows have these labels and shortcuts, all with
+/// icons: as wide as the longest row needs. (klipp fork)
+pub fn menu_width(ctx: &mut Context, rows: &[(&str, &str)]) -> f32 {
+    let st = TextStyle::new(ctx.theme.body).weight(Weight::Medium);
+    let sc = TextStyle::new(ctx.theme.caption);
+    let widest = rows
+        .iter()
+        .map(|(l, s)| {
+            let lw = ctx.text.layout(l, &st).size.x;
+            let sw = if s.is_empty() { 0.0 } else { ctx.text.layout(s, &sc).size.x + 28.0 };
+            lw + sw
+        })
+        .fold(0.0, f32::max);
+    // Popup padding 8 + row padding 12 + icon 30 on the left, 12 + 8 on the right.
+    (widest + 70.0).ceil()
+}
+
 /// Button whose surface turns into the menu.
 pub struct MenuButton<'a> {
     label: &'a str,

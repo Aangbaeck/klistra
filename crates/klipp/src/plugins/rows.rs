@@ -77,17 +77,18 @@ pub fn clip_row(ui: &mut Ui, cfg: &Config, images: &mut Images, data_dir: &std::
     }
 
     // Icons on the right: pin (always when pinned), delete on hover.
-    let icon_rect = |i: usize| Rect::from_center_size(vec2(r.max.x - 26.0 - i as f32 * 28.0, first), vec2(26.0, 26.0));
+    // Centered in the row. The star (or lock) keeps the right slot, so it does
+    // not move when the row is hovered; delete appears to its left.
+    let icon_rect = |i: usize| Rect::from_center_size(vec2(r.max.x - 26.0 - i as f32 * 28.0, r.center().y), vec2(26.0, 26.0));
     let mut ev = RowEvents { resp, clicked: resp.clicked, secondary: resp.secondary_clicked, hovered, pin: false, delete: false };
     let show_icons = hovered || selected;
     let secret = clip.secret.is_some();
     let right = if show_icons { 70.0 } else if clip.pinned || secret { 42.0 } else { 14.0 };
     if secret {
         // Kept for a while only: a lock instead of the star, delete on hover.
-        let lock = icon_rect(1);
-        ui.painter().icon(if show_icons { lock.center() } else { icon_rect(0).center() }, 15.0, Icon::Lock, Color::ORANGE);
+        ui.painter().icon(icon_rect(0).center(), 15.0, Icon::Lock, Color::ORANGE);
         if show_icons {
-            let del_r = icon_rect(0);
+            let del_r = icon_rect(1);
             let del = ui.interact(id.with("del"), del_r, Sense::Click);
             if del.clicked {
                 ev.delete = true;
@@ -97,7 +98,7 @@ pub fn clip_row(ui: &mut Ui, cfg: &Config, images: &mut Images, data_dir: &std::
             ui.painter().icon(del_r.center(), 15.0, Icon::Trash, dc);
         }
     } else if show_icons || clip.pinned {
-        let pin_r = icon_rect(if show_icons { 1 } else { 0 });
+        let pin_r = icon_rect(0);
         let pin = ui.interact(id.with("pin"), pin_r, Sense::Click);
         if pin.clicked {
             ev.pin = true;
@@ -110,7 +111,7 @@ pub fn clip_row(ui: &mut Ui, cfg: &Config, images: &mut Images, data_dir: &std::
         }
         ui.painter().icon(pin_r.center(), 15.0, Icon::Star, c);
         if show_icons {
-            let del_r = icon_rect(0);
+            let del_r = icon_rect(1);
             let del = ui.interact(id.with("del"), del_r, Sense::Click);
             if del.clicked {
                 ev.delete = true;

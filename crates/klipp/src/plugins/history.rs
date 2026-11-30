@@ -370,7 +370,21 @@ impl Plugin for History {
         if let Some((cid, resp)) = menu {
             let mut close = false;
             let clip = pool.iter().find(|c| c.id == cid).cloned();
-            context_menu(ui.ctx, &resp, 220.0, |ui| {
+            // As wide as its longest row.
+            let width = match &clip {
+                Some(c) => {
+                    let mut rows = vec![("Paste", "Enter"), ("Paste as…", "Shift+Enter"), ("Copy only", "Ctrl+Enter"), ("Edit", "Ctrl+E"), ("Delete", "Shift+Del")];
+                    if c.secret.is_none() {
+                        rows.push((if c.pinned { "Remove from favorites" } else { "Add to favorites" }, "Ctrl+P"));
+                    }
+                    if c.is_image() {
+                        rows.push((if c.ocr.as_deref().is_some_and(|o| !o.is_empty()) { "Copy text from image" } else { "Read text in image (OCR)" }, ""));
+                    }
+                    menu_width(ui.ctx, &rows)
+                }
+                None => 220.0,
+            };
+            context_menu(ui.ctx, &resp, width, |ui| {
                 let Some(clip) = &clip else { return };
                 if ui.add(MenuItem::new("Paste").icon(Icon::Check).shortcut("Enter")).clicked() {
                     cx.actions.push(Action::Paste { content: Content::Clip { id: clip.id }, clip: Some(clip.id), paste: true, cursor_back: 0 });

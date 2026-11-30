@@ -66,7 +66,7 @@ pub mod prelude {
     pub use crate::widgets::button::{Button, ButtonGroup, ButtonKind, ButtonSize, SplitButton};
     pub use crate::widgets::controls::{Checkbox, Collapsing, Gauge, ProgressBar, Radio, Row, Spinner};
     pub use crate::widgets::overlay::{
-        ComboBox, MenuButton, MenuItem, Window, alert, context_menu, modal, popup, sheet, tooltip,
+        ComboBox, MenuButton, MenuItem, Window, alert, context_menu, menu_width, modal, popup, sheet, tooltip,
     };
     pub use crate::widgets::scroll::ScrollArea;
     pub use crate::widgets::segmented::{Segmented, TabBar, Toggle};

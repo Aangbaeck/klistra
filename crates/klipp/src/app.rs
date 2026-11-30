@@ -615,7 +615,8 @@ impl KlippApp {
 
     fn footer(&mut self, ctx: &mut Context, r: Rect) {
         let hints = match self.page {
-            Page::Main => "↵ paste   ⇧↵ format   Ctrl+↵ copy   Alt+1… tabs",
+            // The keys are in each row's menu; the main page shows no hints.
+            Page::Main => "",
             Page::Onboarding => "Enter next   Esc skip",
         };
         let problems = self.status.problems.len();
@@ -797,7 +798,9 @@ impl App for KlippApp {
                     top = br.max.y + 6.0;
                 }
                 // Lists keep a 12 pt lane on the right for their scroll bar.
-                let content = Rect { min: vec2(pad, top), max: vec2(s.max.x - pad + 8.0, footer.min.y - 10.0) };
+                // The footer only takes room when it has something to say.
+                let bottom = if self.daemon_ok && self.status.problems.is_empty() { s.max.y - inset - 4.0 } else { footer.min.y - 10.0 };
+                let content = Rect { min: vec2(pad, top), max: vec2(s.max.x - pad + 8.0, bottom) };
                 let query_changed = self.query != self.last_query;
                 self.last_query = self.query.clone();
                 let picker_open = self.picker.as_ref().is_some_and(|p| p.open);
@@ -1025,6 +1028,10 @@ pub fn capture(dir: &std::path::Path, dark: bool) -> Result<(), String> {
     let key = |k: Key| vec![Event::Key(k)];
     let shift = Modifiers { shift: true, ..Default::default() };
     shot("history", &none, &[key(Key::Down)])?;
+    // Right click on a row: its menu, as wide as its longest row.
+    let mut menu = vec![vec![Event::PointerMoved(vec2(200.0, 200.0))], vec![Event::SecondaryDown]];
+    menu.extend((0..40).map(|_| Vec::new()));
+    shot("row-menu", &none, &menu)?;
     shot("search", &none, &[vec![Event::Text("wor".into())]])?;
     shot("search-gif", &none, &[vec![Event::Text("cat".into())]])?;
     // The Paste as list of that GIF: the GIF, or its first frame as a still.
