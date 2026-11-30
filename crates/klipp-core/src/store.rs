@@ -160,7 +160,8 @@ impl Store {
                 pin_order INTEGER NOT NULL DEFAULT 0,
                 source TEXT,
                 ocr TEXT,
-                label TEXT
+                label TEXT,
+                url TEXT
             );
             CREATE INDEX IF NOT EXISTS clips_hash ON clips(hash);
             CREATE INDEX IF NOT EXISTS clips_order ON clips(pinned, last_used);
@@ -172,6 +173,10 @@ impl Store {
         let has_label = self.db.prepare("SELECT label FROM clips LIMIT 0").is_ok();
         if !has_label {
             self.db.execute_batch("ALTER TABLE clips ADD COLUMN label TEXT;")?;
+        }
+        // Web address of a GIF from the GIFs tab (not searched, not shown).
+        if self.db.prepare("SELECT url FROM clips LIMIT 0").is_err() {
+            self.db.execute_batch("ALTER TABLE clips ADD COLUMN url TEXT;")?;
         }
         let fts_has_label = self.db.prepare("SELECT label FROM clips_fts LIMIT 0").is_ok();
         if !fts_has_label {
@@ -408,6 +413,16 @@ impl Store {
             self.add_label(*id, l);
         }
         Ok(added)
+    }
+
+    /// Remembers where a clip came from on the web (a GIF's address).
+    pub fn set_url(&mut self, id: u64, url: &str) {
+        let _ = self.db.execute("UPDATE clips SET url = ?1 WHERE id = ?2", params![url, id as i64]);
+    }
+
+    /// Where a clip came from on the web, when known.
+    pub fn url(&self, id: u64) -> Option<String> {
+        self.db.query_row("SELECT url FROM clips WHERE id = ?1", [id as i64], |r| r.get(0)).optional().ok().flatten().flatten()
     }
 
     /// Adds words to a clip's label, unless they are there already.
@@ -702,6 +717,9 @@ mod tests {
         let again = s.add_image_file(b"GIF89a fake", "gif", 4, 4, 77, Some("GIFs".into()), Some("happy".into()), &cfg).unwrap();
         assert_eq!(again, Added::Existing(id));
         assert_eq!(s.get(id).unwrap().label.as_deref(), Some("dancing cat · happy"));
+        assert_eq!(s.url(id), None);
+        s.set_url(id, "https://example.com/cat.gif");
+        assert_eq!(s.url(id).as_deref(), Some("https://example.com/cat.gif"));
         assert_eq!(s.search("happy", 10, false).first().map(|c| c.id), Some(id));
         // Short words go through LIKE.
         assert_eq!(s.search("ca", 10, false).first().map(|c| c.id), Some(id));

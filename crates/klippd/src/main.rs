@@ -234,7 +234,7 @@ impl Daemon {
 
     /// A GIF chosen in the GIF tab also goes into the history, as a GIF.
     fn keep_gif(&self, content: &Content) {
-        let Content::File { path, mime, label, .. } = content else { return };
+        let Content::File { path, mime, label, text } = content else { return };
         if mime != "image/gif" {
             return;
         }
@@ -248,8 +248,13 @@ impl Daemon {
         let hash = klipp_core::clip::content_hash(&bytes);
         let mut g = self.inner.lock().unwrap();
         let cfg = g.cfg.history.clone();
-        if let Err(e) = g.store.add_image_file(&bytes, "gif", w, h, hash, Some("GIFs".into()), label.clone(), &cfg) {
-            log::warn!("keeping the GIF: {e}");
+        match g.store.add_image_file(&bytes, "gif", w, h, hash, Some("GIFs".into()), label.clone(), &cfg) {
+            Ok(klipp_core::store::Added::New(id) | klipp_core::store::Added::Existing(id)) => {
+                if let Some(url) = text.as_deref().filter(|t| t.starts_with("http")) {
+                    g.store.set_url(id, url);
+                }
+            }
+            Err(e) => log::warn!("keeping the GIF: {e}"),
         }
     }
 
@@ -262,11 +267,24 @@ impl Daemon {
                 let clip = g.store.get(*id).ok_or("no such clip")?;
                 match &clip.data {
                     ClipData::Text { text } => clipboard::text_offers(text),
+                    ClipData::Image { file, .. } if file.ends_with(".gif") => {
+                        // A kept GIF pastes as the GIFs tab pastes it: the GIF,
+                        // the file (apps that upload files take this) and its
+                        // web address when known (chats show it as the GIF).
+                        let path = g.store.image_path(file);
+                        let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+                        let mut v = vec![
+                            Offer { mime: "image/gif".into(), data: Arc::new(bytes) },
+                            Offer { mime: "text/uri-list".into(), data: Arc::new(format!("file://{}\r\n", path.display()).into_bytes()) },
+                        ];
+                        if let Some(url) = g.store.url(*id) {
+                            v.extend(clipboard::text_offers(&url));
+                        }
+                        v
+                    }
                     ClipData::Image { file, .. } => {
                         let bytes = std::fs::read(g.store.image_path(file)).map_err(|e| e.to_string())?;
-                        // Kept GIFs paste as GIFs, everything else was stored as PNG.
-                        let mime = if file.ends_with(".gif") { "image/gif" } else { "image/png" };
-                        vec![Offer { mime: mime.into(), data: Arc::new(bytes) }]
+                        vec![Offer { mime: "image/png".into(), data: Arc::new(bytes) }]
                     }
                 }
             }

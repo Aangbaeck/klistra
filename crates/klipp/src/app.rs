@@ -68,6 +68,9 @@ pub struct KlippApp {
     opened_at: Option<f64>,
     /// The window is widened for the format list's preview.
     widened: bool,
+    /// A size the popup asked for itself (widening for the format list and
+    /// back), and when: sizes on the way there are not the user's.
+    asked_size: Option<((f32, f32), f64)>,
 }
 
 fn fetch() -> Option<(Vec<Clip>, Status, PathBuf, String)> {
@@ -198,7 +201,7 @@ pub fn run(page: Page, hidden: bool) -> Result<(), String> {
     let body = style::Body::from(&cfg);
     let options = Options {
         title: "klipp".into(),
-        size: (cfg.ui.width.clamp(320.0, 1200.0), cfg.ui.height.clamp(360.0, 1400.0)),
+        size: (cfg.ui.width.clamp(320.0, 3000.0), cfg.ui.height.clamp(360.0, 2400.0)),
         min_size: (340.0, 420.0),
         vsync: true,
         low_power: true,
@@ -260,6 +263,7 @@ impl KlippApp {
             remote: None,
             opened_at: None,
             widened: false,
+            asked_size: None,
         }
     }
 
@@ -315,8 +319,14 @@ impl KlippApp {
 
     /// Just after the format list closed the window is still wide until the
     /// compositor applies the size asked for; that width is not the user's.
-    fn resizing_back(&self, s: Rect) -> bool {
-        s.width() >= 779.5 && self.cfg.ui.width < 779.5
+    /// The window is on its way to a size the popup asked for, so its size
+    /// now is not one the user chose.
+    fn resizing_itself(&mut self, s: Rect, now: f64) -> bool {
+        let Some(((w, h), at)) = self.asked_size else { return false };
+        if ((s.width() - w).abs() < 0.5 && (s.height() - h).abs() < 0.5) || now - at > 1.0 {
+            self.asked_size = None;
+        }
+        true
     }
 
     /// Back to a fresh popup, for each show of a resident one.
@@ -649,7 +659,9 @@ impl App for KlippApp {
         }
         self.reset();
         // A changed size in the settings applies to the reopened window.
-        ctx.host.push(HostCmd::Resize(self.cfg.ui.width.clamp(320.0, 1200.0), self.cfg.ui.height.clamp(360.0, 1400.0)));
+        let size = (self.cfg.ui.width.clamp(320.0, 3000.0), self.cfg.ui.height.clamp(360.0, 2400.0));
+        ctx.host.push(HostCmd::Resize(size.0, size.1));
+        self.asked_size = Some((size, ctx.time));
         send_later(Request::UiOpened { pid: std::process::id() });
     }
 
@@ -729,11 +741,12 @@ impl App for KlippApp {
             let want = if wide { self.cfg.ui.width.max(780.0) } else { self.cfg.ui.width };
             if wide != self.widened && (want - s.width()).abs() > 0.5 {
                 ctx.host.push(HostCmd::Resize(want, self.cfg.ui.height));
+                self.asked_size = Some(((want, self.cfg.ui.height), ctx.time));
             }
             self.widened = wide;
         }
         // The popup can be resized; it remembers its size.
-        if !self.offline && !wide && !self.resizing_back(s) && ((s.width() - self.cfg.ui.width).abs() > 0.5 || (s.height() - self.cfg.ui.height).abs() > 0.5) {
+        if !self.offline && !wide && !self.resizing_itself(s, ctx.time) && ((s.width() - self.cfg.ui.width).abs() > 0.5 || (s.height() - self.cfg.ui.height).abs() > 0.5) {
             self.cfg.ui.width = s.width().round();
             self.cfg.ui.height = s.height().round();
             self.dirty = true;
@@ -808,6 +821,15 @@ impl App for KlippApp {
                         }
                         Some(Picked::PasteClip(id)) => self.actions.push(Action::Paste { content: Content::Clip { id }, clip: Some(id), paste, cursor_back: 0 }),
                         Some(Picked::PasteOcr(id)) => self.actions.push(Action::PasteOcr(id, paste)),
+                        Some(Picked::PasteStill(id, gif)) => match still_frame(&gif, id) {
+                            Ok(path) => self.actions.push(Action::Paste {
+                                content: Content::File { path: path.to_string_lossy().into_owned(), mime: "image/png".into(), text: None, label: None },
+                                clip: Some(id),
+                                paste,
+                                cursor_back: 0,
+                            }),
+                            Err(e) => log::error!("first frame of {}: {e}", gif.display()),
+                        },
                         None => {}
                     }
                     if !p.open && !ctx.wants_repaint() {
@@ -888,6 +910,17 @@ impl App for KlippApp {
             }
         }
     }
+}
+
+/// The first frame of a GIF, written as a PNG next to the other runtime
+/// files, for pasting it as a still picture.
+fn still_frame(gif: &std::path::Path, id: u64) -> Result<std::path::PathBuf, String> {
+    let img = image::open(gif).map_err(|e| e.to_string())?;
+    let dir = std::env::var_os("XDG_RUNTIME_DIR").map(std::path::PathBuf::from).unwrap_or_else(std::env::temp_dir).join("klipp");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let out = dir.join(format!("still-{id}.png"));
+    img.save(&out).map_err(|e| e.to_string())?;
+    Ok(out)
 }
 
 /// Renders every page with sample data to PNG files, without a window or
@@ -994,6 +1027,8 @@ pub fn capture(dir: &std::path::Path, dark: bool) -> Result<(), String> {
     shot("history", &none, &[key(Key::Down)])?;
     shot("search", &none, &[vec![Event::Text("wor".into())]])?;
     shot("search-gif", &none, &[vec![Event::Text("cat".into())]])?;
+    // The Paste as list of that GIF: the GIF, or its first frame as a still.
+    shot("gif-formats", &none, &[vec![Event::Text("cat".into())], vec![], vec![], vec![Event::Modifiers(shift)], key(Key::Enter), vec![Event::Modifiers(Modifiers::default())], vec![], key(Key::Down)])?;
     shot("formats", &none, &[key(Key::Down), key(Key::Down), key(Key::Down), key(Key::Down), vec![Event::Modifiers(shift)], key(Key::Enter), vec![Event::Modifiers(Modifiers::default())]])?;
     shot("formats-moved", &none, &[key(Key::Down), key(Key::Down), key(Key::Down), key(Key::Down), vec![Event::Modifiers(shift)], key(Key::Enter), vec![Event::Modifiers(Modifiers::default())], vec![], key(Key::Down), key(Key::Down), key(Key::Down)])?;
     let pick = vec![vec![Event::Modifiers(shift)], key(Key::Down), key(Key::Down), key(Key::Down), vec![Event::Modifiers(Modifiers::default())]];

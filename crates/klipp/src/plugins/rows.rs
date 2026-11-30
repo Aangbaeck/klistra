@@ -228,7 +228,7 @@ pub fn clip_row(ui: &mut Ui, cfg: &Config, images: &mut Images, data_dir: &std::
                         }
                         i.frame(time)
                     });
-                    preview(ui.ctx, full.or(img.map(|i| i.0)), *width, *height, *bytes, clip.id);
+                    preview(ui.ctx, full.or(img.map(|i| i.0)), *width, *height, *bytes, clip.id, gif);
                 }
             } else {
                 if ui.ctx.try_get::<Option<f64>>(since_id).flatten().is_some() {
@@ -249,11 +249,16 @@ pub fn clip_row(ui: &mut Ui, cfg: &Config, images: &mut Images, data_dir: &std::
 }
 
 /// The whole image over the popup, fitted to the window, with its size.
-fn preview(ctx: &mut Context, image: Option<ImageId>, width: u32, height: u32, bytes: usize, id: u64) {
+/// A GIF plays and is not zoomed (the wheel would stop on one frame).
+fn preview(ctx: &mut Context, image: Option<ImageId>, width: u32, height: u32, bytes: usize, id: u64, gif: bool) {
     let Some(image) = image else { return };
     // The list gives this frame's wheel to the preview (see `preview_wheel_id`).
-    ctx.set(style::preview_wheel_id(), true);
-    let wheel: f32 = ctx.get(style::preview_wheel_id().with("amount"));
+    let wheel: f32 = if gif {
+        0.0
+    } else {
+        ctx.set(style::preview_wheel_id(), true);
+        ctx.get(style::preview_wheel_id().with("amount"))
+    };
     let screen = ctx.screen;
     let area = screen.shrink(18.0);
     let caption_h = 26.0;
@@ -263,9 +268,13 @@ fn preview(ctx: &mut Context, image: Option<ImageId>, width: u32, height: u32, b
     let r = Rect::from_center_size(vec2(screen.center().x, screen.center().y - caption_h * 0.5), size);
     let layer = ctx.layer(Id::new("image-preview"), Order::Tooltip);
     let dark = ctx.theme.dark;
-    let text = format!("{width} × {height}  ·  {}  ·  scroll to zoom", style::bytes(bytes));
+    let text = if gif {
+        format!("GIF  ·  {width} × {height}  ·  {}", style::bytes(bytes))
+    } else {
+        format!("{width} × {height}  ·  {}  ·  scroll to zoom", style::bytes(bytes))
+    };
     let l = ctx.text.layout(&text, &TextStyle::new(ctx.theme.caption).weight(Weight::Medium));
-    let uv = style::zoom_uv(ctx, Id::new(("row-zoom", id)), r, wheel);
+    let uv = if gif { Rect::from_min_size(Vec2::ZERO, vec2(1.0, 1.0)) } else { style::zoom_uv(ctx, Id::new(("row-zoom", id)), r, wheel) };
     ctx.set::<Option<(u64, Rect)>>(Id::new("klipp-preview-owner"), Some((id, r.expand(8.0))));
     let mut p = ctx.painter(layer, Rect::EVERYTHING);
     p.shadow(r, Corner::Radius(12.0), 24.0, Color::black(0.45));

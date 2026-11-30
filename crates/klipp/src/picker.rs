@@ -22,6 +22,8 @@ enum Out {
     Clip(u64),
     /// The text in an image, read now if it was not yet.
     Ocr(u64),
+    /// The first frame of a GIF clip, as a still picture.
+    Still(u64, std::path::PathBuf),
 }
 
 struct Fmt {
@@ -62,6 +64,8 @@ pub enum Picked {
     Paste(String),
     PasteClip(u64),
     PasteOcr(u64),
+    /// A GIF clip's first frame: the clip id and its file.
+    PasteStill(u64, std::path::PathBuf),
 }
 
 /// Icon for a format, by id.
@@ -88,6 +92,7 @@ pub fn icon(id: &str) -> &'static str {
         "quote" => "💬",
         "code_block" => "💻",
         "img:image" => "🖼️",
+        "img:still" => "📷",
         "img:ocr" => "🔍",
         _ => "⚙️",
     }
@@ -115,6 +120,7 @@ pub fn about(id: &str) -> &'static str {
         "quote" => "Each line starts with > (a Markdown quote)",
         "code_block" => "Wrapped in ``` (a Markdown code block)",
         "img:image" => "The picture itself",
+        "img:still" => "The GIF's first frame, as a picture that does not move",
         "img:ocr" => "The text recognized in the picture",
         _ => "",
     }
@@ -221,8 +227,9 @@ impl Picker {
             });
             rx
         });
-        let items = vec![
-            Fmt { id: "img:image".into(), name: "Image".into(), icon: icon("img:image"), about: about("img:image").into(), result: Ok(size.clone()), out: Some(Out::Clip(clip.id)), default_visible: true },
+        let gif = image.as_ref().is_some_and(|(p, ..)| p.extension().is_some_and(|e| e == "gif"));
+        let mut items = vec![
+            Fmt { id: "img:image".into(), name: if gif { "GIF".into() } else { "Image".into() }, icon: icon("img:image"), about: about("img:image").into(), result: Ok(size.clone()), out: Some(Out::Clip(clip.id)), default_visible: true },
             Fmt {
                 id: "img:ocr".into(),
                 name: "Text in image (OCR)".into(),
@@ -236,7 +243,10 @@ impl Picker {
                 default_visible: true,
             },
         ];
-        Picker { text: format!("Image  {size}"), clip: Some(clip.id), title: "Paste image as", items, sel: 0, show_hidden: false, open: true, image, reading, many: None, custom_sep: None, secret: false }
+        if gif && let Some((path, ..)) = &image {
+            items.insert(1, Fmt { id: "img:still".into(), name: "Still image".into(), icon: icon("img:still"), about: about("img:still").into(), result: Ok("First frame, as PNG".into()), out: Some(Out::Still(clip.id, path.clone())), default_visible: true });
+        }
+        Picker { text: format!("{}  {size}", if gif { "GIF" } else { "Image" }), clip: Some(clip.id), title: if gif { "Paste GIF as" } else { "Paste image as" }, items, sel: 0, show_hidden: false, open: true, image, reading, many: None, custom_sep: None, secret: false }
     }
 
     /// Visible formats in the saved order, and hidden ones apart (indexes into `items`).
@@ -380,35 +390,36 @@ impl Picker {
                 }
             });
             });
-            let show_image = order.get(sel).is_some_and(|&i| items[i].id == "img:image");
+            let still = order.get(sel).is_some_and(|&i| items[i].id == "img:still");
+            let show_image = still || order.get(sel).is_some_and(|&i| items[i].id == "img:image");
             let picture = if show_image {
                 self.image.as_ref().and_then(|(path, w, h)| {
                     let px = (ui.ctx.screen.width().max(ui.ctx.screen.height()) * ui.ctx.ppp) as u32;
                     let p = path.clone();
-                    let gif = path.extension().is_some_and(|e| e == "gif");
+                    let gif = !still && path.extension().is_some_and(|e| e == "gif");
                     let time = ui.ctx.time;
                     let got = images.get(&format!("full:{}:{gif}", path.display()), move || crate::thumbs::Source::File(p), px, gif).map(|i| (i.frame(time), i.animated()));
                     if got.is_some_and(|g| g.1) {
                         ui.ctx.request_repaint_at(time + 1.0 / 30.0);
                     }
-                    got.map(|g| (g.0, *w, *h))
+                    got.map(|g| (g.0, *w, *h, gif))
                 })
             } else {
                 None
             };
             ui.vertical(preview_w, |ui| {
                 let r = Rect::from_min_size(ui.next_pos(), vec2(preview_w, list_h));
-                if let Some((img, w, h)) = picture {
+                if let Some((img, w, h, gif)) = picture {
                     let dark = ui.ctx.theme.dark;
                     ui.painter().fill(r, Corner::Radius(14.0), if dark { Color::black(0.28) } else { Color::white(0.7) });
                     let area = r.shrink(12.0);
                     let s = (area.width() / w.max(1) as f32).min(area.height() / h.max(1) as f32).min(2.0);
                     let pr = Rect::from_center_size(area.center(), vec2(w as f32 * s, h as f32 * s));
-                    // Scroll over the picture to zoom.
-                    let wheel = if ui.ctx.input.pointer.is_some_and(|p| pr.contains(p)) { ui.ctx.input.scroll.y } else { 0.0 };
-                    let uv = style::zoom_uv(ui.ctx, Id::new(("picker-zoom", img)), pr, wheel);
+                    // Scroll over the picture to zoom; a GIF plays instead.
+                    let wheel = if !gif && ui.ctx.input.pointer.is_some_and(|p| pr.contains(p)) { ui.ctx.input.scroll.y } else { 0.0 };
+                    let uv = if gif { Rect::from_min_size(Vec2::ZERO, vec2(1.0, 1.0)) } else { style::zoom_uv(ui.ctx, Id::new(("picker-zoom", img)), pr, wheel) };
                     ui.painter().image(pr, Corner::Radius(8.0), img, uv, Color::WHITE);
-                    let hint = ui.layout_text("Scroll to zoom", &TextStyle::new(ui.ctx.theme.caption));
+                    let hint = ui.layout_text(if gif { "GIF, plays as pasted" } else { "Scroll to zoom" }, &TextStyle::new(ui.ctx.theme.caption));
                     let t = ui.surface.tertiary();
                     ui.painter().text(vec2(r.center().x - hint.size.x * 0.5, r.max.y - 10.0 - hint.size.y), &hint, t);
                     ui.alloc(vec2(preview_w, list_h));
@@ -465,6 +476,7 @@ impl Picker {
                 Out::Text(s) => Picked::Paste(s),
                 Out::Clip(id) => Picked::PasteClip(id),
                 Out::Ocr(id) => Picked::PasteOcr(id),
+                Out::Still(id, path) => Picked::PasteStill(id, path),
             });
         }
         None

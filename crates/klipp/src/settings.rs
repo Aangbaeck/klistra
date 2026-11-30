@@ -358,8 +358,8 @@ impl SettingsApp {
         });
         card(ui, "Size", |ui| {
             style::row(ui, "Text size", |ui| *c |= ui.add(Slider::new(&mut u.font_size, 11.0..=20.0).step(1.0).width(180.0)).changed());
-            style::row(ui, "Width", |ui| *c |= style::number(ui, "u.width", &mut u.width, 320.0..=1200.0, " pt"));
-            style::row(ui, "Height", |ui| *c |= style::number(ui, "u.height", &mut u.height, 360.0..=1400.0, " pt"));
+            style::row(ui, "Width", |ui| *c |= style::number(ui, "u.width", &mut u.width, 320.0..=3000.0, " pt"));
+            style::row(ui, "Height", |ui| *c |= style::number(ui, "u.height", &mut u.height, 360.0..=2400.0, " pt"));
             ui.caption("Size applies the next time the popup opens.");
         });
     }
