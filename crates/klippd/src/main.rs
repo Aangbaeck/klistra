@@ -104,6 +104,7 @@ impl Daemon {
                 source,
                 truncated: false,
                 ocr: None,
+                label: None,
                 secret: Some(why),
                 expires: Some(expires),
             });
@@ -233,7 +234,7 @@ impl Daemon {
 
     /// A GIF chosen in the GIF tab also goes into the history, as a GIF.
     fn keep_gif(&self, content: &Content) {
-        let Content::File { path, mime, .. } = content else { return };
+        let Content::File { path, mime, label, .. } = content else { return };
         if mime != "image/gif" {
             return;
         }
@@ -247,7 +248,7 @@ impl Daemon {
         let hash = klipp_core::clip::content_hash(&bytes);
         let mut g = self.inner.lock().unwrap();
         let cfg = g.cfg.history.clone();
-        if let Err(e) = g.store.add_image_file(&bytes, "gif", w, h, hash, Some("GIFs".into()), &cfg) {
+        if let Err(e) = g.store.add_image_file(&bytes, "gif", w, h, hash, Some("GIFs".into()), label.clone(), &cfg) {
             log::warn!("keeping the GIF: {e}");
         }
     }
@@ -269,7 +270,7 @@ impl Daemon {
                     }
                 }
             }
-            Content::File { path, mime, text } => {
+            Content::File { path, mime, text, .. } => {
                 let bytes = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
                 let mut v = vec![
                     Offer { mime: mime.clone(), data: Arc::new(bytes) },

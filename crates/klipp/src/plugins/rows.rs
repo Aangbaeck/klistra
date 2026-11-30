@@ -143,12 +143,24 @@ pub fn clip_row(ui: &mut Ui, cfg: &Config, images: &mut Images, data_dir: &std::
             let path = data_dir.join("images").join(file);
             let ppp = ui.ctx.ppp;
             let max_px = (box_h * 2.4 * ppp) as u32;
-            let key = format!("clip:{}", clip.id);
+            // GIFs move, in the row and in the preview.
+            let gif = file.ends_with(".gif");
+            let time = ui.ctx.time;
+            let key = format!("clip:{}:{gif}", clip.id);
             let thumbs = cfg.plugins.history.thumbnails;
-            let img = if thumbs { images.get(&key, || Source::File(path.clone()), max_px, false).map(|i| (i.frame(0.0), i.size)) } else { None };
+            let mut moving = false;
+            let img = if thumbs {
+                images.get(&key, || Source::File(path.clone()), max_px, gif).map(|i| {
+                    moving |= i.animated();
+                    (i.frame(time), i.size)
+                })
+            } else {
+                None
+            };
             let aspect = (*width as f32 / (*height).max(1) as f32).clamp(0.3, 4.0);
             let bw = (box_h * aspect).min(text_w * 0.6);
             let br = Rect::from_min_size(vec2(x, r.min.y + 8.0), vec2(bw, box_h));
+            let badge_l = gif.then(|| ui.layout_text("GIF", &TextStyle::new(ui.ctx.theme.caption - 2.0).weight(Weight::Bold)));
             let mut p = ui.painter();
             match img {
                 Some((id, _)) => p.image(br, Corner::Radius(8.0), id, rect(0.0, 0.0, 1.0, 1.0), Color::WHITE),
@@ -157,13 +169,39 @@ pub fn clip_row(ui: &mut Ui, cfg: &Config, images: &mut Images, data_dir: &std::
                     p.icon(br.center(), 18.0, Icon::Photo, sec);
                 }
             }
+            if let Some(l) = &badge_l {
+                // A small badge, so a kept GIF reads as one.
+                let badge = Rect::from_min_size(vec2(br.min.x + 6.0, br.max.y - 6.0 - l.size.y - 4.0), vec2(l.size.x + 10.0, l.size.y + 4.0));
+                p.fill(badge, Corner::Capsule, Color::black(0.55));
+                p.text(vec2(badge.min.x + 5.0, badge.min.y + 2.0), l, Color::WHITE);
+            }
             drop(p);
-            // Beside the picture: the text found in it, if any, and the meta line.
+            if moving {
+                ui.ctx.request_repaint_at(time + 1.0 / 30.0);
+            }
+            // Beside the picture: the words that found it (italic: they are
+            // not part of the clip), the text found in it, and the meta line.
+            let mut text_y = r.min.y + 10.0;
+            if let Some(lb) = clip.label.as_deref().filter(|l| !l.is_empty()) {
+                let chars = ((r.max.x - right - br.max.x - 34.0) / (ui.ctx.theme.caption * 0.55)).max(6.0) as usize;
+                let l = ui.layout_text(&style::clamp_text(lb, 2, chars), &TextStyle::new(ui.ctx.theme.caption + 1.0).italic());
+                let sec = ui.surface.secondary();
+                let at = vec2(br.max.x + 12.0, text_y);
+                ui.painter().icon(at + vec2(7.0, l.size.y.min(20.0) * 0.5), 13.0, Icon::Search, tert);
+                ui.painter().text(at + vec2(20.0, 0.0), &l, sec);
+                let tip_r = Rect::from_min_size(at, vec2(l.size.x + 20.0, l.size.y));
+                let tid = id.with("label-tip");
+                let t = ui.interact(tid, tip_r, Sense::Hover);
+                if t.hovered {
+                    tooltip(ui.ctx, tid, tip_r, "What you searched for in the GIFs tab. It finds the GIF here, but is not pasted.");
+                }
+                text_y += l.size.y + 4.0;
+            }
             if let Some(o) = clip.ocr.as_deref().filter(|o| !o.is_empty()) {
                 let chars = ((r.max.x - right - br.max.x - 12.0) / (ui.ctx.theme.caption * 0.55)).max(6.0) as usize;
                 let lo = ui.layout_text(&style::clamp_text(o, 3, chars), &TextStyle::new(ui.ctx.theme.caption));
                 let sec = ui.surface.secondary();
-                ui.painter().text(vec2(br.max.x + 12.0, r.min.y + 10.0), &lo, sec);
+                ui.painter().text(vec2(br.max.x + 12.0, text_y), &lo, sec);
             }
             if let Some(m) = &meta {
                 ui.painter().text(vec2(br.max.x + 12.0, r.max.y - 8.0 - m.size.y), m, tert);
@@ -184,7 +222,12 @@ pub fn clip_row(ui: &mut Ui, cfg: &Config, images: &mut Images, data_dir: &std::
                 } else {
                     let screen = ui.ctx.screen;
                     let full_px = (screen.width().max(screen.height()) * ui.ctx.ppp) as u32;
-                    let full = images.get(&format!("full:{}", clip.id), || Source::File(path), full_px, false).map(|i| i.frame(0.0));
+                    let full = images.get(&format!("full:{}:{gif}", clip.id), || Source::File(path), full_px, gif).map(|i| {
+                        if i.animated() {
+                            ui.ctx.request_repaint_at(time + 1.0 / 30.0);
+                        }
+                        i.frame(time)
+                    });
                     preview(ui.ctx, full.or(img.map(|i| i.0)), *width, *height, *bytes, clip.id);
                 }
             } else {

@@ -385,7 +385,13 @@ impl Picker {
                 self.image.as_ref().and_then(|(path, w, h)| {
                     let px = (ui.ctx.screen.width().max(ui.ctx.screen.height()) * ui.ctx.ppp) as u32;
                     let p = path.clone();
-                    images.get(&format!("full:{}", path.display()), move || crate::thumbs::Source::File(p), px, false).map(|i| (i.frame(0.0), *w, *h))
+                    let gif = path.extension().is_some_and(|e| e == "gif");
+                    let time = ui.ctx.time;
+                    let got = images.get(&format!("full:{}:{gif}", path.display()), move || crate::thumbs::Source::File(p), px, gif).map(|i| (i.frame(time), i.animated()));
+                    if got.is_some_and(|g| g.1) {
+                        ui.ctx.request_repaint_at(time + 1.0 / 30.0);
+                    }
+                    got.map(|g| (g.0, *w, *h))
                 })
             } else {
                 None

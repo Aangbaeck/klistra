@@ -22,7 +22,8 @@ pub struct Gifs {
     loading: Option<Receiver<(String, bool, Result<Page, String>)>>,
     error: Option<String>,
     started: bool,
-    downloading: Option<Receiver<Result<(std::path::PathBuf, String), String>>>,
+    /// The file, its link and the words that found it.
+    downloading: Option<Receiver<Result<(std::path::PathBuf, String, String), String>>>,
 }
 
 impl Gifs {
@@ -48,12 +49,15 @@ impl Gifs {
 
     fn paste(&mut self, cx: &mut Cx, i: usize, waker: Option<rust_glass::app::Waker>) {
         let g = self.gifs[i].clone();
+        // What was searched finds the GIF again in the history; trending ones
+        // keep their title.
+        let label = if self.query.trim().is_empty() { g.title.clone() } else { self.query.trim().to_string() };
         match cx.cfg.plugins.gifs.paste_as {
             GifPaste::Url => cx.paste_text(g.full, 0),
             GifPaste::File => {
                 let (tx, rx) = channel();
                 std::thread::spawn(move || {
-                    let _ = tx.send(thumbs::fetch(&g.full).map(|p| (p, g.full.clone())));
+                    let _ = tx.send(thumbs::fetch(&g.full).map(|p| (p, g.full.clone(), label)));
                     if let Some(w) = waker {
                         w.wake();
                     }
@@ -118,8 +122,8 @@ impl Plugin for Gifs {
         {
             self.downloading = None;
             match r {
-                Ok((path, url)) => cx.actions.push(Action::Paste {
-                    content: Content::File { path: path.to_string_lossy().into_owned(), mime: "image/gif".into(), text: Some(url) },
+                Ok((path, url, label)) => cx.actions.push(Action::Paste {
+                    content: Content::File { path: path.to_string_lossy().into_owned(), mime: "image/gif".into(), text: Some(url), label: Some(label) },
                     clip: None,
                     paste: true,
                     cursor_back: 0,

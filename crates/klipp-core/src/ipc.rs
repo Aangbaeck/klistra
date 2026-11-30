@@ -79,8 +79,16 @@ pub enum Content {
     /// An image clip from the history, by id.
     Clip { id: u64 },
     /// A file to offer with its MIME type, plus optional text for apps that
-    /// do not take the file (used for GIFs: the file and its link).
-    File { path: String, mime: String, #[serde(default)] text: Option<String> },
+    /// do not take the file (used for GIFs: the file and its link). `label`:
+    /// words kept with the clip to find it again (the GIF search), never pasted.
+    File {
+        path: String,
+        mime: String,
+        #[serde(default)]
+        text: Option<String>,
+        #[serde(default)]
+        label: Option<String>,
+    },
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]

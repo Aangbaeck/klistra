@@ -912,6 +912,7 @@ pub fn capture(dir: &std::path::Path, dark: bool) -> Result<(), String> {
         source: Some(src.into()),
         truncated: false,
         ocr: None,
+        label: None,
         secret: None,
         expires: None,
     };
@@ -921,11 +922,28 @@ pub fn capture(dir: &std::path::Path, dark: bool) -> Result<(), String> {
     let data_dir = dir.join("data");
     std::fs::create_dir_all(data_dir.join("images")).map_err(|e| e.to_string())?;
     std::fs::copy(&sample_png, data_dir.join("images/sample.png")).map_err(|e| e.to_string())?;
+    // An animated GIF: a dot going round.
+    {
+        let f = std::fs::File::create(data_dir.join("images/sample.gif")).map_err(|e| e.to_string())?;
+        let mut enc = image::codecs::gif::GifEncoder::new(f);
+        enc.set_repeat(image::codecs::gif::Repeat::Infinite).map_err(|e| e.to_string())?;
+        let frames = (0..8).map(|k| {
+            let a = k as f32 / 8.0 * std::f32::consts::TAU;
+            let (cx, cy) = (80.0 + 40.0 * a.cos(), 60.0 + 35.0 * a.sin());
+            let img = image::RgbaImage::from_fn(160, 120, |x, y| {
+                let d = ((x as f32 - cx).powi(2) + (y as f32 - cy).powi(2)).sqrt();
+                if d < 16.0 { image::Rgba([255, 200, 40, 255]) } else { image::Rgba([60, 40, (100 + y) as u8, 255]) }
+            });
+            image::Frame::from_parts(img, 0, 0, image::Delay::from_numer_denom_ms(90, 1))
+        });
+        enc.encode_frames(frames).map_err(|e| e.to_string())?;
+    }
     let clips = vec![
         text(9, "Meeting moved to Thursday 14:00, room Älvsjö", "org.kde.kmail2", 40, true),
         text(8, "https://github.com/MasterKPG/rust-glass", "firefox", 90, false),
-        Clip { id: 7, data: ClipData::Image { file: "sample.png".into(), width: 320, height: 200, bytes: 1000 }, hash: 7, created: now - 300_000, last_used: now - 300_000, uses: 0, pinned: false, pin_order: 0, source: Some("spectacle".into()), truncated: false, ocr: Some("Quarterly report draft, invoice 4711 due Thursday".into()), secret: None, expires: None },
-        Clip { id: 1 << 60, data: ClipData::Text { text: "ghp_aBcDeFgHiJkLmNoPqRsTuVwXyZ0123456789".into() }, hash: 11, created: now - 20_000, last_used: now - 20_000, uses: 0, pinned: false, pin_order: 0, source: Some("firefox".into()), truncated: false, ocr: None, secret: Some("GitHub token".into()), expires: Some(now + 9 * 60_000) },
+        Clip { id: 7, data: ClipData::Image { file: "sample.png".into(), width: 320, height: 200, bytes: 1000 }, hash: 7, created: now - 300_000, last_used: now - 300_000, uses: 0, pinned: false, pin_order: 0, source: Some("spectacle".into()), truncated: false, ocr: Some("Quarterly report draft, invoice 4711 due Thursday".into()), label: None, secret: None, expires: None },
+        Clip { id: 10, data: ClipData::Image { file: "sample.gif".into(), width: 160, height: 120, bytes: 9000 }, hash: 10, created: now - 400_000, last_used: now - 400_000, uses: 0, pinned: false, pin_order: 0, source: Some("GIFs".into()), truncated: false, ocr: None, label: Some("dancing cat".into()), secret: None, expires: None },
+        Clip { id: 1 << 60, data: ClipData::Text { text: "ghp_aBcDeFgHiJkLmNoPqRsTuVwXyZ0123456789".into() }, hash: 11, created: now - 20_000, last_used: now - 20_000, uses: 0, pinned: false, pin_order: 0, source: Some("firefox".into()), truncated: false, ocr: None, label: None, secret: Some("GitHub token".into()), expires: Some(now + 9 * 60_000) },
         text(6, "fn main() {\n    println!(\"Hello, världen\");\n}", "code", 600, false),
         text(5, "hello world", "konsole", 4000, false),
         text(4, "Björn Ångbäck\nStorgatan 1\n123 45 Stockholm", "thunderbird", 9000, true),
@@ -975,6 +993,7 @@ pub fn capture(dir: &std::path::Path, dark: bool) -> Result<(), String> {
     let shift = Modifiers { shift: true, ..Default::default() };
     shot("history", &none, &[key(Key::Down)])?;
     shot("search", &none, &[vec![Event::Text("wor".into())]])?;
+    shot("search-gif", &none, &[vec![Event::Text("cat".into())]])?;
     shot("formats", &none, &[key(Key::Down), key(Key::Down), key(Key::Down), key(Key::Down), vec![Event::Modifiers(shift)], key(Key::Enter), vec![Event::Modifiers(Modifiers::default())]])?;
     shot("formats-moved", &none, &[key(Key::Down), key(Key::Down), key(Key::Down), key(Key::Down), vec![Event::Modifiers(shift)], key(Key::Enter), vec![Event::Modifiers(Modifiers::default())], vec![], key(Key::Down), key(Key::Down), key(Key::Down)])?;
     let pick = vec![vec![Event::Modifiers(shift)], key(Key::Down), key(Key::Down), key(Key::Down), vec![Event::Modifiers(Modifiers::default())]];

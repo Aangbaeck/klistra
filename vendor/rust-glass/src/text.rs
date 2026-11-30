@@ -50,13 +50,15 @@ pub struct TextStyle {
     pub mono: bool,
     /// Use the color emoji font first. (klipp fork)
     pub emoji: bool,
+    /// Italic face of the family. (klipp fork)
+    pub italic: bool,
     pub wrap: Option<f32>,
     pub align: TextAlign,
 }
 
 impl TextStyle {
     pub fn new(size: f32) -> Self {
-        Self { size, weight: Weight::Regular, mono: false, emoji: false, wrap: None, align: TextAlign::Left }
+        Self { size, weight: Weight::Regular, mono: false, emoji: false, italic: false, wrap: None, align: TextAlign::Left }
     }
     pub fn weight(mut self, w: Weight) -> Self {
         self.weight = w;
@@ -66,6 +68,12 @@ impl TextStyle {
     /// monochrome glyphs of the interface font. (klipp fork)
     pub fn emoji(mut self) -> Self {
         self.emoji = true;
+        self
+    }
+    /// Italic, for text that is about something rather than part of it.
+    /// (klipp fork)
+    pub fn italic(mut self) -> Self {
+        self.italic = true;
         self
     }
     pub fn mono(mut self) -> Self {
@@ -309,6 +317,7 @@ impl TextEngine {
         st.weight.hash(&mut h);
         st.mono.hash(&mut h);
         st.emoji.hash(&mut h);
+        st.italic.hash(&mut h);
         st.wrap.map(f32::to_bits).hash(&mut h);
         st.align.hash(&mut h);
         let key = h.finish();
@@ -332,7 +341,10 @@ impl TextEngine {
         } else {
             self.sans.clone()
         };
-        let attrs = Attrs::new().family(Family::Name(&family)).weight(CtWeight(st.weight.value()));
+        let mut attrs = Attrs::new().family(Family::Name(&family)).weight(CtWeight(st.weight.value()));
+        if st.italic {
+            attrs = attrs.style(cosmic_text::Style::Italic);
+        }
         let align = match st.align {
             TextAlign::Left => None,
             TextAlign::Center => Some(CtAlign::Center),

@@ -40,6 +40,10 @@ pub struct Clip {
     /// Text read from an image clip by OCR.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ocr: Option<String>,
+    /// Words that find the clip but are not part of it, such as the search
+    /// that found a GIF in the GIFs tab. Never pasted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
     /// Why this clip looks like a secret (such as "GitHub token"). Secrets are
     /// kept only in the daemon's memory, never on disk, until `expires`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -96,7 +100,10 @@ impl Clip {
     pub fn search_text(&self) -> String {
         match &self.data {
             ClipData::Text { text } => text.clone(),
-            ClipData::Image { width, height, .. } => format!("image bild {width}x{height} {}", self.ocr.as_deref().unwrap_or("")),
+            ClipData::Image { width, height, file, .. } => {
+                let gif = if file.ends_with(".gif") { "gif " } else { "" };
+                format!("image bild {gif}{width}x{height} {} {}", self.ocr.as_deref().unwrap_or(""), self.label.as_deref().unwrap_or(""))
+            }
         }
     }
 }

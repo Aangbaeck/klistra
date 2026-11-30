@@ -23,7 +23,7 @@ use crate::config;
 /// Characters of text carried in lists and search results.
 pub const PREVIEW_CHARS: usize = 600;
 
-const COLS: &str = "id, kind, text, file, width, height, bytes, hash, created, last_used, uses, pinned, pin_order, source, ocr";
+const COLS: &str = "id, kind, text, file, width, height, bytes, hash, created, last_used, uses, pinned, pin_order, source, ocr, label";
 
 pub struct Store {
     dir: PathBuf,
@@ -75,7 +75,8 @@ fn row(r: &Row, preview: bool) -> rusqlite::Result<Clip> {
         pin_order: r.get(12)?,
         source: r.get(13)?,
         ocr: r.get(14)?,
-        truncated: if preview { r.get::<_, Option<i64>>(15)?.unwrap_or(0) != 0 } else { false },
+        label: r.get(15)?,
+        truncated: if preview { r.get::<_, Option<i64>>(16)?.unwrap_or(0) != 0 } else { false },
         secret: None,
         expires: None,
     })
@@ -84,7 +85,7 @@ fn row(r: &Row, preview: bool) -> rusqlite::Result<Clip> {
 /// `COLS` with the text cut to a preview, plus the "was cut" flag.
 fn preview_cols(p: &str) -> String {
     format!(
-        "{p}id, {p}kind, substr({p}text, 1, {n}), {p}file, {p}width, {p}height, {p}bytes, {p}hash, {p}created, {p}last_used, {p}uses, {p}pinned, {p}pin_order, {p}source, substr({p}ocr, 1, {n}), length({p}text) > {n}",
+        "{p}id, {p}kind, substr({p}text, 1, {n}), {p}file, {p}width, {p}height, {p}bytes, {p}hash, {p}created, {p}last_used, {p}uses, {p}pinned, {p}pin_order, {p}source, substr({p}ocr, 1, {n}), {p}label, length({p}text) > {n}",
         n = PREVIEW_CHARS
     )
 }
@@ -158,23 +159,41 @@ impl Store {
                 pinned INTEGER NOT NULL DEFAULT 0,
                 pin_order INTEGER NOT NULL DEFAULT 0,
                 source TEXT,
-                ocr TEXT
+                ocr TEXT,
+                label TEXT
             );
             CREATE INDEX IF NOT EXISTS clips_hash ON clips(hash);
             CREATE INDEX IF NOT EXISTS clips_order ON clips(pinned, last_used);
             CREATE INDEX IF NOT EXISTS clips_used ON clips(last_used);
-            CREATE VIRTUAL TABLE IF NOT EXISTS clips_fts USING fts5(
-                text, ocr, source, content='clips', content_rowid='id', tokenize='trigram'
-            );
-            CREATE TRIGGER IF NOT EXISTS clips_ai AFTER INSERT ON clips BEGIN
-                INSERT INTO clips_fts(rowid, text, ocr, source) VALUES (new.id, new.text, new.ocr, new.source);
+            ",
+        )?;
+        // Databases from before labels: add the column, and build the index
+        // again with it.
+        let has_label = self.db.prepare("SELECT label FROM clips LIMIT 0").is_ok();
+        if !has_label {
+            self.db.execute_batch("ALTER TABLE clips ADD COLUMN label TEXT;")?;
+        }
+        let fts_has_label = self.db.prepare("SELECT label FROM clips_fts LIMIT 0").is_ok();
+        if !fts_has_label {
+            self.db.execute_batch(
+                "DROP TRIGGER IF EXISTS clips_ai; DROP TRIGGER IF EXISTS clips_ad; DROP TRIGGER IF EXISTS clips_au;
+                DROP TABLE IF EXISTS clips_fts;
+                CREATE VIRTUAL TABLE clips_fts USING fts5(
+                    text, ocr, source, label, content='clips', content_rowid='id', tokenize='trigram'
+                );
+                INSERT INTO clips_fts(clips_fts) VALUES ('rebuild');",
+            )?;
+        }
+        self.db.execute_batch(
+            "CREATE TRIGGER IF NOT EXISTS clips_ai AFTER INSERT ON clips BEGIN
+                INSERT INTO clips_fts(rowid, text, ocr, source, label) VALUES (new.id, new.text, new.ocr, new.source, new.label);
             END;
             CREATE TRIGGER IF NOT EXISTS clips_ad AFTER DELETE ON clips BEGIN
-                INSERT INTO clips_fts(clips_fts, rowid, text, ocr, source) VALUES ('delete', old.id, old.text, old.ocr, old.source);
+                INSERT INTO clips_fts(clips_fts, rowid, text, ocr, source, label) VALUES ('delete', old.id, old.text, old.ocr, old.source, old.label);
             END;
-            CREATE TRIGGER IF NOT EXISTS clips_au AFTER UPDATE OF text, ocr, source ON clips BEGIN
-                INSERT INTO clips_fts(clips_fts, rowid, text, ocr, source) VALUES ('delete', old.id, old.text, old.ocr, old.source);
-                INSERT INTO clips_fts(rowid, text, ocr, source) VALUES (new.id, new.text, new.ocr, new.source);
+            CREATE TRIGGER IF NOT EXISTS clips_au AFTER UPDATE OF text, ocr, source, label ON clips BEGIN
+                INSERT INTO clips_fts(clips_fts, rowid, text, ocr, source, label) VALUES ('delete', old.id, old.text, old.ocr, old.source, old.label);
+                INSERT INTO clips_fts(rowid, text, ocr, source, label) VALUES (new.id, new.text, new.ocr, new.source, new.label);
             END;",
         )
     }
@@ -202,7 +221,7 @@ impl Store {
             ClipData::Text { text } => ("text", Some(text.as_str()), None, 0, 0, text.len()),
             ClipData::Image { file, width, height, bytes } => ("image", None, Some(file.as_str()), *width, *height, *bytes),
         };
-        self.db.prepare_cached(&format!("INSERT INTO clips ({COLS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)"))?.execute(params![
+        self.db.prepare_cached(&format!("INSERT INTO clips ({COLS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)"))?.execute(params![
             c.id as i64,
             kind,
             text,
@@ -217,7 +236,8 @@ impl Store {
             c.pinned as i64,
             c.pin_order,
             c.source,
-            c.ocr
+            c.ocr,
+            c.label
         ])?;
         Ok(())
     }
@@ -313,7 +333,7 @@ impl Store {
             sql.push_str(" WHERE 1");
         }
         for w in &short {
-            sql.push_str(" AND (lower(coalesce(c.text, '') || ' ' || coalesce(c.ocr, '') || ' ' || coalesce(c.source, '')) LIKE ? ESCAPE '\\')");
+            sql.push_str(" AND (lower(coalesce(c.text, '') || ' ' || coalesce(c.ocr, '') || ' ' || coalesce(c.source, '') || ' ' || coalesce(c.label, '')) LIKE ? ESCAPE '\\')");
             let esc = w.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_");
             args.push(format!("%{esc}%"));
         }
@@ -361,13 +381,20 @@ impl Store {
 
     /// Saves encoded PNG bytes. `hash` folds the same image copied twice into one clip.
     pub fn add_image(&mut self, png: &[u8], width: u32, height: u32, hash: u64, source: Option<String>, cfg: &config::History) -> std::io::Result<Added> {
-        self.add_image_file(png, "png", width, height, hash, source, cfg)
+        self.add_image_file(png, "png", width, height, hash, source, None, cfg)
     }
 
     /// An image kept in its own format (a GIF stays animated), named by `ext`.
     #[allow(clippy::too_many_arguments)]
-    pub fn add_image_file(&mut self, bytes: &[u8], ext: &str, width: u32, height: u32, hash: u64, source: Option<String>, cfg: &config::History) -> std::io::Result<Added> {
+    /// `label`: words that find the clip without being part of it; on a clip
+    /// already there, new words are added to its label.
+    #[allow(clippy::too_many_arguments)]
+    pub fn add_image_file(&mut self, bytes: &[u8], ext: &str, width: u32, height: u32, hash: u64, source: Option<String>, label: Option<String>, cfg: &config::History) -> std::io::Result<Added> {
+        let label = label.map(|l| l.trim().to_string()).filter(|l| !l.is_empty());
         if let Some(id) = self.find(hash, None) {
+            if let Some(l) = &label {
+                self.add_label(id, l);
+            }
             self.touch(id);
             return Ok(Added::Existing(id));
         }
@@ -376,7 +403,23 @@ impl Store {
         let tmp = path.with_extension("tmp");
         write_private(&tmp, bytes)?;
         fs::rename(&tmp, &path)?;
-        Ok(self.add(ClipData::Image { file, width, height, bytes: bytes.len() }, hash, source, cfg))
+        let added = self.add(ClipData::Image { file, width, height, bytes: bytes.len() }, hash, source, cfg);
+        if let (Added::New(id), Some(l)) = (&added, &label) {
+            self.add_label(*id, l);
+        }
+        Ok(added)
+    }
+
+    /// Adds words to a clip's label, unless they are there already.
+    fn add_label(&mut self, id: u64, words: &str) {
+        let old: Option<String> = self.db.query_row("SELECT label FROM clips WHERE id = ?1", [id as i64], |r| r.get(0)).optional().ok().flatten().flatten();
+        let new = match old {
+            Some(o) if o.to_lowercase().split(" · ").any(|p| p == words.to_lowercase()) => return,
+            Some(o) if !o.is_empty() => format!("{o} · {words}"),
+            _ => words.to_string(),
+        };
+        let _ = self.db.execute("UPDATE clips SET label = ?1 WHERE id = ?2", params![new, id as i64]);
+        self.reload_cache();
     }
 
     /// Id of a clip with this hash (and text, when given).
@@ -401,7 +444,7 @@ impl Store {
         let id = self.next_id;
         self.next_id += 1;
         self.unpinned += 1;
-        let clip = Clip { id: id as u64, data, hash, created: now, last_used: now, uses: 0, pinned: false, pin_order: 0, source, truncated: false, ocr: None, secret: None, expires: None };
+        let clip = Clip { id: id as u64, data, hash, created: now, last_used: now, uses: 0, pinned: false, pin_order: 0, source, truncated: false, ocr: None, label: None, secret: None, expires: None };
         if let Err(e) = self.insert(&clip) {
             log::error!("saving a clip: {e}");
             return Added::New(clip.id);
@@ -647,6 +690,23 @@ mod tests {
         assert!(dir.join("history.json.migrated").exists());
         let _ = fs::remove_dir_all(&dir);
     }
+    #[test]
+    fn labels_find_gifs() {
+        let dir = tmp();
+        let mut s = Store::open(&dir);
+        let cfg = config::History::default();
+        let Added::New(id) = s.add_image_file(b"GIF89a fake", "gif", 4, 4, 77, Some("GIFs".into()), Some("dancing cat".into()), &cfg).unwrap() else { panic!() };
+        assert_eq!(s.get(id).unwrap().label.as_deref(), Some("dancing cat"));
+        assert_eq!(s.search("dancing", 10, false).first().map(|c| c.id), Some(id));
+        // The same GIF found by another search keeps both.
+        let again = s.add_image_file(b"GIF89a fake", "gif", 4, 4, 77, Some("GIFs".into()), Some("happy".into()), &cfg).unwrap();
+        assert_eq!(again, Added::Existing(id));
+        assert_eq!(s.get(id).unwrap().label.as_deref(), Some("dancing cat · happy"));
+        assert_eq!(s.search("happy", 10, false).first().map(|c| c.id), Some(id));
+        // Short words go through LIKE.
+        assert_eq!(s.search("ca", 10, false).first().map(|c| c.id), Some(id));
+        let _ = fs::remove_dir_all(&dir);
+    }
 }
 
 #[cfg(test)]
@@ -694,5 +754,20 @@ mod bench {
             println!("{n:>7} clips  list newest {l}        {:>8.2} ms   (insert {:.1} s, {} MB on disk)", t.elapsed().as_secs_f64() * 1000.0, insert.as_secs_f64(), size / 1_000_000);
             let _ = fs::remove_dir_all(&dir);
         }
+    }
+}
+
+#[cfg(test)]
+mod migrate_probe {
+    /// Opens a copy of a real history (KLIPP_DB_DIR) with this version.
+    #[test]
+    #[ignore]
+    fn opens_a_real_copy() {
+        let dir = std::path::PathBuf::from(std::env::var("KLIPP_DB_DIR").unwrap());
+        let s = super::Store::open(&dir);
+        println!("clips: {}", s.len());
+        println!("search 'the': {}", s.search("the", 50, false).len());
+        let has = s.db.prepare("SELECT label FROM clips_fts LIMIT 0").is_ok();
+        println!("fts has label: {has}");
     }
 }
