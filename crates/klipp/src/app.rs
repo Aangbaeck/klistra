@@ -1198,6 +1198,7 @@ pub fn capture(dir: &std::path::Path, dark: bool) -> Result<(), String> {
     shot("onboarding-ocr", &|a| {
         a.page = Page::Onboarding;
         a.onboarding.step = 2;
+        a.cfg.onboarded = false;
         a.status.ocr_languages = vec!["eng".into()];
     }, &[])?;
     Ok(())

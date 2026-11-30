@@ -58,6 +58,8 @@ struct Fields {
     app_search: String,
     /// Settings before the last reset, and when it happened, for Undo.
     undo: Option<(Config, f64)>,
+    /// OCR language data being installed.
+    langs: crate::ocr_langs::Installer,
 }
 
 pub struct SettingsApp {
@@ -590,37 +592,27 @@ impl SettingsApp {
         let o = &mut self.cfg.ocr;
         let installed = self.status.ocr_languages.clone();
         let ocr_status = self.status.ocr.clone();
+        let langs = &mut self.fields.langs;
+        let mut restart = false;
         card(ui, "Text in images (OCR)", |ui| {
             toggle(ui, "Read text in copied images", &mut o.enabled, c);
             ui.caption("The text is searchable and can be pasted. Tesseract runs in the background at low priority.");
-            if installed.is_empty() {
-                match crate::onboarding::tesseract_install() {
-                    Some(cmd) => ui.caption(&format!("Tesseract is not installed: sudo {}", cmd.join(" "))),
-                    None => ui.caption("Tesseract is not installed: install the tesseract package."),
-                };
-            } else {
-                ui.strong("Languages");
-                ui.horizontal(|ui| {
-                    for lang in &installed {
-                        let mut on = o.languages.contains(lang);
-                        if ui.checkbox(&mut on, lang).changed() {
-                            o.languages.retain(|l| l != lang);
-                            if on {
-                                o.languages.push(lang.clone());
-                            }
-                            *c = true;
-                        }
-                    }
-                });
-                let missing: Vec<&str> = crate::onboarding::tesseract_langs().into_iter().filter(|l| !installed.iter().any(|i| i == l)).collect();
-                match crate::onboarding::tesseract_install_langs(&missing, false).filter(|_| !missing.is_empty()) {
-                    Some(cmd) => ui.caption(&format!("For {} text (letters such as å, ä, ö): sudo {}", missing.iter().map(|l| crate::onboarding::language_name(l)).collect::<Vec<_>>().join(" and "), cmd.join(" "))),
-                    None => ui.caption("More languages come as packages, for example tesseract-ocr-swe (Debian, Ubuntu) or tesseract-langpack-swe (Fedora)."),
-                };
+            ui.strong("Languages");
+            ui.caption("Text is read in the chosen languages. Letters such as å, ä, ö and ü are only read with their language.");
+            let (changed, installed_now) = crate::ocr_langs::chooser(ui, o, &installed, langs, true);
+            *c |= changed;
+            if installed_now {
+                restart = true;
             }
             style::row(ui, "Largest image for OCR", |ui| *c |= style::number(ui, "o.max_megapixels", &mut o.max_megapixels, 1.0..=200.0, " MP"));
             ui.caption(&format!("Status: {ocr_status}"));
         });
+        // New language data: the daemon looks again at what is installed.
+        if restart && !self.offline {
+            self.save();
+            let _ = ipc::send(&Request::Reload);
+            self.status = status();
+        }
         let rule_ids: Vec<(String, String)> = self.cfg.rules.iter().filter(|r| r.enabled).map(|r| (r.id(), r.name.clone())).collect();
         let fmt = &mut self.cfg.formats;
         card(ui, "Paste formats", |ui| {
