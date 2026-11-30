@@ -334,6 +334,23 @@ impl KlippApp {
         true
     }
 
+    /// While the format list is open the window is widened for its preview;
+    /// back to the user's size when it closes.
+    fn widen(&mut self, ctx: &mut Context) {
+        if self.offline {
+            return;
+        }
+        let wide = self.picker.as_ref().is_some_and(|p| p.open);
+        let s = ctx.screen;
+        let want = if wide { self.cfg.ui.width.max(780.0) } else { self.cfg.ui.width };
+        if wide != self.widened && (want - s.width()).abs() > 0.5 {
+            ctx.host.push(HostCmd::Resize(want, self.cfg.ui.height));
+            self.asked_size = Some(((want, self.cfg.ui.height), ctx.time));
+            ctx.request_repaint();
+        }
+        self.widened = wide;
+    }
+
     /// Deletes clips without asking, and forgets the picked ones.
     fn delete_now(&mut self, ids: &[u64]) {
         for &id in ids {
@@ -775,14 +792,7 @@ impl App for KlippApp {
         // While the format list is open the window is widened for its
         // preview; back to the user's size when it closes.
         let wide = self.picker.as_ref().is_some_and(|p| p.open);
-        if !self.offline {
-            let want = if wide { self.cfg.ui.width.max(780.0) } else { self.cfg.ui.width };
-            if wide != self.widened && (want - s.width()).abs() > 0.5 {
-                ctx.host.push(HostCmd::Resize(want, self.cfg.ui.height));
-                self.asked_size = Some(((want, self.cfg.ui.height), ctx.time));
-            }
-            self.widened = wide;
-        }
+        self.widen(ctx);
         // The popup can be resized; it remembers its size.
         if !self.offline && !wide && !self.resizing_itself(s, ctx.time) && ((s.width() - self.cfg.ui.width).abs() > 0.5 || (s.height() - self.cfg.ui.height).abs() > 0.5) {
             self.cfg.ui.width = s.width().round();
@@ -854,7 +864,10 @@ impl App for KlippApp {
                 if let Some(p) = &mut self.picker {
                     let paste = !nav.copy_only;
                     let images = self.images.as_mut().expect("images");
-                    match p.show(ctx, nav, &mut self.cfg, &mut self.dirty, images) {
+                    // A list on its way out takes no keys: a quick Shift+Enter
+                    // after Esc opens a new list, it must not pick from this one.
+                    let keys = if p.open { nav } else { Nav::default() };
+                    match p.show(ctx, keys, &mut self.cfg, &mut self.dirty, images) {
                         Some(Picked::Paste(text)) => {
                             let clip = p.clip;
                             self.actions.push(Action::Paste { content: Content::Text { text }, clip, paste, cursor_back: 0 });
@@ -952,6 +965,8 @@ impl App for KlippApp {
 
         self.footer(ctx, footer);
         self.handle_actions(ctx);
+        // A list opened just now widens the window in this frame already.
+        self.widen(ctx);
 
         // Save settings shortly after the last change.
         let now = ctx.time;
@@ -1095,6 +1110,18 @@ pub fn capture(dir: &std::path::Path, dark: bool) -> Result<(), String> {
     shot("search-gif", &none, &[vec![Event::Text("cat".into())]])?;
     // The Paste as list of that GIF: the GIF, or its first frame as a still.
     shot("gif-formats", &none, &[vec![Event::Text("cat".into())], vec![], vec![], vec![Event::Modifiers(shift)], key(Key::Enter), vec![Event::Modifiers(Modifiers::default())], vec![], key(Key::Down)])?;
+    // Shift+Enter, Esc, quickly three times over: the list opens again each
+    // time (a list still fading out once took the Shift+Enter and pasted).
+    let mut again = Vec::new();
+    for k in 0..3 {
+        again.extend([vec![Event::Modifiers(shift)], key(Key::Enter), vec![Event::Modifiers(Modifiers::default())]]);
+        again.extend((0..if k < 2 { 4 } else { 30 }).map(|_| Vec::new()));
+        if k < 2 {
+            again.push(key(Key::Escape));
+            again.extend((0..3).map(|_| Vec::new()));
+        }
+    }
+    shot("formats-again", &none, &again)?;
     shot("formats", &none, &[key(Key::Down), key(Key::Down), key(Key::Down), key(Key::Down), vec![Event::Modifiers(shift)], key(Key::Enter), vec![Event::Modifiers(Modifiers::default())]])?;
     shot("formats-moved", &none, &[key(Key::Down), key(Key::Down), key(Key::Down), key(Key::Down), vec![Event::Modifiers(shift)], key(Key::Enter), vec![Event::Modifiers(Modifiers::default())], vec![], key(Key::Down), key(Key::Down), key(Key::Down)])?;
     let pick = vec![vec![Event::Modifiers(shift)], key(Key::Down), key(Key::Down), key(Key::Down), vec![Event::Modifiers(Modifiers::default())]];

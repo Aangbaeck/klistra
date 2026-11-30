@@ -307,7 +307,9 @@ impl Picker {
         }
         let n = order.len();
         crate::plugins::move_selection(&mut self.sel, n, &nav, 8, 1);
-        let mut pick = (nav.enter || nav.formats).then_some(self.sel).filter(|_| n > 0);
+        // A list fading out after Esc picks nothing, by key or by click.
+        let was_open = self.open;
+        let mut pick = (nav.enter || nav.formats).then_some(self.sel).filter(|_| n > 0 && was_open);
         let width = ctx.screen.width() - 24.0;
         let mut open = self.open;
         let preview_text = style::clamp_text(&self.text, 1, 60);
@@ -467,7 +469,7 @@ impl Picker {
             *dirty = true;
         }
         self.open = open;
-        if let Some(pos) = pick
+        if let Some(pos) = pick.filter(|_| was_open)
             && let Some(&i) = order.get(pos)
             && let Some(out) = self.items[i].out.clone()
         {
