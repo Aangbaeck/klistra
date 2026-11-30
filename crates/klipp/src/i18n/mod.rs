@@ -37,14 +37,6 @@ pub fn desktop() -> String {
     "en".into()
 }
 
-/// The language in use, as a two letter code.
-pub fn current() -> &'static str {
-    match LANG.load(Ordering::Relaxed) {
-        1 => "sv",
-        _ => "en",
-    }
-}
-
 fn swedish() -> &'static HashMap<&'static str, &'static str> {
     static T: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
     T.get_or_init(|| sv::ALL.iter().flat_map(|t| t.iter().copied()).collect())
