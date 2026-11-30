@@ -612,7 +612,11 @@ impl SettingsApp {
                         }
                     }
                 });
-                ui.caption("More languages come as packages, for example tesseract-ocr-swe (Debian, Ubuntu) or tesseract-langpack-swe (Fedora).");
+                let missing: Vec<&str> = crate::onboarding::tesseract_langs().into_iter().filter(|l| !installed.iter().any(|i| i == l)).collect();
+                match crate::onboarding::tesseract_install_langs(&missing, false).filter(|_| !missing.is_empty()) {
+                    Some(cmd) => ui.caption(&format!("For {} text (letters such as å, ä, ö): sudo {}", missing.iter().map(|l| crate::onboarding::language_name(l)).collect::<Vec<_>>().join(" and "), cmd.join(" "))),
+                    None => ui.caption("More languages come as packages, for example tesseract-ocr-swe (Debian, Ubuntu) or tesseract-langpack-swe (Fedora)."),
+                };
             }
             style::row(ui, "Largest image for OCR", |ui| *c |= style::number(ui, "o.max_megapixels", &mut o.max_megapixels, 1.0..=200.0, " MP"));
             ui.caption(&format!("Status: {ocr_status}"));

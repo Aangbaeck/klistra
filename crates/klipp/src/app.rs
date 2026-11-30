@@ -1191,5 +1191,14 @@ pub fn capture(dir: &std::path::Path, dark: bool) -> Result<(), String> {
         println!("{}", out.display());
     }
     shot("onboarding", &|a| a.page = Page::Onboarding, &[])?;
+    // The permissions step with Tesseract in English only, on a desktop with
+    // Swedish formats: it offers the Swedish language data.
+    // SAFETY: capture runs single threaded, before any other thread reads the environment.
+    unsafe { std::env::set_var("LC_TIME", "sv_SE.UTF-8") };
+    shot("onboarding-ocr", &|a| {
+        a.page = Page::Onboarding;
+        a.onboarding.step = 2;
+        a.status.ocr_languages = vec!["eng".into()];
+    }, &[])?;
     Ok(())
 }

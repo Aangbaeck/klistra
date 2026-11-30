@@ -18,6 +18,8 @@ pub struct Onboarding {
     /// Tesseract being installed through pkexec.
     installing: Option<std::sync::mpsc::Receiver<Result<(), String>>>,
     install_error: Option<String>,
+    /// Languages to turn on for OCR once the install finishes.
+    installing_langs: Vec<String>,
 }
 
 pub enum Done {
@@ -81,10 +83,27 @@ fn bind_sway() -> bool {
     std::fs::write(&f, format!("# Added by klipp: Super+V opens the clipboard history; its windows float.\n{line}\n{rules}")).is_ok()
 }
 
-/// The language of the desktop as a Tesseract code, when it is not English.
-fn tesseract_lang() -> Option<&'static str> {
-    let lang = std::env::var("LANG").unwrap_or_default();
-    Some(match lang.get(..2)? {
+/// The languages of the desktop as Tesseract codes, English left out: the
+/// interface language and the regional formats (a desktop in English with
+/// Swedish dates and numbers still copies Swedish text).
+pub fn tesseract_langs() -> Vec<&'static str> {
+    let mut out = Vec::new();
+    let vars = ["LC_ALL", "LC_MESSAGES", "LANG", "LC_TIME", "LC_NUMERIC", "LC_MONETARY", "LC_PAPER", "LC_ADDRESS"];
+    let mut locales: Vec<String> = std::env::var("LANGUAGE").unwrap_or_default().split(':').map(String::from).collect();
+    locales.extend(vars.iter().filter_map(|v| std::env::var(v).ok()));
+    for l in locales {
+        if let Some(code) = l.get(..2).and_then(tesseract_code)
+            && !out.contains(&code)
+        {
+            out.push(code);
+        }
+    }
+    out
+}
+
+/// Tesseract's code for a two letter language code, when it is not English.
+fn tesseract_code(two: &str) -> Option<&'static str> {
+    Some(match two {
         "sv" => "swe",
         "de" => "deu",
         "fr" => "fra",
@@ -100,24 +119,69 @@ fn tesseract_lang() -> Option<&'static str> {
     })
 }
 
-/// The package manager command that installs Tesseract (and the desktop's
-/// language) on this distribution.
-pub fn tesseract_install() -> Option<Vec<String>> {
+/// The English name of a Tesseract language code.
+pub fn language_name(code: &str) -> &str {
+    match code {
+        "swe" => "Swedish",
+        "deu" => "German",
+        "fra" => "French",
+        "spa" => "Spanish",
+        "fin" => "Finnish",
+        "nor" => "Norwegian",
+        "dan" => "Danish",
+        "nld" => "Dutch",
+        "ita" => "Italian",
+        "pol" => "Polish",
+        "por" => "Portuguese",
+        "eng" => "English",
+        _ => code,
+    }
+}
+
+/// The package manager command that installs Tesseract with the desktop's
+/// languages (`with_tesseract`), or only those languages' data.
+pub fn tesseract_install_langs(langs: &[&str], with_tesseract: bool) -> Option<Vec<String>> {
     let os = std::fs::read_to_string("/etc/os-release").unwrap_or_default();
     let ids: String = os.lines().filter(|l| l.starts_with("ID=") || l.starts_with("ID_LIKE=")).map(|l| l.split_once('=').map_or("", |x| x.1).trim_matches('"').to_string() + " ").collect();
-    let lang = tesseract_lang();
-    let v = |parts: &[&str], extra: Option<String>| -> Vec<String> { parts.iter().map(|s| s.to_string()).chain(extra).collect() };
-    if ids.contains("debian") || ids.contains("ubuntu") {
-        Some(v(&["apt-get", "install", "-y", "tesseract-ocr"], lang.map(|l| format!("tesseract-ocr-{l}"))))
+    let (cmd, base, pack): (&[&str], &[&str], &str) = if ids.contains("debian") || ids.contains("ubuntu") {
+        (&["apt-get", "install", "-y"], &["tesseract-ocr"], "tesseract-ocr-")
     } else if ids.contains("fedora") || ids.contains("rhel") {
-        Some(v(&["dnf", "install", "-y", "tesseract"], lang.map(|l| format!("tesseract-langpack-{l}"))))
+        (&["dnf", "install", "-y"], &["tesseract"], "tesseract-langpack-")
     } else if ids.contains("arch") {
-        Some(v(&["pacman", "-S", "--noconfirm", "tesseract", "tesseract-data-eng"], lang.map(|l| format!("tesseract-data-{l}"))))
+        (&["pacman", "-S", "--noconfirm"], &["tesseract", "tesseract-data-eng"], "tesseract-data-")
     } else if ids.contains("suse") {
-        Some(v(&["zypper", "--non-interactive", "install", "tesseract-ocr"], lang.map(|l| format!("tesseract-ocr-traineddata-{l}"))))
+        (&["zypper", "--non-interactive", "install"], &["tesseract-ocr"], "tesseract-ocr-traineddata-")
     } else {
-        None
+        return None;
+    };
+    let mut v: Vec<String> = cmd.iter().map(|s| s.to_string()).collect();
+    if with_tesseract {
+        v.extend(base.iter().map(|s| s.to_string()));
     }
+    v.extend(langs.iter().map(|l| format!("{pack}{l}")));
+    Some(v)
+}
+
+/// The command that installs Tesseract and the desktop's languages.
+pub fn tesseract_install() -> Option<Vec<String>> {
+    tesseract_install_langs(&tesseract_langs(), true)
+}
+
+/// Runs a package install through pkexec in the background.
+fn pkexec(cmd: Vec<String>, waker: Option<rust_glass::app::Waker>) -> std::sync::mpsc::Receiver<Result<(), String>> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let r = std::process::Command::new("pkexec").args(&cmd).status();
+        let _ = tx.send(match r {
+            Ok(s) if s.success() => Ok(()),
+            Ok(s) => Err(format!("the installer stopped ({s})")),
+            Err(e) => Err(format!("pkexec: {e}")),
+        });
+        if let Some(w) = waker {
+            w.wake();
+        }
+    });
+    rx
 }
 
 /// The end of the first run: terminals and password managers found on this
@@ -279,48 +343,70 @@ impl Onboarding {
                     {
                         self.installing = None;
                         match r {
-                            Ok(()) => done = Some(Done::RestartDaemon),
+                            Ok(()) => {
+                                // Read the new languages from now on.
+                                for l in std::mem::take(&mut self.installing_langs) {
+                                    if !cfg.ocr.languages.contains(&l) {
+                                        cfg.ocr.languages.push(l);
+                                    }
+                                }
+                                *changed = true;
+                                done = Some(Done::RestartDaemon);
+                            }
                             Err(e) => self.install_error = Some(e),
                         }
                     }
-                    if !status.ocr_languages.is_empty() {
-                        ui.caption(&format!("Tesseract is installed ({}). The text in copied images becomes searchable.", status.ocr_languages.join(", ")));
-                    } else if self.installing.is_some() {
+                    let wanted = tesseract_langs();
+                    let missing: Vec<&str> = wanted.iter().copied().filter(|l| !status.ocr_languages.iter().any(|i| i == l)).collect();
+                    let names = |v: &[&str]| v.iter().map(|l| language_name(l)).collect::<Vec<_>>().join(" and ");
+                    if self.installing.is_some() {
                         ui.horizontal(|ui| {
                             ui.spinner();
-                            ui.caption("Installing Tesseract…");
+                            ui.caption(if status.ocr_languages.is_empty() { "Installing Tesseract…" } else { "Installing the language data…" });
                         });
                         ui.ctx.request_repaint();
+                    } else if !status.ocr_languages.is_empty() {
+                        ui.caption(&format!("Tesseract is installed ({}). The text in copied images becomes searchable.", status.ocr_languages.join(", ")));
+                        // Installed languages of this desktop: read them too.
+                        for l in wanted.iter().filter(|l| status.ocr_languages.iter().any(|i| i == *l)) {
+                            let mut on = cfg.ocr.languages.iter().any(|x| x == l);
+                            style::row(ui, &format!("Read {} text", language_name(l)), |ui| {
+                                if ui.add(Toggle::new(&mut on)).changed() {
+                                    cfg.ocr.languages.retain(|x| x != l);
+                                    if on {
+                                        cfg.ocr.languages.push(l.to_string());
+                                    }
+                                    *changed = true;
+                                }
+                            });
+                        }
+                        if !missing.is_empty()
+                            && let Some(cmd) = tesseract_install_langs(&missing, false)
+                        {
+                            ui.caption(&format!("Only English is read well now: letters such as å, ä, ö and ü need the {} language data.", names(&missing)));
+                            if ui.add(Button::new(&format!("Add {}", names(&missing))).icon(Icon::Plus)).clicked() {
+                                self.installing = Some(pkexec(cmd.clone(), ui.ctx.waker.clone()));
+                                self.installing_langs = missing.iter().map(|l| l.to_string()).collect();
+                                self.install_error = None;
+                            }
+                            ui.text_with(&format!("  sudo {}", cmd.join(" ")), TextStyle::new(ui.ctx.theme.caption).mono(), ui.surface.secondary());
+                        }
                     } else {
                         ui.caption("Reading text needs Tesseract, which is not installed.");
                         if let Some(cmd) = tesseract_install() {
-                            ui.horizontal(|ui| {
-                                if ui.add(Button::new("Install Tesseract").icon(Icon::Plus)).clicked() {
-                                    let (tx, rx) = std::sync::mpsc::channel();
-                                    let waker = ui.ctx.waker.clone();
-                                    let cmd2 = cmd.clone();
-                                    std::thread::spawn(move || {
-                                        let r = std::process::Command::new("pkexec").args(&cmd2).status();
-                                        let _ = tx.send(match r {
-                                            Ok(s) if s.success() => Ok(()),
-                                            Ok(s) => Err(format!("the installer stopped ({s})")),
-                                            Err(e) => Err(format!("pkexec: {e}")),
-                                        });
-                                        if let Some(w) = waker {
-                                            w.wake();
-                                        }
-                                    });
-                                    self.installing = Some(rx);
-                                    self.install_error = None;
-                                }
-                            });
+                            let label = if wanted.is_empty() { "Install Tesseract".to_string() } else { format!("Install Tesseract with {}", names(&wanted)) };
+                            if ui.add(Button::new(&label).icon(Icon::Plus)).clicked() {
+                                self.installing = Some(pkexec(cmd.clone(), ui.ctx.waker.clone()));
+                                self.installing_langs = wanted.iter().map(|l| l.to_string()).collect();
+                                self.install_error = None;
+                            }
                             ui.text_with(&format!("  sudo {}", cmd.join(" ")), TextStyle::new(ui.ctx.theme.caption).mono(), ui.surface.secondary());
                         } else {
                             ui.caption("Install the tesseract package with your package manager.");
                         }
-                        if let Some(e) = &self.install_error {
-                            ui.caption(&format!("Not installed: {e}"));
-                        }
+                    }
+                    if let Some(e) = &self.install_error {
+                        ui.caption(&format!("Not installed: {e}"));
                     }
                     ui.space(8.0);
                     match status.backend.as_str() {
