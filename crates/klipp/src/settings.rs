@@ -102,6 +102,7 @@ pub fn run(page: Page) -> Result<(), String> {
     let _ = std::fs::remove_file(&sock);
     let single = std::os::unix::net::UnixListener::bind(&sock).ok();
     let cfg = Config::load();
+    crate::i18n::set(&cfg.ui.language);
     let options = Options {
         title: "klipp settings".into(),
         size: (960.0, 680.0),
@@ -254,6 +255,11 @@ impl SettingsApp {
     fn general(&mut self, ui: &mut Ui, c: &mut bool) {
         header(ui, "General", "How klipp opens and behaves. Each plugin has its own page in the sidebar.");
         let u = &mut self.cfg.ui;
+        card(ui, "Language", |ui| {
+            if language_row(ui, &mut u.language) {
+                *c = true;
+            }
+        });
         card(ui, "Window", |ui| {
             toggle(ui, "Open at the mouse pointer", &mut u.follow_mouse, c);
             toggle(ui, "Close when focus moves away", &mut u.close_on_blur, c);
@@ -1154,5 +1160,24 @@ fn theme_grid(ui: &mut Ui, u: &mut klipp_core::config::Ui, dark: bool) -> bool {
         }
         ui.space(4.0);
     }
+    changed
+}
+
+/// Language of klipp's text: Automatic (the desktop's) or one of the
+/// translations. Returns true when it changed; it applies at once.
+pub fn language_row(ui: &mut Ui, setting: &mut String) -> bool {
+    let mut names: Vec<String> = vec![format!("Automatic ({})", crate::i18n::LANGUAGES.iter().find(|(c, _)| *c == crate::i18n::desktop()).map_or("English", |l| l.1))];
+    names.extend(crate::i18n::LANGUAGES.iter().map(|(_, n)| n.to_string()));
+    let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+    let now = crate::i18n::LANGUAGES.iter().position(|(c, _)| *c == setting.as_str()).map_or(0, |i| i + 1);
+    let mut pick = now;
+    let mut changed = false;
+    style::row(ui, crate::i18n::tr("Language"), |ui| {
+        if (ComboBox { selected: &mut pick, options: &refs, width: 200.0 }).show(ui) || pick != now {
+            *setting = if pick == 0 { "auto".into() } else { crate::i18n::LANGUAGES[pick - 1].0.to_string() };
+            crate::i18n::set(setting);
+            changed = true;
+        }
+    });
     changed
 }

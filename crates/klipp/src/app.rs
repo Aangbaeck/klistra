@@ -179,6 +179,7 @@ fn listen(waker: rust_glass::app::Waker, visible: Arc<AtomicBool>, tx: Sender<Re
 pub fn run(page: Page, hidden: bool) -> Result<(), String> {
     let pid = std::process::id();
     let cfg = Config::load();
+    crate::i18n::set(&cfg.ui.language);
     // A resident popup is already loaded: let it open (or close) instead.
     if !hidden && page == Page::Main && poke_resident("toggle") {
         return Ok(());
@@ -362,6 +363,7 @@ impl KlippApp {
     /// Back to a fresh popup, for each show of a resident one.
     fn reset(&mut self) {
         self.cfg = Config::load();
+        crate::i18n::set(&self.cfg.ui.language);
         self.dark = style::is_dark(&self.cfg);
         self.refresh();
         self.page = if self.cfg.onboarded { Page::Main } else { Page::Onboarding };

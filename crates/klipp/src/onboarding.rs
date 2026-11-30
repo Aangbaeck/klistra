@@ -131,6 +131,8 @@ impl Onboarding {
             ScrollArea::new().id("onboarding").gutter(12.0).show(ui, |ui| match self.step {
                 0 => {
                     ui.heading("Welcome to klipp");
+                    *changed |= crate::settings::language_row(ui, &mut cfg.ui.language);
+                    ui.space(4.0);
                     ui.label("The clipboard history is always there. Choose which other tabs you want:");
                     ui.space(6.0);
                     for p in plugins.iter().filter(|p| p.id() != "history") {

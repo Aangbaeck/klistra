@@ -6,6 +6,7 @@ mod app;
 mod apps;
 mod emoji;
 mod gif_api;
+mod i18n;
 mod ocr_langs;
 mod onboarding;
 mod picker;
