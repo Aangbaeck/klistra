@@ -137,9 +137,23 @@ pub const ALL: &[(&str, &str)] = &[
     ("yor", "Yoruba"),
 ];
 
-/// The English name of a Tesseract code.
+/// The name of a Tesseract code in klipp's language (English when there
+/// is no translation).
 pub fn name(code: &str) -> &str {
-    ALL.iter().find(|(c, _)| *c == code).map_or(code, |(_, n)| n)
+    ALL.iter().find(|(c, _)| *c == code).map_or(code, |(_, n)| crate::i18n::tr_any(n))
+}
+
+/// Why pkexec or the package manager stopped, from its exit code.
+fn failure(code: Option<i32>, apt: bool) -> String {
+    match code {
+        // pkexec: the password dialog was closed, or no agent could show one.
+        Some(126) => tr("cancelled").into(),
+        Some(127) => tr("no authentication agent; run the command above in a terminal").into(),
+        // apt-get: often a package list that is out of date.
+        Some(100) if apt => tr("the package manager failed; run `sudo apt-get update` in a terminal, then try again").into(),
+        Some(c) => trf("the installer stopped (exit code {code})", &[("code", &c.to_string())]),
+        None => tr("the installer was stopped").into(),
+    }
 }
 
 /// Tesseract's code for a two letter language code.
@@ -240,6 +254,8 @@ pub fn install_command(langs: &[&str], with_tesseract: bool) -> Option<Vec<Strin
 pub struct Installer {
     running: Option<(Receiver<Result<(), String>>, Vec<String>)>,
     pub error: Option<String>,
+    /// The last install went through.
+    pub installed: bool,
     /// Typed in "Find a language".
     query: String,
 }
@@ -253,10 +269,11 @@ impl Installer {
     pub fn start(&mut self, cmd: Vec<String>, langs: Vec<String>, waker: Option<rust_glass::app::Waker>) {
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
+            let apt = cmd.first().is_some_and(|c| c == "apt-get");
             let r = std::process::Command::new("pkexec").args(&cmd).status();
             let _ = tx.send(match r {
                 Ok(s) if s.success() => Ok(()),
-                Ok(s) => Err(trf("the installer stopped ({status})", &[("status", &s.to_string())])),
+                Ok(s) => Err(failure(s.code(), apt)),
                 Err(e) => Err(format!("pkexec: {e}")),
             });
             if let Some(w) = waker {
@@ -265,6 +282,7 @@ impl Installer {
         });
         self.running = Some((rx, langs));
         self.error = None;
+        self.installed = false;
     }
 
     /// Done now: the languages to turn on, or None while running or failed.
@@ -274,6 +292,7 @@ impl Installer {
         let (_, langs) = self.running.take().unwrap();
         match r {
             Ok(()) => {
+                self.installed = true;
                 for l in langs {
                     if !ocr.languages.contains(&l) {
                         ocr.languages.push(l);
@@ -365,11 +384,12 @@ pub fn chooser(ui: &mut Ui, ocr: &mut Ocr, installed: &[String], inst: &mut Inst
         ui.add(TextEdit::new(&mut inst.query).hint(tr("Find another language…")).icon(Icon::Search).width(260.0));
         let q = inst.query.trim().to_lowercase();
         if !q.is_empty() {
-            let hits: Vec<&(&str, &str)> = ALL.iter().filter(|(c, n)| !shown.iter().any(|s| s == c) && (n.to_lowercase().contains(&q) || *c == q)).take(8).collect();
+            let hits: Vec<&(&str, &str)> =
+                ALL.iter().filter(|(c, n)| !shown.iter().any(|s| s == c) && (n.to_lowercase().contains(&q) || name(c).to_lowercase().contains(&q) || *c == q)).take(8).collect();
             ui.horizontal(|ui| {
                 ui.spacing = 6.0;
-                for (c, n) in &hits {
-                    if ui.add(Button::new(n).small().icon(Icon::Plus).plain()).clicked() {
+                for (c, _) in &hits {
+                    if ui.add(Button::new(name(c)).small().icon(Icon::Plus).plain()).clicked() {
                         ocr.languages.push(c.to_string());
                         inst.query.clear();
                         changed = true;
@@ -403,6 +423,8 @@ pub fn chooser(ui: &mut Ui, ocr: &mut Ocr, installed: &[String], inst: &mut Inst
     }
     if let Some(e) = &inst.error {
         ui.caption(&trf("Not installed: {error}", &[("error", e)]));
+    } else if inst.installed && !inst.busy() {
+        ui.caption(tr("Installed."));
     }
     (changed, done)
 }

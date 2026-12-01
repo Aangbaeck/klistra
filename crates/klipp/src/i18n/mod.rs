@@ -23,18 +23,19 @@ pub fn set(setting: &str) {
     LANG.store(if code == "sv" { 1 } else { 0 }, Ordering::Relaxed);
 }
 
+/// The desktop's interface locale, such as `sv_SE.UTF-8`, looked up as
+/// gettext does: the first entry of LANGUAGE, then LC_ALL, LC_MESSAGES, LANG.
+pub fn desktop_locale() -> Option<String> {
+    let language = std::env::var("LANGUAGE").ok().and_then(|l| l.split(':').next().map(String::from));
+    language
+        .into_iter()
+        .chain(["LC_ALL", "LC_MESSAGES", "LANG"].iter().filter_map(|v| std::env::var(v).ok()))
+        .find(|l| l.len() >= 2 && l.is_char_boundary(2) && l != "C" && l != "POSIX" && !l.starts_with("C."))
+}
+
 /// The desktop's interface language as a two letter code.
 pub fn desktop() -> String {
-    for v in ["LC_ALL", "LC_MESSAGES", "LANG"] {
-        if let Ok(l) = std::env::var(v)
-            && l.len() >= 2
-            && l != "C"
-            && l != "POSIX"
-        {
-            return l[..2].to_string();
-        }
-    }
-    "en".into()
+    desktop_locale().map_or_else(|| "en".into(), |l| l[..2].to_string())
 }
 
 fn swedish() -> &'static HashMap<&'static str, &'static str> {
@@ -44,6 +45,13 @@ fn swedish() -> &'static HashMap<&'static str, &'static str> {
 
 /// The text in the current language.
 pub fn tr(en: &'static str) -> &'static str {
+    tr_any(en)
+}
+
+/// Text that is not a literal in the source, such as a secret's reason sent
+/// by the daemon or a pattern's name, in the current language when it has
+/// a translation.
+pub fn tr_any(en: &str) -> &str {
     match LANG.load(Ordering::Relaxed) {
         1 => swedish().get(en).copied().unwrap_or(en),
         _ => en,

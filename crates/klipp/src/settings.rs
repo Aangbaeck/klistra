@@ -61,6 +61,8 @@ struct Fields {
     undo: Option<(Config, f64)>,
     /// OCR language data being installed.
     langs: crate::ocr_langs::Installer,
+    /// When klippd was told to restart, to read its status again.
+    restarted: Option<f64>,
 }
 
 pub struct SettingsApp {
@@ -261,6 +263,7 @@ impl SettingsApp {
                 *c = true;
             }
         });
+        let mut restart = false;
         card(ui, tr("Window"), |ui| {
             toggle(ui, tr("Open at the mouse pointer"), &mut u.follow_mouse, c);
             toggle(ui, tr("Close when focus moves away"), &mut u.close_on_blur, c);
@@ -268,7 +271,11 @@ impl SettingsApp {
             style::row(ui, tr("Animation speed"), |ui| *c |= ui.add(Slider::new(&mut u.animation_speed, 0.5..=3.0).width(180.0)).changed());
             toggle(ui, tr("Icon in the system tray"), &mut u.tray_icon, c);
             ui.caption(tr("The tray icon appears or disappears after klippd restarts. The pin in the popup keeps it open and on top."));
+            restart = restart_button(ui);
         });
+        if restart {
+            self.restart_daemon(ui);
+        }
         let order = self.cfg.plugins.ordered();
         let plugins = &self.plugins;
         let pcfg = &mut self.cfg.plugins;
@@ -401,7 +408,13 @@ impl SettingsApp {
         });
         card(ui, tr("Patterns"), |ui| {
             toggle(ui, tr("Text that looks like a key or token"), &mut p.filter_patterns, c);
-            toggle(ui, tr("Single random-looking words"), &mut p.entropy_check, c);
+            // klippd checks text only with the patterns on, random words included.
+            ui.add_enabled(p.filter_patterns, |ui| {
+                toggle(ui, tr("Single random-looking words"), &mut p.entropy_check, c);
+            });
+            if !p.filter_patterns {
+                ui.caption(tr("With the patterns off, no text is checked, random-looking words included."));
+            }
             toggle(ui, tr("Images whose text looks like a key or token"), &mut o.filter_secrets, c);
             if !ocr_on {
                 ui.caption(tr("Images need text in images turned on, under Clipboard."));
@@ -411,7 +424,7 @@ impl SettingsApp {
                 ui.scope_id(Id::new(("pat", i)), |ui| {
                     ui.horizontal(|ui| {
                         *c |= ui.add(Toggle::new(&mut pat.enabled).scale(0.8)).changed();
-                        ui.label(&pat.name);
+                        ui.label(crate::i18n::tr_any(&pat.name));
                         ui.horizontal_right(|ui| {
                             if ui.add(Button::icon_only(Icon::Trash).plain().small()).clicked() {
                                 remove = Some(i);
@@ -454,10 +467,12 @@ impl SettingsApp {
             let w = ui.available_width();
             ui.add(TextEdit::new(&mut f.pattern_test).hint(tr("Paste something to see whether it would be saved")).width(w));
             if !f.pattern_test.is_empty() {
-                let verdict = SecretFilter::new(&p.patterns, p.entropy_check).check(&f.pattern_test);
+                // As klippd decides: text is only checked with the patterns on.
+                let verdict = if p.filter_patterns { SecretFilter::new(&p.patterns, p.entropy_check).check(&f.pattern_test) } else { None };
                 ui.caption(&match verdict {
-                    Some(why) if p.keep_secrets_minutes > 0 => trf("A secret ({why}): kept in memory for {n} min, never saved.", &[("why", &why.to_string()), ("n", &p.keep_secrets_minutes.to_string())]),
-                    Some(why) => trf("A secret ({why}): not kept.", &[("why", &why.to_string())]),
+                    Some(why) if p.keep_secrets_minutes > 0 => trf("A secret ({why}): kept in memory for {n} min, never saved.", &[("why", crate::i18n::tr_any(&why)), ("n", &p.keep_secrets_minutes.to_string())]),
+                    Some(why) => trf("A secret ({why}): not kept.", &[("why", crate::i18n::tr_any(&why))]),
+                    None if !p.filter_patterns => tr("Not checked: the patterns are off, so it is saved in the history.").into(),
                     None => tr("Not a secret: saved in the history.").into(),
                 });
             }
@@ -469,6 +484,7 @@ impl SettingsApp {
         let status_hotkey = self.status.hotkey.clone();
         let paste_ready = self.status.paste_ready;
         let h = &mut self.cfg.hotkey;
+        let mut restart = false;
         card(ui, tr("Shortcut"), |ui| {
             style::row(ui, tr("Preferred"), |ui| *c |= style::shortcut_field(ui, "trigger", &mut h.trigger, 200.0));
             style::row(ui, tr("Fallback (X11)"), |ui| *c |= style::shortcut_field(ui, "fallback", &mut h.fallback, 200.0));
@@ -478,7 +494,11 @@ impl SettingsApp {
             } else {
                 trf("Active: {key}. Changes apply after klippd restarts; on KDE the key can also be changed in System Settings → Shortcuts.", &[("key", &status_hotkey)])
             });
+            restart = restart_button(ui);
         });
+        if restart {
+            self.restart_daemon(ui);
+        }
         let p = &mut self.cfg.paste;
         let f = &mut self.fields;
         card(ui, tr("Pasting"), |ui| {
@@ -710,6 +730,49 @@ impl SettingsApp {
     }
 }
 
+impl SettingsApp {
+    /// Saves pending changes and restarts klippd, so settings it reads only
+    /// at start (shortcut, tray icon) apply. The status is read again shortly after.
+    fn restart_daemon(&mut self, ui: &mut Ui) {
+        if self.offline {
+            return;
+        }
+        self.save();
+        std::thread::spawn(restart_klippd);
+        self.fields.restarted = Some(ui.ctx.time);
+        ui.ctx.toast(Some(Icon::Reset), tr("Restarting klippd…"));
+    }
+}
+
+/// A button that restarts klippd. True when clicked.
+fn restart_button(ui: &mut Ui) -> bool {
+    let mut clicked = false;
+    ui.horizontal(|ui| clicked = ui.add(Button::new(tr("Restart klippd")).icon(Icon::Reset).plain()).clicked());
+    clicked
+}
+
+/// Restarts klippd: through systemd when it runs as the user service,
+/// otherwise by starting a new one that replaces the running one.
+fn restart_klippd() {
+    let service = std::process::Command::new("systemctl").args(["--user", "--quiet", "is-enabled", "klipp.service"]).status().is_ok_and(|s| s.success());
+    if service {
+        match std::process::Command::new("systemctl").args(["--user", "restart", "klipp.service"]).status() {
+            Ok(s) if s.success() => return,
+            r => log::warn!("systemctl --user restart klipp.service: {r:?}; starting klippd directly"),
+        }
+    }
+    let exe = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join("klippd"))).filter(|p| p.exists()).unwrap_or_else(|| "klippd".into());
+    let started = std::process::Command::new(exe)
+        .arg("--replace")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn();
+    if let Err(e) = started {
+        log::error!("starting klippd: {e}");
+    }
+}
+
 fn spawn(args: &[&str]) {
     let exe = std::env::current_exe().unwrap_or_else(|_| "klipp".into());
     let _ = std::process::Command::new(exe).args(args).spawn();
@@ -722,16 +785,38 @@ fn header(ui: &mut Ui, title: &str, detail: &str) {
     ui.space(6.0);
 }
 
-/// Shows a value for a tooltip: on/off, numbers without trailing zeros, names in words.
+/// Shows a value for a tooltip as its control shows it: on/off, numbers
+/// without trailing zeros, choices by their labels.
 fn describe(title: &str, debug: String) -> String {
     let v = debug.trim_matches('"').to_string();
-    match title {
-        "Longest text" => return format!("{} KB", v.parse::<usize>().unwrap_or(0) / 1024),
-        "Largest image" => return format!("{} MB", v.parse::<usize>().unwrap_or(0) / (1024 * 1024)),
-        "Wait before pasting" => return format!("{v} ms"),
-        "Keep keys and tokens for" => return format!("{v} min"),
-        "Width" | "Height" | "Corner radius" | "Text size" | "Cell size" => return format!("{} pt", v.trim_end_matches(".0")),
-        _ => {}
+    let label = match (title, v.as_str()) {
+        ("Longest text", _) => return format!("{} KB", v.parse::<usize>().unwrap_or(0) / 1024),
+        ("Largest image", _) => return format!("{} MB", v.parse::<usize>().unwrap_or(0) / (1024 * 1024)),
+        ("Wait before pasting", _) => return format!("{v} ms"),
+        ("Keep secrets in memory for", _) => return format!("{v} min"),
+        ("Width" | "Height" | "Corner radius" | "Text size" | "Cell size", _) => return format!("{} pt", v.trim_end_matches(".0")),
+        ("Light or dark", "Auto") => "System",
+        ("Light or dark" | "Skin tone", "Light") => "Light",
+        ("Light or dark" | "Skin tone", "Dark") => "Dark",
+        ("Skin tone", "None") => "No skin tone (yellow)",
+        ("Skin tone", "MediumLight") => "Medium-light",
+        ("Skin tone", "Medium") => "Medium",
+        ("Skin tone", "MediumDark") => "Medium-dark",
+        ("Accent", _) => return crate::i18n::tr_any(&v).to_string(),
+        ("Paste key", "CtrlV") => "Ctrl+V",
+        ("Paste key", "CtrlShiftV") => "Ctrl+Shift+V",
+        ("Paste key", "ShiftInsert") => "Shift+Insert",
+        ("Between picked clips", _) => return v.replace("\\\\", "\\"),
+        ("Provider", "klipy") => "Klipy",
+        ("Provider", "giphy") => "GIPHY",
+        ("Provider", "tenor_compatible") => "Tenor compatible",
+        ("Content rating", _) => return v.to_uppercase(),
+        ("Paste as", "Url") => "Link",
+        ("Paste as", "File") => "GIF file",
+        _ => "",
+    };
+    if !label.is_empty() {
+        return crate::i18n::tr_any(label).to_string();
     }
     match v.as_str() {
         "true" => tr("on").into(),
@@ -1060,6 +1145,15 @@ impl App for SettingsApp {
             let _ = ipc::send_with_timeout(&Request::Clear { keep_pinned: true }, Duration::from_secs(3));
             self.status = status();
             ctx.toast(Some(Icon::Trash), tr("History cleared"));
+        }
+        // After a restart of klippd: its new status (shortcut, tray).
+        if let Some(at) = self.fields.restarted {
+            if ctx.time - at > 1.5 {
+                self.fields.restarted = None;
+                self.status = status();
+            } else {
+                ctx.request_repaint();
+            }
         }
         // Save shortly after the last change.
         if self.dirty {

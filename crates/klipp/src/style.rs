@@ -276,9 +276,16 @@ pub fn ago(ms: i64) -> String {
         60..=3599 => trf("{n} min", &[("n", &(s / 60).to_string())]),
         3600..=86_399 => trf("{n} h", &[("n", &(s / 3600).to_string())]),
         86_400..=604_799 => trf("{n} d", &[("n", &(s / 86_400).to_string())]),
-        _ => chrono::DateTime::from_timestamp_millis(ms).map_or_else(String::new, |d| d.with_timezone(&chrono::Local).format("%-d %b").to_string()),
+        _ => chrono::DateTime::from_timestamp_millis(ms).map_or_else(String::new, |d| {
+            use chrono::Datelike;
+            let d = d.with_timezone(&chrono::Local);
+            format!("{} {}", d.day(), tr(MONTHS[d.month0() as usize]))
+        }),
     }
 }
+
+/// Short month names, for dates older than a week.
+const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 /// Cuts text to `lines` lines of about `chars` characters each.
 pub fn clamp_text(text: &str, lines: usize, chars: usize) -> String {
@@ -351,9 +358,8 @@ pub fn segmented_row(ui: &mut Ui, title: &str, width: f32, f: impl FnOnce(&mut U
 /// Icon, icon color and explanation of a setting, by its English title.
 /// The explanation is English; `meta` translates it.
 const META: &[(&str, Icon, Color, &str)] = &[
-    ("Mode", Icon::Flash, Color::ORANGE, "Fast keeps the popup loaded in the background so it opens in about 30 ms. Balanced starts it on each use (about 0.2 s). Pretty adds liquid animations. Default: Balanced."),
-    ("Animation speed", Icon::Play, Color::PURPLE, "How fast animations run, on top of the mode. 1 is normal, 2 twice as fast. Default: 1."),
-    ("Prefer the integrated GPU", Icon::Layers, GRAY, "On machines with two GPUs, draw on the integrated one to save power. Default: off."),
+    ("Language", Icon::Mail, Color::BLUE, "Language of klipp's own text. Automatic follows the desktop's language. Default: Automatic."),
+    ("Animation speed", Icon::Play, Color::PURPLE, "How fast the popup's animations run. 1 is normal, 2 twice as fast. Default: 1."),
     ("Open at the mouse pointer", Icon::ChevronsUpDown, Color::BLUE, "Place the popup at the mouse pointer (X11, and on KDE through klipp's KWin script). Default: on."),
     ("Close instantly", Icon::Flash, Color::ORANGE, "Skip the desktop's closing animation for klipp's windows, so they are gone at once. Off: KDE animates the close as for other windows. Default: on."),
     ("Close when focus moves away", Icon::Close, GRAY, "Close the popup when you click another window. Default: on."),
@@ -371,10 +377,10 @@ const META: &[(&str, Icon, Color, &str)] = &[
     ("Show the app a clip came from", Icon::Window, GRAY, "Show the source app (such as firefox) under each clip. Default: on."),
     ("Show how long ago", Icon::Calendar, GRAY, "Show the age of each clip (now, 5 min, 2 d). Default: off."),
     ("Show how often a clip was pasted", Icon::Copy, GRAY, "Show how many times you pasted a clip (pasted 2×). Default: off."),
-    ("Treat password manager clips as secrets", Icon::Eye, Color::RED, "Password managers mark copied passwords. Such clips are kept like keys: in memory only, masked, for the time below; with 0 minutes they are never even read. Off: they are saved like any other clip. Default: on."),
-    ("Skip text that looks like keys and tokens", Icon::Warning, Color::RED, "Patterns for API keys, tokens, private keys and URLs with passwords. Default: on."),
-    ("Keep keys and tokens for", Icon::Eye, Color::ORANGE, "Keys and tokens you copy stay in klipp for this long, so you can paste them again. This includes passwords from password managers. They are kept in memory only, never written to disk, shown masked, and gone after a restart. 0: never kept. Default: 10 min."),
-    ("Skip single random-looking tokens", Icon::Warning, Color::ORANGE, "Skip one-word texts that look like generated passwords (mixed characters, high randomness). Default: on."),
+    ("Clips a password manager marks as secret", Icon::Eye, Color::RED, "Password managers mark copied passwords. Such clips are secrets: in memory only, masked, for the time set under Secrets; with 0 minutes they are never even read. Off: they are saved like any other clip. Default: on."),
+    ("Text that looks like a key or token", Icon::Warning, Color::RED, "Patterns for API keys, tokens, private keys and URLs with passwords, listed below. Off: copied text is not checked at all. Default: on."),
+    ("Keep secrets in memory for", Icon::Eye, Color::ORANGE, "Secrets you copy stay in klipp for this long, so you can paste them again. They are kept in memory only, never written to disk, shown masked, and gone after a restart. 0: never kept. Default: 10 min."),
+    ("Single random-looking words", Icon::Warning, Color::ORANGE, "One-word texts that look like generated passwords (mixed characters, high randomness) are secrets. Needs the patterns above turned on. Default: on."),
     ("Preferred", Icon::Keyboard, Color::INDIGO, "Key that opens klipp, such as SUPER+V. Applies when klippd restarts. Default: SUPER+V."),
     ("Shortcut", Icon::Keyboard, Color::INDIGO, "Key that opens klipp, such as SUPER+V. Applies when klippd restarts. Default: SUPER+V."),
     ("Fallback (X11)", Icon::Keyboard, GRAY, "Used on X11 when the preferred key is taken. Default: CTRL+ALT+V."),
@@ -393,8 +399,8 @@ const META: &[(&str, Icon, Color, &str)] = &[
     ("Longest text", Icon::Pencil, Color::ORANGE, "Longer texts are not saved. Default: 512 KB."),
     ("Pasting an old clip moves it to the top", Icon::ChevronUp, Color::BLUE, "A clip you paste becomes the newest. Default: on."),
     ("Ignore whitespace-only text", Icon::Minus, GRAY, "Do not save clips that are only spaces and line breaks. Default: on."),
-    ("Read text in copied images", Icon::Search, Color::TEAL, "Run OCR (Tesseract) on copied images so their text is searchable and can be pasted. Default: off."),
-    ("Remove an image whose text looks like a secret", Icon::Warning, Color::RED, "If OCR finds a key or password in a screenshot, the image is removed. Default: on."),
+    ("Read text in copied images", Icon::Search, Color::TEAL, "Run OCR (Tesseract) on copied images so their text is searchable and can be pasted. Default: on."),
+    ("Images whose text looks like a key or token", Icon::Warning, Color::RED, "If OCR finds a key or password in a screenshot, the image is removed. Default: on."),
     ("Image thumbnails", Icon::Photo, Color::GREEN, "Show small previews of image clips. Default: on."),
     ("Fuzzy search", Icon::Search, Color::PURPLE, "If nothing matches, also match letters in order with gaps (hlwd finds hello world). Default: on."),
     ("Templates in search results", Icon::Layers, Color::INDIGO, "Templates show up when you search the clipboard tab. Default: on."),
@@ -410,7 +416,7 @@ const META: &[(&str, Icon, Color, &str)] = &[
     ("Base URL (optional)", Icon::Link, GRAY, "Another API address, such as your own proxy that holds the key. Empty: the provider's own."),
     ("Customer id", Icon::User, GRAY, "Anonymous id some providers ask for. The lightning button makes a random one."),
     ("Content rating", Icon::Eye, Color::ORANGE, "Highest rating of GIFs shown. Default: PG-13."),
-    ("Locale", Icon::Mail, GRAY, "Language and region sent to the provider, such as sv_SE. Default: sv_SE."),
+    ("Locale", Icon::Mail, GRAY, "Language and region sent to the provider, such as en_US or sv_SE. The setup guide sets the desktop's. Default: en_US."),
     ("Paste as", Icon::Copy, Color::TEAL, "The GIF itself on the clipboard (with its link as text), or only the link, which chat apps unfurl. Default: GIF file."),
     ("Results per page", Icon::Grid, GRAY, "GIFs loaded at a time. Default: 24."),
     ("Play the selected GIF", Icon::Play, Color::GREEN, "Animate the GIF under the cursor or selection. Default: on."),
@@ -649,4 +655,46 @@ pub fn shortcut_field(ui: &mut Ui, key: &str, value: &mut String, width: f32) ->
         return true;
     }
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Titles of settings rows in the source: `row(ui, tr("…"))`,
+    /// `toggle(ui, tr("…"), …)` and `segmented_row(ui, tr("…"), …)`.
+    fn row_titles(src: &str) -> Vec<&str> {
+        let mut out = Vec::new();
+        for call in ["style::row(ui, tr(\"", "toggle(ui, tr(\"", "segmented_row(ui, tr(\""] {
+            for (i, _) in src.match_indices(call) {
+                let rest = &src[i + call.len()..];
+                if let Some(end) = rest.find('"') {
+                    out.push(&rest[..end]);
+                }
+            }
+        }
+        out
+    }
+
+    /// Every settings row has an icon and an explanation, so a renamed row
+    /// does not lose its info mark, and no entry is left for a row that is gone.
+    #[test]
+    fn every_row_has_meta() {
+        let sources = [
+            include_str!("settings.rs"),
+            include_str!("onboarding.rs"),
+            include_str!("plugins/history.rs"),
+            include_str!("plugins/favorites.rs"),
+            include_str!("plugins/templates.rs"),
+            include_str!("plugins/emoji.rs"),
+            include_str!("plugins/gifs.rs"),
+        ];
+        let titles: Vec<&str> = sources.iter().flat_map(|s| row_titles(s)).collect();
+        assert!(titles.contains(&"Keep secrets in memory for"), "titles not found: {titles:?}");
+        let missing: Vec<&&str> = titles.iter().filter(|t| !META.iter().any(|m| m.0 == **t)).collect();
+        assert!(missing.is_empty(), "rows without an entry in META: {missing:?}");
+        let all = sources.concat();
+        let stale: Vec<&str> = META.iter().map(|m| m.0).filter(|t| !all.contains(&format!("tr(\"{t}\")"))).collect();
+        assert!(stale.is_empty(), "META entries for rows that are gone: {stale:?}");
+    }
 }
