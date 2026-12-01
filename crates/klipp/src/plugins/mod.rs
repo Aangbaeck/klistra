@@ -97,6 +97,9 @@ pub struct Cx<'a> {
     pub query: &'a str,
     pub query_changed: bool,
     pub clips: &'a [Clip],
+    /// Goes up each time the app reloads the clips from the daemon, so cached
+    /// searches are run again.
+    pub generation: u64,
     /// Newest text in whole, for the `{clipboard}` template variable.
     pub latest: &'a str,
     /// Capture mode: no daemon.
@@ -143,6 +146,13 @@ pub trait Plugin {
     fn clear_selection(&mut self) -> bool {
         false
     }
+    /// The popup is shown again: drop what belongs to the last use.
+    fn reset(&mut self, _ctx: &mut Context) {}
+    /// A right-click menu of the tab is open: Esc closes it, list keys wait.
+    fn menu_open(&self, _ctx: &Context) -> bool {
+        false
+    }
+    fn close_menu(&mut self, _ctx: &mut Context) {}
     /// The plugin's section in the settings. Returns true if anything changed.
     fn settings(&mut self, ui: &mut Ui, cfg: &mut Config) -> bool;
 }
