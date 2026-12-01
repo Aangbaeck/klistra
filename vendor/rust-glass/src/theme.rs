@@ -1,6 +1,7 @@
 //! Look and behavior settings shared by every widget.
 
 use crate::color::Color;
+use crate::geom::{Vec2, vec2};
 use crate::material::Material;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -28,6 +29,8 @@ pub struct Theme {
 
     pub control_height: f32,
     pub spacing: f32,
+    /// Inner padding of cards and glass panels: (sides, top and bottom). (klipp fork)
+    pub card_pad: Vec2,
     pub body: f32,
     pub caption: f32,
     pub title: f32,
@@ -52,6 +55,7 @@ impl Default for Theme {
             blob_labels: Material::BLOB_LABELS,
             control_height: 36.0,
             spacing: 10.0,
+            card_pad: vec2(18.0, 16.0),
             body: 14.0,
             caption: 12.0,
             title: 24.0,

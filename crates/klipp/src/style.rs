@@ -80,7 +80,9 @@ pub fn apply(ctx: &mut Context, cfg: &Config, dark: bool) {
     t.motion_speed = speed * cfg.ui.animation_speed.clamp(0.25, 4.0);
     t.body = cfg.ui.font_size.clamp(11.0, 20.0);
     t.caption = (t.body - 2.0).max(10.0);
-    t.spacing = 6.0;
+    let f = cfg.ui.density.factor();
+    t.spacing = (6.0 * f).round().max(3.0);
+    t.card_pad = vec2((18.0 * f.max(0.66)).round(), (16.0 * f).round().max(8.0));
 }
 
 pub fn is_dark(cfg: &Config) -> bool {
@@ -379,6 +381,7 @@ const META: &[(&str, Icon, Color, &str)] = &[
     ("Window opacity", Icon::Eye, Color::INDIGO, "How much of the desktop shows through the window, 0.3 (much) to 1 (none). Default: 0.72."),
     ("Glass tint of controls", Icon::Drop, Color::PURPLE, "0 is clear glass, 1 fully tinted, for the search field, tabs and buttons. Default: 0.35."),
     ("Text size", Icon::Pencil, Color::ORANGE, "Body text size in points. Default: 14."),
+    ("Density", Icon::Pencil, Color::TEAL, "How much room rows and cards get around their text. Compact fits more clips; Spacious is calmer. Default: Normal."),
     ("Font", Icon::Pencil, Color::PURPLE, "The font of klipp's text. Click a font to use it; it applies at once. Default: the desktop's interface font."),
     ("Width", Icon::ChevronRight, Color::BLUE, "Width of the popup window in points. You can also drag the popup's edges; it remembers the size. Default: 460."),
     ("Height", Icon::ChevronDown, Color::BLUE, "Height of the popup window in points. You can also drag the popup's edges; it remembers the size. Default: 600."),

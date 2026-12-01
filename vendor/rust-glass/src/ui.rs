@@ -434,10 +434,11 @@ impl<'a> Ui<'a> {
         // win where they overlap, so a press on it does not reach what is
         // behind (such as dragging the window). (klipp fork)
         self.interact(id.with("solid"), r, Sense::Hover);
-        let max = Rect { min: start + vec2(18.0, 16.0), max: vec2(start.x + w - 18.0, self.max.max.y) };
+        let pad = self.ctx.theme.card_pad;
+        let max = Rect { min: start + pad, max: vec2(start.x + w - pad.x, self.max.max.y) };
         let mut ui = self.sub(id, max, Dir::Vertical);
         let out = f(&mut ui);
-        let used = ui.content.height() + 32.0;
+        let used = ui.content.height() + pad.y * 2.0;
         self.remember(id.with("card"), vec2(w, used));
         self.alloc(vec2(w, used));
         out
@@ -452,11 +453,12 @@ impl<'a> Ui<'a> {
         let h = self.size_of(id.with("card")).y;
         let r = Rect::from_min_size(start, vec2(w, h));
         let surface = self.glass(id, r, Corner::Radius(24.0), material, false);
-        let max = Rect { min: start + vec2(18.0, 16.0), max: vec2(start.x + w - 18.0, self.max.max.y) };
+        let pad = self.ctx.theme.card_pad;
+        let max = Rect { min: start + pad, max: vec2(start.x + w - pad.x, self.max.max.y) };
         let mut ui = self.sub(id, max, Dir::Vertical);
         ui.surface = surface;
         let out = f(&mut ui);
-        let used = ui.content.height() + 32.0;
+        let used = ui.content.height() + pad.y * 2.0;
         self.remember(id.with("card"), vec2(w, used));
         self.alloc(vec2(w, used));
         out

@@ -410,6 +410,15 @@ impl SettingsApp {
             *c |= font_picker(ui, &mut u.font, fq, fams);
         });
         card(ui, tr("Size"), |ui| {
+            use klipp_core::config::Density;
+            let modes = [Density::Compact, Density::Normal, Density::Spacious];
+            let mut d = modes.iter().position(|x| *x == u.density).unwrap_or(1);
+            style::segmented_row(ui, tr("Density"), 300.0, |ui| {
+                if ui.add(Segmented::new(&mut d, &[tr("Compact"), tr("Normal"), tr("Spacious")]).width(300.0)).changed() {
+                    u.density = modes[d];
+                    *c = true;
+                }
+            });
             style::row(ui, tr("Text size"), |ui| *c |= ui.add(Slider::new(&mut u.font_size, 11.0..=20.0).step(1.0).width(180.0)).changed());
             style::row(ui, tr("Width"), |ui| *c |= style::number(ui, "u.width", &mut u.width, 320.0..=3000.0, " pt"));
             style::row(ui, tr("Height"), |ui| *c |= style::number(ui, "u.height", &mut u.height, 360.0..=2400.0, " pt"));
@@ -883,6 +892,7 @@ fields! {
     "Glass tint of controls" => ui.frost;
     "Text size" => ui.font_size;
     "Font" => ui.font;
+    "Density" => ui.density;
     "Width" => ui.width;
     "Height" => ui.height;
     "Show the app a clip came from" => ui.show_source_app;
@@ -1075,7 +1085,7 @@ impl App for SettingsApp {
         use rust_glass::context::HostCmd;
         use rust_glass::input::Key;
         style::apply(ctx, &self.cfg, self.dark);
-        ctx.theme.spacing = 8.0;
+        ctx.theme.spacing = (8.0 * self.cfg.ui.density.factor()).round().max(4.0);
         let body = style::Body { glass: self.cfg.ui.window_glass, radius: if self.cfg.ui.window_glass { RADIUS } else { 0.0 }, opacity: style::no_blur_floor(self.cfg.ui.window_opacity.max(0.82)), look: self.cfg.ui.look.clone() };
         style::backdrop(ctx, &body);
         let close_key = !self.fields.confirm_clear && !style::recording(ctx) && ctx.input.take_key(Key::Escape);

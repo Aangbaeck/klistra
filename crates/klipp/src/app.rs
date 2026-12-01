@@ -1224,7 +1224,8 @@ pub fn capture(dir: &std::path::Path, dark: bool) -> Result<(), String> {
     cfg.history.max_items = 250;
     cfg.plugins.emoji.recent = ["👍", "😂", "❤️", "🎉", "🙏", "🔥"].map(String::from).to_vec();
     let status = Status { backend: "wayland".into(), items: clips.len(), hotkey: "Meta+V".into(), paste_ready: true, version: env!("CARGO_PKG_VERSION").into(), ..Default::default() };
-    let (w, h, ppp) = (cfg.ui.width as u32, cfg.ui.height as u32, 2.0);
+    let ppp: f32 = std::env::var("KLIPP_PPP").ok().and_then(|v| v.parse().ok()).unwrap_or(2.0);
+    let (w, h) = (cfg.ui.width as u32, cfg.ui.height as u32);
     let suffix = if dark { "dark" } else { "light" };
     // KLIPP_CAPTURE_ONLY=text renders only the shots whose name has `text`.
     let only = std::env::var("KLIPP_CAPTURE_ONLY").unwrap_or_default();
@@ -1257,6 +1258,8 @@ pub fn capture(dir: &std::path::Path, dark: bool) -> Result<(), String> {
     let key = |k: Key| vec![Event::Key(k)];
     let shift = Modifiers { shift: true, ..Default::default() };
     shot("history", &none, &[key(Key::Down)])?;
+    shot("density-compact", &|a| a.cfg.ui.density = klipp_core::config::Density::Compact, &[key(Key::Down)])?;
+    shot("density-spacious", &|a| a.cfg.ui.density = klipp_core::config::Density::Spacious, &[key(Key::Down)])?;
     // Right click on a row: its menu, as wide as its longest row.
     let mut menu = vec![vec![Event::PointerMoved(vec2(200.0, 200.0))], vec![Event::SecondaryDown]];
     menu.extend((0..40).map(|_| Vec::new()));

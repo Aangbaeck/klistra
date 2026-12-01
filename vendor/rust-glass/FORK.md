@@ -38,3 +38,5 @@ Changes, all marked `(klipp fork)` in the source:
 - `menu_width(ctx, rows)`: width a menu needs for its longest label and shortcut (overlay.rs).
 - `Context::hovered_id()`: the widget under the pointer, so a row can stay hovered while the pointer is on a button inside it (context.rs).
 - `TextEngine::families()`, `set_sans(family)`, `default_sans()`: list installed fonts and switch the interface font at runtime (text.rs).
+- `Theme::card_pad`: inner padding of cards and glass panels, for klipp's density setting (theme.rs, ui.rs).
+- Text sharpness: glyph coverage is lifted (more for light text) in shape.wgsl, and glyphs are placed on whole pixels across as well as down (paint.rs).

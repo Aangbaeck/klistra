@@ -25,7 +25,8 @@ pub fn height(cfg: &Config) -> f32 {
     let lines = cfg.plugins.history.preview_lines.clamp(1, 4) as f32;
     let meta = cfg.ui.show_times || cfg.ui.show_source_app;
     let line = (cfg.ui.font_size * 1.3).ceil();
-    (lines * line + if meta { 18.0 } else { 0.0 } + 18.0).max(44.0)
+    let f = cfg.ui.density.factor();
+    (lines * line + if meta { 18.0 } else { 0.0 } + 18.0 * f).max(26.0 + 18.0 * f)
 }
 
 /// `favorite`: a row in the favorites tab, where the star removes the clip
@@ -77,7 +78,8 @@ pub fn clip_row(ui: &mut Ui, cfg: &Config, images: &mut Images, data_dir: &std::
         ClipData::Image { .. } => lines,
     };
     let block = shown_lines as f32 * line_h + meta.as_ref().map_or(0.0, |m| 3.0 + m.size.y);
-    let y0 = if clip.is_image() { r.min.y + 10.0 } else { (r.center().y - block * 0.5).max(r.min.y + 8.0).round() };
+    let pad = (9.0 * cfg.ui.density.factor()).round().max(4.0);
+    let y0 = if clip.is_image() { r.min.y + pad + 1.0 } else { (r.center().y - block * 0.5).max(r.min.y + 8.0).round() };
     let first = y0 + line_h * 0.5;
 
     let mut x = r.min.x + 12.0;
@@ -153,7 +155,7 @@ pub fn clip_row(ui: &mut Ui, cfg: &Config, images: &mut Images, data_dir: &std::
             }
         }
         ClipData::Image { file, width, height, bytes } => {
-            let box_h = h - 16.0;
+            let box_h = h - 2.0 * pad;
             let path = data_dir.join("images").join(file);
             let ppp = ui.ctx.ppp;
             let max_px = (box_h * 2.4 * ppp) as u32;
@@ -173,7 +175,7 @@ pub fn clip_row(ui: &mut Ui, cfg: &Config, images: &mut Images, data_dir: &std::
             };
             let aspect = (*width as f32 / (*height).max(1) as f32).clamp(0.3, 4.0);
             let bw = (box_h * aspect).min(text_w * 0.6);
-            let br = Rect::from_min_size(vec2(x, r.min.y + 8.0), vec2(bw, box_h));
+            let br = Rect::from_min_size(vec2(x, r.min.y + pad), vec2(bw, box_h));
             let badge_l = gif.then(|| ui.layout_text("GIF", &TextStyle::new(ui.ctx.theme.caption - 2.0).weight(Weight::Bold)));
             let mut p = ui.painter();
             match img {
@@ -195,7 +197,7 @@ pub fn clip_row(ui: &mut Ui, cfg: &Config, images: &mut Images, data_dir: &std::
             }
             // Beside the picture: the words that found it (italic: they are
             // not part of the clip), the text found in it, and the meta line.
-            let mut text_y = r.min.y + 10.0;
+            let mut text_y = r.min.y + pad + 1.0;
             if let Some(lb) = clip.label.as_deref().filter(|l| !l.is_empty()) {
                 let chars = ((r.max.x - right - br.max.x - 34.0) / (ui.ctx.theme.caption * 0.55)).max(6.0) as usize;
                 let l = ui.layout_text(&style::clamp_text(lb, 2, chars), &TextStyle::new(ui.ctx.theme.caption + 1.0).italic());

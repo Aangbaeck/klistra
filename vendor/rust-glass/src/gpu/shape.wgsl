@@ -68,6 +68,12 @@ fn fs(in: VOut) -> @location(0) vec4f {
 
     if (s.kind == GLYPH) {
         cov = textureSampleLevel(glyphs, samp, in.t, 0.0).r;
+        // klipp fork: coverage is blended in gamma space, which leaves light
+        // text on dark glass thin and grey at the edges and dark text a little
+        // soft. Lift the coverage, more for light text, as Skia and FreeType's
+        // stem darkening do, so stems read solid.
+        let lum = dot(color.rgb, vec3f(0.2126, 0.7152, 0.0722));
+        cov = pow(cov, mix(0.86, 0.62, lum));
     } else if (s.kind == SPRITE) {
         let t = textureSampleLevel(sprites, samp, in.t, 0.0);
         color = vec4f(t.rgb / max(t.a, 1e-4), t.a * s.color.a);

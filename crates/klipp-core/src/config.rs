@@ -285,6 +285,27 @@ impl Performance {
     }
 }
 
+/// How much room rows and cards get around their content.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Density {
+    Compact,
+    #[default]
+    Normal,
+    Spacious,
+}
+
+impl Density {
+    /// Factor on paddings and gaps.
+    pub fn factor(self) -> f32 {
+        match self {
+            Density::Compact => 0.5,
+            Density::Normal => 1.0,
+            Density::Spacious => 1.5,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum ThemeMode {
@@ -334,6 +355,8 @@ pub struct Ui {
     pub corner_radius: f32,
     /// How opaque the window's own background is, 0.3 to 1.
     pub window_opacity: f32,
+    /// Padding of rows and cards.
+    pub density: Density,
     /// Font family for klipp's text; empty: the desktop's interface font.
     pub font: String,
     /// Language of klipp's own text: "auto" (the desktop's), "en" or "sv".
@@ -364,6 +387,7 @@ impl Default for Ui {
             window_glass: true,
             corner_radius: 18.0,
             window_opacity: 0.72,
+            density: Density::Normal,
             font: String::new(),
             language: "auto".into(),
         }

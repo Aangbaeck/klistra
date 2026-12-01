@@ -50,7 +50,10 @@ impl Plugin for Templates {
             .map(|(i, _)| i)
             .collect();
         let n = list.len();
-        let h = 64.0;
+        // Name and preview lines, with room around them by the density.
+        let f = cx.cfg.ui.density.factor();
+        let top = (11.0 * f).round().max(5.0);
+        let h = (ui.ctx.theme.body * 1.3 + ui.ctx.theme.caption * 1.3 + 6.0 + 2.0 * top).ceil();
         let stride = h + ui.spacing;
         let view = ui.available_height();
         let nav = cx.nav;
@@ -83,10 +86,10 @@ impl Plugin for Templates {
                 let kw = (!t.keyword.is_empty()).then(|| ui.layout_text(&format!("{}{}", prefix, t.keyword), &TextStyle::new(ui.ctx.theme.caption).mono()));
                 let (fg, sec, acc) = (ui.surface.text(), ui.surface.secondary(), ui.ctx.theme.accent);
                 let mut p = ui.painter();
-                p.text(vec2(x, r.min.y + 11.0), &name, fg);
-                p.text(vec2(x, r.min.y + 17.0 + name.size.y), &prev, sec);
+                p.text(vec2(x, r.min.y + top), &name, fg);
+                p.text(vec2(x, r.min.y + top + 6.0 + name.size.y), &prev, sec);
                 if let Some(kw) = kw {
-                    p.text(vec2(r.max.x - 14.0 - kw.size.x, r.min.y + 12.0), &kw, acc);
+                    p.text(vec2(r.max.x - 14.0 - kw.size.x, r.min.y + top + 1.0), &kw, acc);
                 }
             }
         });
