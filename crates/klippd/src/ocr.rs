@@ -45,29 +45,53 @@ impl State {
     }
 }
 
+/// The image file of clip `id`, if it is (still) an image clip.
+fn image_file(g: &crate::Inner, id: u64) -> Option<String> {
+    match g.store.get(id)?.data {
+        ClipData::Image { file, .. } => Some(file),
+        ClipData::Text { .. } => None,
+    }
+}
+
 pub fn worker(d: Arc<Daemon>, rx: Receiver<u64>) {
     for id in rx {
-        let (cfg, path, filter_on) = {
+        let (cfg, path, file) = {
             let g = d.inner.lock().unwrap();
             let Some(clip) = g.store.get(id) else { continue };
             let ClipData::Image { file, width, height, .. } = &clip.data else { continue };
             if !g.cfg.ocr.enabled || (*width as f32 * *height as f32) / 1e6 > g.cfg.ocr.max_megapixels {
                 continue;
             }
-            (g.cfg.ocr.clone(), g.store.image_path(file), g.cfg.ocr.filter_secrets)
+            (g.cfg.ocr.clone(), g.store.image_path(file), file.clone())
         };
         let started = Instant::now();
-        let text = match run(&cfg, &path) {
+        let result = run(&cfg, &path);
+        let mut g = d.inner.lock().unwrap();
+        // Tesseract can take half a minute: the clip may be gone by now, or
+        // its id may belong to another clip.
+        if image_file(&g, id).as_deref() != Some(file.as_str()) {
+            continue;
+        }
+        let text = match result {
             Ok(t) => t,
             Err(e) => {
-                log::warn!("OCR of clip {id}: {e}");
+                log::warn!("OCR of clip {id}: {}", e.message);
+                if !e.retry {
+                    // Marked as read without text, so it is not tried again
+                    // at every start.
+                    g.store.set_ocr(id, Some(String::new()));
+                }
                 continue;
             }
         };
-        let mut g = d.inner.lock().unwrap();
-        if filter_on && let Some(why) = g.filter.check(&text) {
-            log::info!("image text looks like a secret ({why}); the image is removed");
-            g.store.delete(id);
+        if g.cfg.ocr.filter_secrets && let Some(why) = g.filter.check(&text) {
+            if g.store.get(id).is_some_and(|c| c.pinned) {
+                log::info!("image text looks like a secret ({why}); the favorite is kept, its text is not");
+                g.store.set_ocr(id, Some(String::new()));
+            } else {
+                log::info!("image text looks like a secret ({why}); the image is removed");
+                g.store.delete(id);
+            }
             continue;
         }
         log::info!("OCR of clip {id}: {} characters in {} ms", text.chars().count(), started.elapsed().as_millis());
@@ -78,23 +102,47 @@ pub fn worker(d: Arc<Daemon>, rx: Receiver<u64>) {
 /// The text in an image clip: stored already, or read now (also when OCR is
 /// off in the settings, since the user asked for it).
 pub fn text_of(d: &Daemon, id: u64) -> Result<String, String> {
-    let (cfg, path, stored) = {
+    let (cfg, path, file, stored) = {
         let g = d.inner.lock().unwrap();
         let clip = g.store.get(id).ok_or("no such clip")?;
         let ClipData::Image { file, .. } = &clip.data else { return Err("not an image".into()) };
-        (g.cfg.ocr.clone(), g.store.image_path(file), clip.ocr.clone())
+        (g.cfg.ocr.clone(), g.store.image_path(file), file.clone(), clip.ocr.clone())
     };
     if let Some(t) = stored.filter(|t| !t.trim().is_empty()) {
         return Ok(t);
     }
-    let text = run(&cfg, &path)?;
-    d.inner.lock().unwrap().store.set_ocr(id, Some(text.clone()));
+    let text = run(&cfg, &path).map_err(|e| e.message)?;
+    let mut g = d.inner.lock().unwrap();
+    let same = image_file(&g, id).as_deref() == Some(file.as_str());
+    if g.cfg.ocr.filter_secrets && let Some(why) = g.filter.check(&text) {
+        log::info!("text of image {id} looks like a secret ({why}); not kept");
+        if same {
+            g.store.set_ocr(id, Some(String::new()));
+        }
+        return Err("The text looks like a secret, so it is not kept.".into());
+    }
+    if same {
+        g.store.set_ocr(id, Some(text.clone()));
+    }
     Ok(text)
+}
+
+/// Why a run gave no text. `retry`: Tesseract could not be started, so the
+/// image is worth reading again once it is installed.
+pub struct Failed {
+    pub message: String,
+    pub retry: bool,
+}
+
+impl Failed {
+    fn new(message: impl Into<String>, retry: bool) -> Failed {
+        Failed { message: message.into(), retry }
+    }
 }
 
 /// Runs Tesseract with a 30 second limit. Languages that are not installed
 /// are left out, so a missing pack does not fail the run.
-fn run(cfg: &config::Ocr, path: &Path) -> Result<String, String> {
+fn run(cfg: &config::Ocr, path: &Path) -> Result<String, Failed> {
     let installed = State::probe(cfg).languages;
     let langs: Vec<&str> = cfg.languages.iter().map(String::as_str).filter(|l| installed.iter().any(|i| i == l)).collect();
     let langs = if langs.is_empty() { "eng".to_string() } else { langs.join("+") };
@@ -106,21 +154,43 @@ fn run(cfg: &config::Ocr, path: &Path) -> Result<String, String> {
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
-        .map_err(|e| format!("{}: {e}", cfg.command))?;
+        .map_err(|e| Failed::new(format!("{}: {e}", cfg.command), true))?;
+    // Read the output while Tesseract runs: a long text fills the pipe, and
+    // Tesseract would wait for it to be read until the time limit.
+    let mut stdout = child.stdout.take().ok_or_else(|| Failed::new("no output", false))?;
+    let reader = std::thread::spawn(move || {
+        use std::io::Read;
+        let mut out = Vec::new();
+        stdout.read_to_end(&mut out).map(|_| out)
+    });
     let until = Instant::now() + Duration::from_secs(30);
-    loop {
-        match child.try_wait().map_err(|e| e.to_string())? {
-            Some(_) => break,
-            None if Instant::now() > until => {
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if Instant::now() > until => {
                 let _ = child.kill();
-                return Err("took longer than 30 s".into());
+                let _ = child.wait();
+                let _ = reader.join();
+                return Err(Failed::new("took longer than 30 s", false));
             }
-            None => std::thread::sleep(Duration::from_millis(20)),
+            Ok(None) => std::thread::sleep(Duration::from_millis(20)),
+            Err(e) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = reader.join();
+                return Err(Failed::new(e.to_string(), true));
+            }
         }
+    };
+    let out = reader.join().map_err(|_| Failed::new("reading the output failed", false))?.map_err(|e| Failed::new(e.to_string(), false))?;
+    // `nice` exits with 127 when the command is not found.
+    if status.code() == Some(127) {
+        return Err(Failed::new(format!("{}: not found", cfg.command), true));
     }
-    let mut out = String::new();
-    use std::io::Read;
-    child.stdout.take().ok_or("no output")?.read_to_string(&mut out).map_err(|e| e.to_string())?;
+    if !status.success() {
+        return Err(Failed::new(format!("{} failed ({status})", cfg.command), false));
+    }
+    let out = String::from_utf8_lossy(&out);
     // Join the lines Tesseract breaks, keep paragraph breaks.
     let text = out
         .split("\n\n")
