@@ -125,6 +125,48 @@ pub struct Privacy {
     /// Also skip single tokens that look random (long, mixed, high entropy).
     pub entropy_check: bool,
     pub patterns: Vec<SecretPattern>,
+    /// The built in patterns this config has already been given, name to
+    /// pattern. A new built in pattern is added once (deleting it sticks),
+    /// and a changed one replaces the old version if that was not edited.
+    pub seen_patterns: std::collections::BTreeMap<String, String>,
+}
+
+/// Built in patterns as they were before they changed: a config still holding
+/// one of these unedited gets the current version.
+const FORMER_PATTERNS: &[(&str, &str)] = &[(
+    "Assigned secret",
+    r#"(?i)\b(password|passwd|pwd|secret|api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret)\b\s*[:=]\s*['"]?[^\s'"]{8,}"#,
+)];
+
+impl Privacy {
+    /// Brings the built in patterns up to date; true if anything changed.
+    pub fn update_patterns(&mut self) -> bool {
+        let mut changed = false;
+        for d in crate::secrets::default_patterns() {
+            let old = self.seen_patterns.get(&d.name).cloned();
+            match self.patterns.iter_mut().find(|p| p.name == d.name) {
+                Some(p) => {
+                    let unedited = old.as_deref() == Some(p.pattern.as_str())
+                        || FORMER_PATTERNS.iter().any(|(n, f)| *n == d.name && *f == p.pattern);
+                    if p.pattern != d.pattern && unedited {
+                        p.pattern = d.pattern.clone();
+                        changed = true;
+                    }
+                }
+                // Not there: new to this config, or deleted by the user.
+                None if old.is_none() => {
+                    self.patterns.push(d.clone());
+                    changed = true;
+                }
+                None => {}
+            }
+            if old.as_deref() != Some(d.pattern.as_str()) {
+                self.seen_patterns.insert(d.name.clone(), d.pattern.clone());
+                changed = true;
+            }
+        }
+        changed
+    }
 }
 
 impl Default for Privacy {
@@ -138,6 +180,7 @@ impl Default for Privacy {
             keep_secrets_minutes: 10,
             entropy_check: true,
             patterns: crate::secrets::default_patterns(),
+            seen_patterns: crate::secrets::default_patterns().into_iter().map(|p| (p.name, p.pattern)).collect(),
         }
     }
 }
@@ -644,8 +687,11 @@ impl Config {
     /// A broken file is logged and kept, so a typo does not wipe settings.
     pub fn load_from(path: &Path) -> Config {
         match std::fs::read_to_string(path) {
-            Ok(s) => match toml::from_str(&s) {
-                Ok(c) => c,
+            Ok(s) => match toml::from_str::<Config>(&s) {
+                Ok(mut c) => {
+                    c.privacy.update_patterns();
+                    c
+                }
                 Err(e) => {
                     log::error!("{}: {e}; using defaults", path.display());
                     Config::default()
@@ -715,5 +761,32 @@ mod tests {
         let c = Config::default();
         assert!(c.is_secret_app("org.keepassxc.KeePassXC"));
         assert!(!c.is_secret_app("firefox"));
+    }
+}
+
+#[cfg(test)]
+mod pattern_update_tests {
+    use super::*;
+
+    #[test]
+    fn new_patterns_are_added_once_and_unedited_ones_updated() {
+        let defaults = crate::secrets::default_patterns();
+        let mut p = Privacy::default();
+        // An old config: no record of seen patterns, one pattern missing, one
+        // in its former version, one edited by the user.
+        p.seen_patterns.clear();
+        p.patterns.retain(|x| x.name != "Hugging Face token");
+        p.patterns.iter_mut().find(|x| x.name == "Assigned secret").unwrap().pattern = FORMER_PATTERNS[0].1.into();
+        p.patterns.iter_mut().find(|x| x.name == "npm token").unwrap().pattern = "mine".into();
+        assert!(p.update_patterns());
+        assert!(p.patterns.iter().any(|x| x.name == "Hugging Face token"));
+        let cur = |n: &str| defaults.iter().find(|x| x.name == n).unwrap().pattern.clone();
+        assert_eq!(p.patterns.iter().find(|x| x.name == "Assigned secret").unwrap().pattern, cur("Assigned secret"));
+        assert_eq!(p.patterns.iter().find(|x| x.name == "npm token").unwrap().pattern, "mine");
+        assert!(!p.update_patterns());
+        // Deleting a built in pattern sticks.
+        p.patterns.retain(|x| x.name != "Hugging Face token");
+        assert!(!p.update_patterns());
+        assert!(!p.patterns.iter().any(|x| x.name == "Hugging Face token"));
     }
 }
