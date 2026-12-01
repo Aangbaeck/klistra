@@ -551,7 +551,11 @@ impl SettingsApp {
             p.delay_ms = delay.round() as u64;
             toggle(ui, tr("Also set the primary selection (middle click)"), &mut p.set_primary, c);
             if !paste_ready {
-                ui.caption(tr("Pasting is off: klistrad cannot open /dev/uinput. Run `sudo ./packaging/install.sh --permissions`."));
+                ui.caption(if style::packaged_udev_rule() {
+                    tr("Pasting is off: klistrad cannot open /dev/uinput yet. Log out and back in once.")
+                } else {
+                    tr("Pasting is off: klistrad cannot open /dev/uinput. Run `sudo ./packaging/install.sh --permissions`.")
+                });
             }
         });
         card(ui, tr("Terminals"), |ui| {

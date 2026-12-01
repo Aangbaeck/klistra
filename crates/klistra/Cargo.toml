@@ -1,10 +1,12 @@
 [package]
 name = "klistra"
-description = "klistra popup: clipboard history, emoji, GIFs and templates in a glass window"
+description = "Clipboard history: search everything you copied, paste it in any format"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+homepage.workspace = true
+repository.workspace = true
 
 [dependencies]
 klistra-core.workspace = true
@@ -15,3 +17,33 @@ serde_json.workspace = true
 chrono.workspace = true
 image = { version = "0.25", default-features = false, features = ["png", "gif", "jpeg", "webp"] }
 ureq = { version = "3", features = ["json"] }
+
+# `cargo deb -p klistra` (after `cargo build --release`): one package with
+# both programs, the user service, the udev rule for pasting and the emoji data.
+[package.metadata.deb]
+name = "klistra"
+maintainer = "Björn Ångbäck <3142272+Aangbaeck@users.noreply.github.com>"
+copyright = "Björn Ångbäck"
+license-file = ["../../LICENSE-MIT", "0"]
+section = "utils"
+priority = "optional"
+extended-description = """\
+Press Meta+V in any app, find what you copied, press Enter: it is pasted where \
+you were. Searches the whole history including text in screenshots, pastes in \
+other formats, keeps passwords and keys out, and has emoji, GIFs and symbols."""
+# The graphics, Wayland and keyboard libraries are loaded at run time.
+depends = "$auto, libwayland-client0, libxkbcommon0, libxkbcommon-x11-0, libvulkan1"
+recommends = "tesseract-ocr, mesa-vulkan-drivers"
+maintainer-scripts = "../../packaging/deb/"
+assets = [
+    ["target/release/klistra", "usr/bin/", "755"],
+    ["target/release/klistrad", "usr/bin/", "755"],
+    ["../../packaging/deb/klistra.service", "usr/lib/systemd/user/", "644"],
+    ["../../packaging/se.klistra.Klistra.desktop", "usr/share/applications/", "644"],
+    ["../../packaging/icons/se.klistra.Klistra.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
+    ["../../packaging/icons/se.klistra.Klistra-symbolic.svg", "usr/share/icons/hicolor/symbolic/apps/", "644"],
+    ["../../packaging/70-klistra-uinput.rules", "usr/lib/udev/rules.d/", "644"],
+    ["../../packaging/deb/klistra-uinput.conf", "usr/lib/modules-load.d/", "644"],
+    ["../../assets/emoji/kw/*.tsv", "usr/share/klistra/emoji/kw/", "644"],
+    ["../../README.md", "usr/share/doc/klistra/", "644"],
+]

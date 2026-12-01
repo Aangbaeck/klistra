@@ -50,12 +50,18 @@ Seven themes, light and dark, your accent, font and row density.
 
 ## Install
 
+Debian, Ubuntu, Mint:
+
 ```sh
-./packaging/install.sh
-sudo ./packaging/install.sh --permissions   # once, so it can paste for you
+curl -fsSL https://aangbaeck.github.io/klistra/klistra.gpg | sudo tee /usr/share/keyrings/klistra.gpg >/dev/null
+echo "deb [signed-by=/usr/share/keyrings/klistra.gpg] https://aangbaeck.github.io/klistra stable main" | sudo tee /etc/apt/sources.list.d/klistra.list
+sudo apt update && sudo apt install klistra
 ```
 
-Press Meta+V. A one-minute guide shows the rest.
+Log out and in once, then press Meta+V. A one-minute guide shows the rest.
+
+Other distributions: build from source with `./packaging/install.sh`
+([details](docs/DEVELOPMENT.md#install)).
 
 | Key | Does |
 | --- | --- |

@@ -572,8 +572,12 @@ impl Onboarding {
             ui.space(8.0);
             ui.card(|ui| {
                 ui.text_with(&format!("⚠ {}", tr("Pasting is off: klistra copies, and you press Ctrl+V.")), TextStyle::new(ui.ctx.theme.body).weight(Weight::Semibold), Color::ORANGE);
-                ui.secondary(tr("Run once, then log out and in:"));
-                ui.text_with("sudo ./packaging/install.sh --permissions", TextStyle::new(ui.ctx.theme.caption).mono(), ui.surface.text());
+                if crate::style::packaged_udev_rule() {
+                    ui.secondary(tr("Log out and back in once, and klistra pastes for you."));
+                } else {
+                    ui.secondary(tr("Run once, then log out and in:"));
+                    ui.text_with("sudo ./packaging/install.sh --permissions", TextStyle::new(ui.ctx.theme.caption).mono(), ui.surface.text());
+                }
             });
         }
     }

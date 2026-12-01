@@ -1,0 +1,13 @@
+[Unit]
+Description=klistra clipboard history daemon
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/klistrad
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=graphical-session.target

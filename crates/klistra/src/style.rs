@@ -533,6 +533,12 @@ pub fn number(ui: &mut Ui, key: &str, value: &mut f32, range: std::ops::RangeInc
 }
 
 /// Bytes as B, KB or MB.
+/// The package (apt) installed the udev rule for /dev/uinput; it applies
+/// after the next login, with no command to run.
+pub fn packaged_udev_rule() -> bool {
+    std::path::Path::new("/usr/lib/udev/rules.d/70-klistra-uinput.rules").exists()
+}
+
 pub fn bytes(n: usize) -> String {
     match n {
         0..1024 => format!("{n} B"),

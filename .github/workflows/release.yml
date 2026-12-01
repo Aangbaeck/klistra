@@ -1,0 +1,84 @@
+# A tag like v0.2.0 builds the .deb, attaches it to a GitHub release, and adds
+# it to the apt repository served by GitHub Pages from the gh-pages branch.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  deb:
+    # The oldest supported Ubuntu, so the package runs on newer ones too.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Tools
+        run: cargo install cargo-deb --locked
+      - name: Test
+        run: cargo test --release --workspace
+      - name: Build
+        run: cargo build --release --workspace
+      - name: Package
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          case "$v" in [0-9]*) ;; *) v="$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name=="klistra") | .version')~dev$(date +%Y%m%d%H%M)";; esac
+          cargo deb -p klistra --no-build --deb-version "$v"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deb
+          path: target/debian/*.deb
+      - name: GitHub release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" target/debian/*.deb --title "klistra ${GITHUB_REF_NAME#v}" --generate-notes
+
+  apt:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: deb
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: gh-pages
+      - uses: actions/download-artifact@v4
+        with:
+          name: deb
+          path: incoming
+      - name: Signing key
+        env:
+          KEY: ${{ secrets.APT_GPG_PRIVATE_KEY }}
+        run: |
+          echo "$KEY" | gpg --batch --import
+          gpg --export > klistra.gpg
+      - name: Repository
+        run: |
+          sudo apt-get install -y apt-utils
+          mkdir -p pool/main/k/klistra dists/stable/main/binary-amd64
+          mv incoming/*.deb pool/main/k/klistra/
+          apt-ftparchive packages pool > dists/stable/main/binary-amd64/Packages
+          gzip -9kf dists/stable/main/binary-amd64/Packages
+          apt-ftparchive \
+            -o APT::FTPArchive::Release::Origin=klistra \
+            -o APT::FTPArchive::Release::Label=klistra \
+            -o APT::FTPArchive::Release::Suite=stable \
+            -o APT::FTPArchive::Release::Codename=stable \
+            -o APT::FTPArchive::Release::Architectures=amd64 \
+            -o APT::FTPArchive::Release::Components=main \
+            release dists/stable > dists/stable/Release
+          gpg --batch --yes --clearsign -o dists/stable/InRelease dists/stable/Release
+          gpg --batch --yes -abs -o dists/stable/Release.gpg dists/stable/Release
+          touch .nojekyll
+      - name: Publish
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "klistra ${GITHUB_REF_NAME#v}"
+          git push

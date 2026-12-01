@@ -106,6 +106,24 @@ sudo ./packaging/install.sh --permissions # once: lets klistrad type the paste k
 ./packaging/install.sh --uninstall        # removes it again; history and settings are kept
 ```
 
+## Releases
+
+`cargo deb -p klistra` (after `cargo build --release`) makes the .deb; its contents are listed under
+`[package.metadata.deb]` in `crates/klistra/Cargo.toml`, and its install scripts are in
+`packaging/deb`. The package puts the udev rule for `/dev/uinput` in place and enables the user
+service for every login, so nothing has to be run by hand.
+
+To release, raise `version` in the root `Cargo.toml`, commit, and push a tag:
+
+```sh
+git tag v0.2.0 && git push origin v0.2.0
+```
+
+`.github/workflows/release.yml` then tests and builds on Ubuntu 22.04 (the oldest glibc we
+support), attaches the .deb to a GitHub release, and adds it to the apt repository on the
+`gh-pages` branch, served at https://aangbaeck.github.io/klistra. The repository is signed with the
+key in the `APT_GPG_PRIVATE_KEY` secret; its public half is published as `klistra.gpg`.
+
 ## Working on it
 
 ```sh

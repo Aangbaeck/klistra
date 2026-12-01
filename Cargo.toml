@@ -7,6 +7,8 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.90"
 license = "MIT OR Apache-2.0"
+homepage = "https://github.com/Aangbaeck/klistra"
+repository = "https://github.com/Aangbaeck/klistra"
 
 [workspace.dependencies]
 klistra-core = { path = "crates/klistra-core" }

@@ -266,6 +266,8 @@ const ONBOARDING: &[(&str, &str)] = &[
     ("or", "eller"),
     ("switches tabs in the popup", "byter flik i fönstret"),
     ("Copy a screenshot and klistra reads its text, so you can search for it and paste it.", "Kopiera en skärmbild så läser Klistra texten, så att du kan söka efter den och klistra in den."),
+    ("Log out and back in once, and klistra pastes for you.", "Logga ut och in en gång, så klistrar Klistra in åt dig."),
+    ("Pasting is off: klistrad cannot open /dev/uinput yet. Log out and back in once.", "Inklistring är av: klistrad kan inte öppna /dev/uinput än. Logga ut och in en gång."),
 ];
 
 /// Choosing and installing OCR languages (setup guide and Settings).
