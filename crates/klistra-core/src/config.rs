@@ -405,6 +405,9 @@ pub struct Ui {
     pub window_opacity: f32,
     /// Padding of rows and cards.
     pub density: Density,
+    /// The clipboard list runs from the bottom up: the newest clip is at the
+    /// bottom, next to the search field, which is at the bottom too.
+    pub newest_at_bottom: bool,
     /// Font family for klistra's text; empty: the desktop's interface font.
     pub font: String,
     /// Language of klistra's own text: "auto" (the desktop's), "en" or "sv".
@@ -438,7 +441,8 @@ impl Default for Ui {
             window_glass: true,
             corner_radius: 18.0,
             window_opacity: 1.0,
-            density: Density::Compact,
+            density: Density::Normal,
+            newest_at_bottom: true,
             font: "Noto Sans".into(),
             language: "auto".into(),
             settings_width: 960.0,

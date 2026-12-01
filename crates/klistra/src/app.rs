@@ -928,12 +928,21 @@ impl App for KlistraApp {
         // Tabs first, then the search field below them.
         let tabs = if self.page == Page::Main { self.tabs() } else { Vec::new() };
         let tabs_r = Rect::from_min_size(vec2(pad, grab_h + 2.0), vec2(w, 36.0));
-        let header_y = if tabs.len() > 1 { tabs_r.max.y + 10.0 } else { grab_h };
-        let header = Rect::from_min_size(vec2(pad, header_y), vec2(w, 38.0));
+        let below_tabs = if tabs.len() > 1 { tabs_r.max.y + 10.0 } else { grab_h };
         let footer_h = 22.0;
         // Inset from the rounded corners, so the hints do not touch the curve.
         let inset = (body.radius * 0.45).max(6.0);
         let footer = Rect::from_min_size(vec2(pad + inset * 0.6, s.max.y - footer_h - inset), vec2(w - inset * 1.2, footer_h));
+        // The footer only takes room when it has something to say.
+        let bottom = if self.daemon_ok && self.status.problems.is_empty() { s.max.y - inset - 4.0 } else { footer.min.y - 10.0 };
+        // Newest at the bottom: the search field goes to the bottom too, next
+        // to the newest clip.
+        let search_below = self.page == Page::Main && self.cfg.ui.newest_at_bottom;
+        let header = if search_below {
+            Rect::from_min_size(vec2(pad, bottom - 38.0), vec2(w, 38.0))
+        } else {
+            Rect::from_min_size(vec2(pad, below_tabs), vec2(w, 38.0))
+        };
         let _ = grab;
         style::chrome(ctx, true);
         // While the format list is open the window is widened for its
@@ -983,7 +992,7 @@ impl App for KlistraApp {
                         self.last_query.push('\u{0}');
                     }
                 }
-                let mut top = header.max.y + 10.0;
+                let mut top = if search_below { below_tabs } else { header.max.y + 10.0 };
                 if !self.daemon_ok {
                     let br = Rect::from_min_size(vec2(pad, top), vec2(w, 40.0));
                     let mut start = false;
@@ -1001,8 +1010,7 @@ impl App for KlistraApp {
                     top = br.max.y + 6.0;
                 }
                 // Lists keep a 12 pt lane on the right for their scroll bar.
-                // The footer only takes room when it has something to say.
-                let bottom = if self.daemon_ok && self.status.problems.is_empty() { s.max.y - inset - 4.0 } else { footer.min.y - 10.0 };
+                let bottom = if search_below { header.min.y - 10.0 } else { bottom };
                 let content = Rect { min: vec2(pad, top), max: vec2(s.max.x - pad + 8.0, bottom) };
                 let query_changed = self.query != self.last_query;
                 self.last_query = self.query.clone();
@@ -1265,6 +1273,7 @@ pub fn capture(dir: &std::path::Path, dark: bool) -> Result<(), String> {
     let key = |k: Key| vec![Event::Key(k)];
     let shift = Modifiers { shift: true, ..Default::default() };
     shot("history", &none, &[key(Key::Down)])?;
+    shot("history-top-down", &|a| a.cfg.ui.newest_at_bottom = false, &[key(Key::Down)])?;
     shot("density-compact", &|a| a.cfg.ui.density = klistra_core::config::Density::Compact, &[key(Key::Down)])?;
     shot("density-spacious", &|a| a.cfg.ui.density = klistra_core::config::Density::Spacious, &[key(Key::Down)])?;
     // Right click on a row: its menu, as wide as its longest row.

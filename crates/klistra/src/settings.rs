@@ -289,6 +289,7 @@ impl SettingsApp {
         });
         let mut restart = false;
         card(ui, tr("Window"), |ui| {
+            toggle(ui, tr("Newest clip at the bottom"), &mut u.newest_at_bottom, c);
             toggle(ui, tr("Open at the mouse pointer"), &mut u.follow_mouse, c);
             toggle(ui, tr("Close when focus moves away"), &mut u.close_on_blur, c);
             toggle(ui, tr("Close instantly"), &mut u.instant_close, c);
@@ -869,6 +870,7 @@ macro_rules! fields {
 
 fields! {
     "Animation speed" => ui.animation_speed;
+    "Newest clip at the bottom" => ui.newest_at_bottom;
     "Open at the mouse pointer" => ui.follow_mouse;
     "Close when focus moves away" => ui.close_on_blur;
     "Close instantly" => ui.instant_close;

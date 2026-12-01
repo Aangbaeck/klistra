@@ -42,6 +42,9 @@ pub struct History {
     typed_at: f64,
     /// Clips picked with Ctrl+click or Shift+Up/Down, in the order picked.
     marked: Vec<u64>,
+    /// Scroll the selected row into view on the next frame (a new search, or
+    /// the popup opened: from the bottom up that is the end of the list).
+    reveal: bool,
 }
 
 impl History {
@@ -249,6 +252,7 @@ impl Plugin for History {
             self.sel = 0;
             self.typed_at = now;
             set_scroll_offset(ui, "history", Vec2::ZERO);
+            self.reveal = true;
         }
         // Text queries go to the daemon's full text index (all of the history,
         // not just what was loaded); capture mode searches locally. The search
@@ -269,6 +273,7 @@ impl Plugin for History {
                 if new_query {
                     self.sel = 0;
                     set_scroll_offset(ui, "history", Vec2::ZERO);
+                    self.reveal = true;
                 }
             }
             let in_flight = self.searching.as_ref().is_some_and(|(k, _)| *k == key);
@@ -311,10 +316,22 @@ impl Plugin for History {
         let per_page = (view / stride).floor().max(1.0) as usize;
         let bar_h = if self.marked.is_empty() { 0.0 } else { 34.0 };
         let view = view - bar_h;
-        let nav = cx.nav;
+        // From the bottom up the newest clip (index 0) is the last row shown:
+        // Up goes to older clips, and Home to the oldest at the top.
+        let up = cx.cfg.ui.newest_at_bottom;
+        let row_of = |i: usize| if up { n.saturating_sub(1).saturating_sub(i) } else { i };
+        let mut nav = cx.nav;
+        if up {
+            nav.rows = -nav.rows;
+            nav.page = -nav.page;
+            std::mem::swap(&mut nav.home, &mut nav.end);
+        }
+        // Too few clips to fill the view: they sit at its bottom.
+        let lead = if up { (view - (n as f32 * stride - ui.spacing)).max(0.0) } else { 0.0 };
         let before = self.sel.min(n.saturating_sub(1));
-        if move_selection(&mut self.sel, n, &nav, per_page, 1) || nav.moved() {
-            keep_visible(ui, "history", self.sel, stride, view);
+        if move_selection(&mut self.sel, n, &nav, per_page, 1) || nav.moved() || std::mem::take(&mut self.reveal) {
+            self.sel = self.sel.min(n.saturating_sub(1));
+            keep_visible(ui, "history", row_of(self.sel), stride, view - lead);
         }
         self.sel = self.sel.min(n.saturating_sub(1));
         // Up/Down without Shift starts over with one row.
@@ -381,8 +398,12 @@ impl Plugin for History {
         let mut menu: Option<(u64, Response)> = None;
         let m = ui.ctx.input.modifiers;
         let marking = m.ctrl || m.command;
-        ScrollArea::new().id("history").gutter(12.0).height(view).fade(8.0, 12.0).show_rows(ui, row_h, n, |ui, range| {
-            for i in range {
+        if lead > 0.0 {
+            ui.space(lead);
+        }
+        ScrollArea::new().id("history").gutter(12.0).height(view - lead).fade(8.0, 12.0).show_rows(ui, row_h, n, |ui, range| {
+            for d in range {
+                let i = row_of(d);
                 let selected = i == self.sel;
                 match items[i] {
                     Item::Clip(ci) => {
@@ -445,6 +466,8 @@ impl Plugin for History {
     fn reset(&mut self, ctx: &mut Context) {
         self.menu.reset(ctx);
         self.marked.clear();
+        self.sel = 0;
+        self.reveal = true;
     }
 
     fn menu_open(&self, ctx: &Context) -> bool {

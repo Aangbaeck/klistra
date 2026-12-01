@@ -83,7 +83,7 @@ const SETTINGS: &[(&str, &str)] = &[
     ("Density", "Täthet"),
     ("Compact", "Kompakt"),
     ("Spacious", "Luftig"),
-    ("How much room rows and cards get around their text. Compact fits more clips; Spacious is calmer. Default: Compact.", "Hur mycket luft rader och kort får runt texten. Kompakt får plats med fler urklipp; Luftig är lugnare. Standard: Kompakt."),
+    ("How much room rows and cards get around their text. Compact fits more clips; Spacious is calmer. Default: Compact.", "Hur mycket luft rader och kort får runt texten. Kompakt får plats med fler urklipp; Luftig är lugnare. Standard: Normal."),
     ("System font ({font})", "Systemets typsnitt ({font})"),
     ("System font", "Systemets typsnitt"),
     ("Find an installed font…", "Sök typsnitt…"),
@@ -191,6 +191,8 @@ const SETTINGS: &[(&str, &str)] = &[
     ("Settings reset", "Inställningar återställda"),
     ("History cleared", "Historiken rensad"),
     ("Automatic ({language})", "Automatiskt ({language})"),
+    ("Newest clip at the bottom", "Nyaste urklippet längst ner"),
+    ("The clipboard list runs from the bottom up, with the search field at the bottom, so the newest clip is right by it. Off: newest at the top, search at the top. Default: on.", "Urklippslistan går nerifrån och upp, med sökfältet längst ner, så att det nyaste urklippet ligger precis intill. Av: nyaste överst och sökfältet överst. Standard: på."),
 ];
 
 /// The setup guide shown on first start.
