@@ -14,7 +14,7 @@ regex.workspace = true
 log.workspace = true
 chrono.workspace = true
 base64.workspace = true
-rusqlite = { version = "0.43", features = ["bundled"], optional = true }
+rusqlite = { version = "0.43", features = ["bundled", "functions"], optional = true }
 
 [features]
 # The on-disk history (SQLite). Only the daemon needs it.

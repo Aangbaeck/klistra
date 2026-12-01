@@ -105,6 +105,7 @@ impl Store {
         Self::try_open(dir).unwrap_or_else(|e| {
             log::error!("opening the history database: {e}; using a temporary one");
             let db = Connection::open_in_memory().expect("sqlite");
+            let _ = functions(&db);
             let mut s = Store { dir: dir.to_path_buf(), db, cache: Vec::new(), memory_items: 10, clock: 0, next_id: 1, unpinned: 0 };
             s.schema().expect("schema");
             s
@@ -124,6 +125,7 @@ impl Store {
         let db = Connection::open(&path)?;
         // Small page cache: the daemon stays lean, the OS caches the file.
         db.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA cache_size = -512; PRAGMA temp_store = MEMORY; PRAGMA busy_timeout = 2000;")?;
+        functions(&db)?;
         let mut s = Store { dir: dir.to_path_buf(), db, cache: Vec::new(), memory_items: 10, clock: 0, next_id: 1, unpinned: 0 };
         s.schema()?;
         s.migrate_json();
@@ -138,7 +140,10 @@ impl Store {
             .query_row("SELECT coalesce(max(last_used), 0), coalesce(max(id), 0), coalesce(sum(NOT pinned), 0) FROM clips", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
             .unwrap_or((0, 0, 0));
         self.clock = clock;
-        self.next_id = id + 1;
+        // Never lower: an id handed out once is never given to another clip
+        // while the daemon runs, so work queued by id (OCR) cannot land on
+        // the wrong clip after the newest one is deleted.
+        self.next_id = self.next_id.max(id + 1);
         self.unpinned = unpinned;
     }
 
@@ -327,25 +332,43 @@ impl Store {
         }
         let long: Vec<&String> = words.iter().filter(|w| w.chars().count() >= 3).collect();
         let short: Vec<&String> = words.iter().filter(|w| w.chars().count() < 3).collect();
-        let mut sql = format!("SELECT {} FROM clips c", preview_cols("c."));
+        let like = |w: &str| {
+            let esc = w.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_");
+            format!("%{esc}%")
+        };
+        // ulower: lowercase for all of Unicode (SQLite's lower() folds ASCII only).
+        const LIKE: &str = " AND (ulower(coalesce(c.text, '') || ' ' || coalesce(c.ocr, '') || ' ' || coalesce(c.source, '') || ' ' || coalesce(c.label, '')) LIKE ? ESCAPE '\\')";
+        let mut sql = format!("SELECT {} FROM clips c WHERE 1", preview_cols("c."));
         let mut args: Vec<String> = Vec::new();
         if !long.is_empty() {
-            // The index hands out matches newest id first and stops early, so a
-            // common word over a huge history costs no more than a rare one.
-            sql.push_str(&format!(" WHERE c.id IN (SELECT rowid FROM clips_fts WHERE clips_fts MATCH ? ORDER BY rowid DESC LIMIT {})", (limit * 4).max(400)));
-            args.push(long.iter().map(|w| format!("\"{}\"", w.replace('"', "\"\""))).collect::<Vec<_>>().join(" "));
-        } else {
-            sql.push_str(" WHERE 1");
+            let fts = long.iter().map(|w| format!("\"{}\"", w.replace('"', "\"\""))).collect::<Vec<_>>().join(" ");
+            // Few matches: take them all from the index, then order. Many
+            // matches: walk the clips in list order and stop at the limit,
+            // which is quick because matches are common. Either way every
+            // match is ranked, not only the newest few.
+            let cap = (limit * 20).max(2000) as i64;
+            let many = self
+                .db
+                .prepare_cached("SELECT count(*) FROM (SELECT 1 FROM clips_fts WHERE clips_fts MATCH ?1 LIMIT ?2)")
+                .and_then(|mut st| st.query_row(params![fts, cap], |r| r.get::<_, i64>(0)))
+                .is_ok_and(|n| n >= cap);
+            if many {
+                for w in &long {
+                    sql.push_str(LIKE);
+                    args.push(like(w));
+                }
+            } else {
+                sql.push_str(" AND c.id IN (SELECT rowid FROM clips_fts WHERE clips_fts MATCH ?)");
+                args.push(fts);
+            }
         }
         for w in &short {
-            sql.push_str(" AND (lower(coalesce(c.text, '') || ' ' || coalesce(c.ocr, '') || ' ' || coalesce(c.source, '') || ' ' || coalesce(c.label, '')) LIKE ? ESCAPE '\\')");
-            let esc = w.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_");
-            args.push(format!("%{esc}%"));
+            sql.push_str(LIKE);
+            args.push(like(w));
         }
-        if long.is_empty() {
-            // Short words only: walk the newest clips and stop at the limit.
-            sql.push_str(&format!(" ORDER BY c.last_used DESC LIMIT {limit}"));
-        }
+        // Every filter is applied before the limit, so the hits are the best
+        // overall: favorites first, then the most recently used.
+        sql.push_str(&format!(" ORDER BY c.pinned DESC, c.last_used DESC LIMIT {limit}"));
         let hits: Vec<Clip> = self
             .db
             .prepare_cached(&sql)
@@ -586,6 +609,15 @@ impl Store {
     }
 }
 
+/// SQL functions the queries use: `ulower(text)`, lowercase for all of
+/// Unicode, so short words match "Är" when "är" is typed.
+fn functions(db: &Connection) -> rusqlite::Result<()> {
+    use rusqlite::functions::FunctionFlags;
+    db.create_scalar_function("ulower", 1, FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC, |ctx| {
+        Ok(ctx.get::<Option<String>>(0)?.map(|s| s.to_lowercase()))
+    })
+}
+
 fn private(path: &Path, mode: u32) {
     use std::os::unix::fs::PermissionsExt;
     if path.exists() {
@@ -723,6 +755,50 @@ mod tests {
         assert_eq!(s.search("happy", 10, false).first().map(|c| c.id), Some(id));
         // Short words go through LIKE.
         assert_eq!(s.search("ca", 10, false).first().map(|c| c.id), Some(id));
+        let _ = fs::remove_dir_all(&dir);
+    }
+    #[test]
+    fn ids_are_not_reused_after_deleting_the_newest() {
+        let dir = tmp();
+        let cfg = config::History::default();
+        let mut s = Store::open(&dir);
+        let Added::New(a) = s.add_text("first".into(), None, &cfg) else { panic!() };
+        let Added::New(b) = s.add_text("second".into(), None, &cfg) else { panic!() };
+        s.delete(b);
+        let Added::New(c) = s.add_text("third".into(), None, &cfg) else { panic!() };
+        assert!(c > b && b > a, "{a} {b} {c}");
+        s.set_pinned(a, true);
+        s.delete(c);
+        let Added::New(d) = s.add_text("fourth".into(), None, &cfg) else { panic!() };
+        assert!(d > c);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn search_ranks_over_all_matches() {
+        let dir = tmp();
+        let cfg = config::History { max_items: 5000, ..Default::default() };
+        let mut s = Store::open(&dir);
+        let Added::New(old) = s.add_text("common alpha word, Är xy here".into(), None, &cfg) else { panic!() };
+        let Added::New(fav) = s.add_text("common alpha favorite".into(), None, &cfg) else { panic!() };
+        s.set_pinned(fav, true);
+        // "common" matches more than 2000 clips (walked in list order),
+        // "alpha" about 1000 (taken from the index): both paths are tested.
+        for i in 0..2100 {
+            s.add_text(if i < 1000 { format!("common alpha {i}") } else { format!("common {i}") }, None, &cfg);
+        }
+        let ids = |s: &Store, q: &str| s.search(q, 20, false).into_iter().map(|c| c.id).collect::<Vec<_>>();
+        for w in ["common", "alpha"] {
+            assert_eq!(ids(&s, w).first(), Some(&fav), "favorites come first even when old");
+            assert_eq!(ids(&s, &format!("{w} xy")), vec![old], "short words filter before the limit");
+            assert_eq!(ids(&s, &format!("är {w}")), vec![old], "short words fold case beyond ASCII");
+            assert_eq!(ids(&s, &format!("ÄR {}", w.to_uppercase())), vec![old]);
+            assert!(!ids(&s, w).contains(&old));
+        }
+        s.mark_used(old, true);
+        for w in ["common", "alpha"] {
+            assert_eq!(ids(&s, w)[..2], [fav, old], "recently used old clip is found");
+        }
         let _ = fs::remove_dir_all(&dir);
     }
 }
