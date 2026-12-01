@@ -1,0 +1,17 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>klistra apt repository</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 46rem; margin: 3rem auto; padding: 0 1rem; color: #e6e6e6; background: #141519; }
+  a { color: #8fb4ff; }
+  pre { background: #1f2026; padding: 1rem; border-radius: 8px; overflow-x: auto; }
+</style>
+<h1>klistra</h1>
+<p>Clipboard history for Linux. Source and screenshots: <a href="https://github.com/Aangbaeck/klistra">github.com/Aangbaeck/klistra</a>.</p>
+<h2>Install on Debian, Ubuntu or Mint</h2>
+<pre>curl -fsSL https://aangbaeck.github.io/klistra/klistra.gpg | sudo tee /usr/share/keyrings/klistra.gpg &gt;/dev/null
+echo "deb [signed-by=/usr/share/keyrings/klistra.gpg] https://aangbaeck.github.io/klistra stable main" | sudo tee /etc/apt/sources.list.d/klistra.list
+sudo apt update
+sudo apt install klistra</pre>
+<p>Log out and back in once, then press Meta+V.</p>
