@@ -15,7 +15,7 @@ jobs:
     # The oldest supported Ubuntu, so the package runs on newer ones too.
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Tools
@@ -29,7 +29,7 @@ jobs:
           v="${GITHUB_REF_NAME#v}"
           case "$v" in [0-9]*) ;; *) v="$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name=="klistra") | .version')~dev$(date +%Y%m%d%H%M)";; esac
           cargo deb -p klistra --no-build --deb-version "$v"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: deb
           path: target/debian/*.deb
@@ -44,10 +44,10 @@ jobs:
     needs: deb
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: gh-pages
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v5
         with:
           name: deb
           path: incoming
