@@ -63,7 +63,7 @@ pub fn clip_row(ui: &mut Ui, cfg: &Config, images: &mut Images, data_dir: &std::
     }
     if let (Some(why), Some(exp)) = (&clip.secret, clip.expires) {
         let mins = ((exp - klipp_core::now_ms()).max(0) as f64 / 60_000.0).ceil() as i64;
-        meta = vec![trf("{why} · gone in {mins} min", &[("why", why), ("mins", &mins.to_string())])];
+        meta = vec![trf("{why} · gone in {mins} min", &[("why", crate::i18n::tr_any(why)), ("mins", &mins.to_string())])];
     }
     let meta = (!meta.is_empty()).then(|| ui.layout_text(&meta.join(" · "), &TextStyle::new(ui.ctx.theme.caption)));
 

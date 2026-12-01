@@ -185,6 +185,7 @@ const SETTINGS: &[(&str, &str)] = &[
 
 /// The setup guide shown on first start.
 const ONBOARDING: &[(&str, &str)] = &[
+    ("The new shortcut works once you finish this guide.", "Den nya genvägen fungerar när du har gått klart guiden."),
     ("Permissions", "Behörigheter"),
     ("Welcome to klipp", "Välkommen till klipp"),
     ("The clipboard history is always there. Choose which other tabs you want:", "Urklippshistoriken finns alltid med. Välj vilka andra flikar du vill ha:"),
@@ -264,6 +265,7 @@ const THEMES: &[(&str, &str)] = &[
 
 /// The popup window: header, toasts, footer, edit and delete dialogs.
 const APP: &[(&str, &str)] = &[
+    ("Save (Ctrl+Enter)", "Spara (Ctrl+Enter)"),
     ("Pinned: stays open and on top. Click to unpin", "Fäst: stannar öppen och överst. Klicka för att lossa"),
     ("Pin: keep the window open and on top", "Fäst: håll fönstret öppet och överst"),
     ("Settings (Ctrl+,)", "Inställningar (Ctrl+,)"),

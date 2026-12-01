@@ -18,13 +18,17 @@ pub struct Onboarding {
     note: Option<String>,
     /// Tesseract being installed through pkexec.
     langs: crate::ocr_langs::Installer,
+    /// klippd restarts when the guide ends, for a changed shortcut.
+    pub restart_at_end: bool,
     /// The desktop's languages were chosen for OCR (once).
     langs_seeded: bool,
 }
 
 pub enum Done {
     Finished,
-    RestartDaemon,
+    /// klippd reads the configuration again (no restart: that would also
+    /// end this guide, which runs in klippd's popup).
+    Reload,
 }
 
 const STEPS: usize = 4;
@@ -86,7 +90,7 @@ fn bind_sway() -> bool {
 /// The end of the first run: terminals and password managers found on this
 /// computer join the lists, and emoji search and GIFs follow the desktop's
 /// language.
-fn finish(cfg: &mut Config) {
+pub fn finish(cfg: &mut Config) {
     if !cfg.onboarded {
         merge(&mut cfg.paste.terminal_apps, crate::apps::terminals());
         merge(&mut cfg.privacy.secret_apps, crate::apps::password_managers());
@@ -232,7 +236,7 @@ impl Onboarding {
                             ui.horizontal(|ui| {
                                 if ui.add(Button::new(tr("Free Super+V")).icon(Icon::Keyboard)).clicked() && free_gnome_super_v() {
                                     self.gnome_v = Some(false);
-                                    done = Some(Done::RestartDaemon);
+                                    self.restart_at_end = true;
                                 }
                             });
                         } else {
@@ -241,10 +245,17 @@ impl Onboarding {
                     }
                     if !own_config {
                         ui.space(6.0);
-                        style::row(ui, tr("Shortcut"), |ui| *changed |= style::shortcut_field(ui, "onboarding", &mut cfg.hotkey.trigger, 200.0));
+                        let mut new_key = false;
+                        style::row(ui, tr("Shortcut"), |ui| new_key = style::shortcut_field(ui, "onboarding", &mut cfg.hotkey.trigger, 200.0));
+                        *changed |= new_key;
                         ui.caption(tr("If no shortcut works, bind the command `klipp toggle` to a key in the system settings. It always works."));
-                        if ui.add(Button::new(tr("Restart klippd to apply")).icon(Icon::Flash)).clicked() {
-                            done = Some(Done::RestartDaemon);
+                        // Restarting klippd now would end this guide (it runs in
+                        // klippd's popup), so a new shortcut applies at the end.
+                        if new_key {
+                            self.restart_at_end = true;
+                        }
+                        if self.restart_at_end {
+                            ui.caption(tr("The new shortcut works once you finish this guide."));
                         }
                     }
                 }
@@ -284,7 +295,7 @@ impl Onboarding {
                     let (c, installed_now) = crate::ocr_langs::chooser(ui, &mut cfg.ocr, &status.ocr_languages, &mut self.langs, false);
                     *changed |= c;
                     if installed_now {
-                        done = Some(Done::RestartDaemon);
+                        done = Some(Done::Reload);
                     }
                     ui.space(8.0);
                     match status.backend.as_str() {

@@ -511,6 +511,15 @@ impl KlippApp {
             } else if self.confirm_open {
                 self.confirm_open = false;
             } else if self.page != Page::Main {
+                // Esc skips the setup guide for good, as its hint says.
+                if self.page == Page::Onboarding {
+                    crate::onboarding::finish(&mut self.cfg);
+                    self.dirty = true;
+                    self.save_now();
+                    if std::mem::take(&mut self.onboarding.restart_at_end) {
+                        start_daemon(true);
+                    }
+                }
                 self.page = Page::Main;
             } else if menu_open {
                 // Esc closes a row's menu, not the popup.
@@ -1043,12 +1052,14 @@ impl App for KlippApp {
                     Some(Done::Finished) => {
                         self.save_now();
                         self.page = Page::Main;
+                        // A shortcut changed in the guide: klippd binds it at start.
+                        if std::mem::take(&mut self.onboarding.restart_at_end) {
+                            start_daemon(true);
+                        }
                     }
-                    Some(Done::RestartDaemon) => {
+                    Some(Done::Reload) => {
                         self.save_now();
-                        start_daemon(true);
-                        ctx.toast(Some(Icon::Flash), tr("Restarting klippd…"));
-                        std::thread::sleep(Duration::from_millis(600));
+                        let _ = ipc::send(&Request::Reload);
                         self.refresh();
                     }
                     None => {}
