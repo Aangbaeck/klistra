@@ -111,7 +111,7 @@ pub fn run(page: Page) -> Result<(), String> {
     crate::i18n::set(&cfg.ui.language);
     let options = Options {
         title: "klistra settings".into(),
-        size: (960.0, 680.0),
+        size: (cfg.ui.settings_width.clamp(760.0, 3000.0), cfg.ui.settings_height.clamp(500.0, 2400.0)),
         min_size: (760.0, 500.0),
         vsync: true,
         low_power: true,
@@ -190,30 +190,20 @@ impl SettingsApp {
     }
 
     /// Title and description of the page (and a plugin's on/off switch).
-    fn page_head(&mut self, ui: &mut Ui, c: &mut bool) {
-        let (title, detail, plugin): (&str, &str, Option<&'static str>) = match self.page {
-            Page::General => (tr("General"), tr("How klistra opens and behaves. Each plugin has its own page in the sidebar."), None),
-            Page::Appearance => (tr("Appearance"), tr("Look of the popup."), None),
-            Page::Privacy => (tr("Privacy"), tr("Passwords and keys are secrets. A secret is never written to disk: klistra keeps it in memory for a while so you can paste it again, then forgets it."), None),
-            Page::Pasting => (tr("Shortcut & pasting"), tr("How the popup opens and how klistra pastes into the app you came from."), None),
-            Page::About => (tr("About"), tr("klistra, a clipboard history for Linux."), None),
+    fn page_head(&mut self, ui: &mut Ui) {
+        let (title, detail): (&str, &str) = match self.page {
+            Page::General => (tr("General"), tr("How klistra opens and behaves. Each plugin has its own page in the sidebar.")),
+            Page::Appearance => (tr("Appearance"), tr("Look of the popup.")),
+            Page::Privacy => (tr("Privacy"), tr("Passwords and keys are secrets. A secret is never written to disk: klistra keeps it in memory for a while so you can paste it again, then forgets it.")),
+            Page::Pasting => (tr("Shortcut & pasting"), tr("How the popup opens and how klistra pastes into the app you came from.")),
+            Page::About => (tr("About"), tr("klistra, a clipboard history for Linux.")),
             Page::Plugin(id) => match self.plugins.iter().find(|p| p.id() == id) {
-                Some(p) => (p.title(), p.description(), Some(id)),
+                Some(p) => (p.title(), p.description()),
                 None => return,
             },
         };
-        ui.horizontal(|ui| {
-            ui.heading(title);
-            if let Some(id) = plugin.filter(|id| *id != "history") {
-                ui.horizontal_right(|ui| {
-                    let mut on = self.cfg.plugins.enabled(id);
-                    if ui.add(Toggle::new(&mut on)).changed() {
-                        self.cfg.plugins.set_enabled(id, on);
-                        *c = true;
-                    }
-                });
-            }
-        });
+        // Plugins are turned on and off under General → Tabs, not here.
+        ui.heading(title);
         ui.secondary(detail);
         ui.space(6.0);
     }
@@ -225,7 +215,7 @@ impl SettingsApp {
         let page = self.page;
         // The page's title and description stay at the top; only the cards
         // below them scroll.
-        self.page_head(ui, &mut c);
+        self.page_head(ui);
         ScrollArea::new().id("settings-page").gutter(18.0).bar_track(64.0, 10.0).fade(10.0, 18.0).show(ui, |ui| {
             ui.spacing = 10.0;
             match page {
@@ -1094,6 +1084,14 @@ impl App for SettingsApp {
             ctx.host.push(HostCmd::Close);
         }
         let s = ctx.screen;
+        // Remember the window's size; saved once the resizing has stopped.
+        let (w, h) = (s.width().round(), s.height().round());
+        if !self.offline && w >= 760.0 && h >= 500.0 && ((w - self.cfg.ui.settings_width).abs() > 0.5 || (h - self.cfg.ui.settings_height).abs() > 0.5) {
+            self.cfg.ui.settings_width = w;
+            self.cfg.ui.settings_height = h;
+            self.dirty = true;
+            self.dirty_at = ctx.time;
+        }
         // Borderless: drag by the top strip, close with the button, resize
         // from the bottom right corner.
         let mut close = false;

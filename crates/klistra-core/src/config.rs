@@ -95,12 +95,12 @@ pub struct History {
 impl Default for History {
     fn default() -> Self {
         Self {
-            max_items: 100,
+            max_items: 1000,
             memory_items: 10,
             max_age_days: 0,
             save_images: true,
-            max_image_bytes: 25 * 1024 * 1024,
-            max_text_bytes: 512 * 1024,
+            max_image_bytes: 38 * 1024 * 1024,
+            max_text_bytes: 4 * 1024 * 1024,
             move_to_top_on_paste: true,
             ignore_blank: true,
         }
@@ -211,7 +211,12 @@ pub struct Formats {
 
 impl Default for Formats {
     fn default() -> Self {
-        Formats { hidden: Vec::new(), shown: Vec::new(), order: Vec::new(), separator: "\\n".into() }
+        Formats {
+            hidden: vec!["base64_encode".into()],
+            shown: vec!["json_pretty".into(), "json_compact".into()],
+            order: Vec::new(),
+            separator: "\\n".into(),
+        }
     }
 }
 
@@ -361,6 +366,9 @@ pub struct Ui {
     pub font: String,
     /// Language of klistra's own text: "auto" (the desktop's), "en" or "sv".
     pub language: String,
+    /// Size of the settings window, as the user left it.
+    pub settings_width: f32,
+    pub settings_height: f32,
 }
 
 impl Default for Ui {
@@ -369,33 +377,35 @@ impl Default for Ui {
             performance: Performance::Fast,
             animation_speed: 1.0,
             low_power_gpu: false,
-            theme: ThemeMode::Auto,
-            look: "aurora".into(),
-            accent: "blue".into(),
-            width: 460.0,
-            height: 600.0,
+            theme: ThemeMode::Dark,
+            look: "graphite".into(),
+            accent: "#7C8BA1".into(),
+            width: 775.0,
+            height: 672.0,
             follow_mouse: true,
             close_on_blur: true,
             instant_close: true,
-            show_source_app: true,
+            show_source_app: false,
             font_size: 14.0,
-            frost: 0.35,
-            high_contrast: false,
+            frost: 1.0,
+            high_contrast: true,
             show_times: false,
             show_use_count: false,
             tray_icon: true,
             window_glass: true,
             corner_radius: 18.0,
-            window_opacity: 0.72,
-            density: Density::Normal,
-            font: String::new(),
+            window_opacity: 1.0,
+            density: Density::Compact,
+            font: "Noto Sans".into(),
             language: "auto".into(),
+            settings_width: 960.0,
+            settings_height: 680.0,
         }
     }
 }
 
 /// Ids of the built in plugins, in their default tab order.
-pub const PLUGIN_IDS: &[&str] = &["history", "favorites", "templates", "emoji", "gifs", "symbols", "kaomoji", "emoticons", "cjk"];
+pub const PLUGIN_IDS: &[&str] = &["history", "emoji", "gifs", "favorites", "templates", "symbols", "kaomoji", "emoticons", "cjk"];
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
@@ -526,7 +536,7 @@ pub struct TemplatesPlugin {
 
 impl Default for TemplatesPlugin {
     fn default() -> Self {
-        Self { enabled: true, prefix: "/".into(), items: crate::templates::defaults() }
+        Self { enabled: false, prefix: "/".into(), items: crate::templates::defaults() }
     }
 }
 
@@ -573,7 +583,7 @@ impl Default for EmojiPlugin {
             enabled: true,
             languages: vec!["en".into()],
             skin_tone: SkinTone::None,
-            cell_size: 44.0,
+            cell_size: 50.0,
             recents: true,
             recent: Vec::new(),
             recent_max: 24,
@@ -615,12 +625,12 @@ pub struct GifsPlugin {
 impl Default for GifsPlugin {
     fn default() -> Self {
         Self {
-            enabled: false,
+            enabled: true,
             provider: "klipy".into(),
             api_key: String::new(),
             base_url: String::new(),
             customer_id: String::new(),
-            rating: "pg-13".into(),
+            rating: "r".into(),
             paste_as: GifPaste::File,
             locale: "en_US".into(),
             limit: 24,
