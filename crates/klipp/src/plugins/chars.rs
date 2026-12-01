@@ -149,7 +149,7 @@ impl Plugin for Chars {
                 let r = ui.alloc(vec2(w, cell.y));
                 match lines[li] {
                     Line::Header(name) => {
-                        let l = ui.layout_text(name, &TextStyle::new(ui.ctx.theme.caption).weight(Weight::Semibold));
+                        let l = ui.layout_text(tr(name), &TextStyle::new(ui.ctx.theme.caption).weight(Weight::Semibold));
                         let c = ui.surface.secondary();
                         ui.painter().text(vec2(r.min.x + 6.0, r.max.y - l.size.y - 6.0), &l, c);
                     }
