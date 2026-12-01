@@ -215,9 +215,16 @@ pub fn clip_row(ui: &mut Ui, cfg: &Config, images: &mut Images, data_dir: &std::
             }
             if let Some(o) = clip.ocr.as_deref().filter(|o| !o.is_empty()) {
                 let chars = ((r.max.x - right - br.max.x - 12.0) / (ui.ctx.theme.caption * 0.55)).max(6.0) as usize;
-                let lo = ui.layout_text(&style::clamp_text(o, 3, chars), &TextStyle::new(ui.ctx.theme.caption));
-                let sec = ui.surface.secondary();
-                ui.painter().text(vec2(br.max.x + 12.0, text_y), &lo, sec);
+                // As many lines as fit above the meta line (or the bottom
+                // padding): a compact row has room for fewer than three.
+                let line_h = ui.layout_text("Ag", &TextStyle::new(ui.ctx.theme.caption)).size.y.max(1.0);
+                let bottom = meta.as_ref().map_or(r.max.y - pad, |m| r.max.y - 8.0 - m.size.y - 2.0);
+                let fit = ((bottom - text_y) / line_h).floor().clamp(0.0, 3.0) as usize;
+                if fit > 0 {
+                    let lo = ui.layout_text(&style::clamp_text(o, fit, chars), &TextStyle::new(ui.ctx.theme.caption));
+                    let sec = ui.surface.secondary();
+                    ui.painter().text(vec2(br.max.x + 12.0, text_y), &lo, sec);
+                }
             }
             if let Some(m) = &meta {
                 ui.painter().text(vec2(br.max.x + 12.0, r.max.y - 8.0 - m.size.y), m, tert);
