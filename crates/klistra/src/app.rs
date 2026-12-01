@@ -664,7 +664,12 @@ impl KlistraApp {
         region(ctx, "header", r, |ui| {
             ui.horizontal(|ui| {
                 if page == Page::Main {
-                    let w = ui.available_width() - 84.0;
+                    // Room between the field and the two buttons, and to the
+                    // window's edge on the right.
+                    let gap = 10.0;
+                    let right = 6.0;
+                    ui.spacing = gap;
+                    let w = ui.available_width() - 2.0 * ui.ctx.theme.control_height - 2.0 * gap - right;
                     let resp = ui.add(TextEdit::new(&mut self.query).hint(plugin_hint).search().icon(Icon::Search).width(w));
                     if !picker_open {
                         ui.ctx.set_focus(Some(resp.id));
