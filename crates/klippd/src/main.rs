@@ -519,7 +519,7 @@ impl Daemon {
                 if cfg.privacy.keep_secrets_minutes == 0 {
                     self.secrets.lock().unwrap().clear();
                 }
-                KEEP_CONCEALED.store(cfg.privacy.keep_secrets_minutes > 0, std::sync::atomic::Ordering::Relaxed);
+                wayland::LIMITS.set(&cfg);
                 g.store.prune(&cfg.history);
                 let fast = cfg.ui.performance.resident();
                 // Placement and close animation live in the KWin script.
@@ -546,10 +546,6 @@ impl Daemon {
         }
     }
 }
-
-/// Whether the clipboard watcher reads clips flagged by password managers.
-static KEEP_CONCEALED_FLAG: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
-static KEEP_CONCEALED: &std::sync::atomic::AtomicBool = &KEEP_CONCEALED_FLAG;
 
 struct TrayActions(Arc<Daemon>);
 
@@ -728,14 +724,8 @@ fn main() {
     }
 
     let cfg = d.inner.lock().unwrap().cfg.clone();
-    let limits = wayland::Limits {
-        max_text: cfg.history.max_text_bytes,
-        max_image: cfg.history.max_image_bytes,
-        images: cfg.history.save_images,
-        respect_hints: cfg.privacy.respect_password_hints,
-        keep_concealed: KEEP_CONCEALED,
-    };
-    KEEP_CONCEALED.store(cfg.privacy.keep_secrets_minutes > 0, std::sync::atomic::Ordering::Relaxed);
+    wayland::LIMITS.set(&cfg);
+    let limits = &wayland::LIMITS;
     let wayland = std::env::var_os("WAYLAND_DISPLAY").is_some();
     let kde = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default().to_uppercase().contains("KDE");
 

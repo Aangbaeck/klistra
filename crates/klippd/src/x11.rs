@@ -242,7 +242,7 @@ impl X {
 pub fn run(
     captures: Sender<Capture>,
     cmds: Commands,
-    limits: Limits,
+    limits: &'static Limits,
     hotkeys: Vec<String>,
     on_hotkey: Arc<dyn Fn() + Send + Sync>,
     grabbed: Arc<dyn Fn(String) + Send + Sync>,
@@ -317,17 +317,17 @@ pub fn run(
                 if mimes.iter().any(|m| m == OWN_MIME) {
                     continue;
                 }
-                let concealed = limits.respect_hints && klipp_core::secrets::concealed(&mimes);
+                let concealed = limits.respect_hints() && klipp_core::secrets::concealed(&mimes);
                 let Some((mime, image)) = clipboard::choose(&mimes) else { continue };
-                if concealed && (image || !limits.keep_concealed.load(std::sync::atomic::Ordering::Relaxed)) {
+                if concealed && (image || !limits.keep_concealed()) {
                     log::info!("skipped a clip marked secret by its owner");
                     continue;
                 }
-                if image && !limits.images {
+                if image && !limits.images() {
                     continue;
                 }
                 let target = intern(&x.c, mime)?;
-                let max = if image { limits.max_image } else { limits.max_text };
+                let max = if image { limits.max_image() } else { limits.max_text() };
                 let Some(bytes) = x.convert(target, max) else { continue };
                 let data = if image { Data::Png(bytes) } else { Data::Text(String::from_utf8_lossy(&bytes).into_owned()) };
                 let _ = captures.send(Capture { data, mimes, source, concealed });

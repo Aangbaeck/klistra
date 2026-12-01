@@ -7,6 +7,8 @@
 use std::collections::HashMap;
 use std::os::fd::{AsFd, AsRawFd};
 use std::sync::Arc;
+use std::sync::atomic::Ordering::Relaxed;
+use std::sync::atomic::{AtomicBool, AtomicUsize};
 use std::sync::mpsc::Sender;
 
 use wayland_client::globals::{GlobalListContents, registry_queue_init};
@@ -15,18 +17,57 @@ use wayland_client::{Connection, Dispatch, EventQueue, Proxy, QueueHandle, event
 
 use crate::clipboard::{self, Capture, Cmd, Commands, Data, OWN_MIME, Offer};
 
-/// Limits for reading, passed from the config.
-#[derive(Clone, Copy)]
+/// Limits for reading, from the config. Shared with the watcher threads and
+/// updated when the settings are reloaded.
 pub struct Limits {
-    pub max_text: usize,
-    pub max_image: usize,
-    pub images: bool,
+    max_text: AtomicUsize,
+    max_image: AtomicUsize,
+    images: AtomicBool,
     /// Clips flagged by password managers are treated as secrets (config
     /// `respect_password_hints`).
-    pub respect_hints: bool,
+    respect_hints: AtomicBool,
     /// Read flagged clips, to keep them for a while in memory. False while
     /// secrets are not kept at all: then flagged clips are never read.
-    pub keep_concealed: &'static std::sync::atomic::AtomicBool,
+    keep_concealed: AtomicBool,
+}
+
+/// The limits the watchers read; set from the config at start and on reload.
+pub static LIMITS: Limits = Limits {
+    max_text: AtomicUsize::new(0),
+    max_image: AtomicUsize::new(0),
+    images: AtomicBool::new(false),
+    respect_hints: AtomicBool::new(true),
+    keep_concealed: AtomicBool::new(false),
+};
+
+impl Limits {
+    pub fn set(&self, cfg: &klipp_core::config::Config) {
+        self.max_text.store(cfg.history.max_text_bytes, Relaxed);
+        self.max_image.store(cfg.history.max_image_bytes, Relaxed);
+        self.images.store(cfg.history.save_images, Relaxed);
+        self.respect_hints.store(cfg.privacy.respect_password_hints, Relaxed);
+        self.keep_concealed.store(cfg.privacy.keep_secrets_minutes > 0, Relaxed);
+    }
+
+    pub fn max_text(&self) -> usize {
+        self.max_text.load(Relaxed)
+    }
+
+    pub fn max_image(&self) -> usize {
+        self.max_image.load(Relaxed)
+    }
+
+    pub fn images(&self) -> bool {
+        self.images.load(Relaxed)
+    }
+
+    pub fn respect_hints(&self) -> bool {
+        self.respect_hints.load(Relaxed)
+    }
+
+    pub fn keep_concealed(&self) -> bool {
+        self.keep_concealed.load(Relaxed)
+    }
 }
 
 pub type ActiveApp = Arc<dyn Fn() -> Option<String> + Send + Sync>;
@@ -36,7 +77,7 @@ struct St<O, S> {
     /// MIME types of offers as they arrive, by object id.
     offers: HashMap<wayland_client::backend::ObjectId, Vec<String>>,
     captures: Sender<Capture>,
-    limits: Limits,
+    limits: &'static Limits,
     active: ActiveApp,
     /// Selection that klipp owns, kept alive until replaced or cancelled.
     current: Option<S>,
@@ -52,7 +93,7 @@ fn handle_selection<O: Proxy + Send + 'static>(
     destroy: impl FnOnce(&O) + Send + 'static,
     conn_flush: impl FnOnce(),
     captures: &Sender<Capture>,
-    limits: Limits,
+    limits: &'static Limits,
     source: Option<String>,
 ) {
     let mimes = offers.remove(&offer.id()).unwrap_or_default();
@@ -67,13 +108,13 @@ fn handle_selection<O: Proxy + Send + 'static>(
     };
     // A secret marked by a password manager is read only when secrets are
     // kept for a while, and then only as text.
-    let concealed = limits.respect_hints && klipp_core::secrets::concealed(&mimes);
-    if concealed && (image || !limits.keep_concealed.load(std::sync::atomic::Ordering::Relaxed)) {
+    let concealed = limits.respect_hints() && klipp_core::secrets::concealed(&mimes);
+    if concealed && (image || !limits.keep_concealed()) {
         log::info!("skipped a clip marked secret by its owner");
         destroy(&offer);
         return;
     }
-    if image && !limits.images {
+    if image && !limits.images() {
         destroy(&offer);
         return;
     }
@@ -85,7 +126,7 @@ fn handle_selection<O: Proxy + Send + 'static>(
     drop(w);
     conn_flush();
     let captures = captures.clone();
-    let max = if image { limits.max_image } else { limits.max_text };
+    let max = if image { limits.max_image() } else { limits.max_text() };
     std::thread::spawn(move || {
         let bytes = clipboard::read_all(r, max, 3000);
         destroy(&offer);
@@ -104,7 +145,7 @@ fn handle_selection<O: Proxy + Send + 'static>(
 
 macro_rules! impl_protocol {
     ($name:ident, $proto:literal, $maxv:literal, $primary_since:literal, $mgr:ty, $dev:ty, $off:ty, $src:ty, $devmod:ident, $offmod:ident, $srcmod:ident) => {
-        pub fn $name(conn: Connection, captures: Sender<Capture>, cmds: Commands, limits: Limits, active: ActiveApp) -> Result<(), String> {
+        pub fn $name(conn: Connection, captures: Sender<Capture>, cmds: Commands, limits: &'static Limits, active: ActiveApp) -> Result<(), String> {
             let (globals, mut queue): (_, EventQueue<St<$off, $src>>) = registry_queue_init(&conn).map_err(|e| e.to_string())?;
             let qh = queue.handle();
             let mgr: $mgr = globals.bind(&qh, 1..=$maxv, ()).map_err(|_| concat!($proto, " is not offered by the compositor").to_string())?;
@@ -293,7 +334,7 @@ pub fn has_data_control() -> bool {
 }
 
 /// Runs the watcher on this thread until the connection fails.
-pub fn run(captures: Sender<Capture>, cmds: Commands, limits: Limits, active: ActiveApp) -> Result<(), String> {
+pub fn run(captures: Sender<Capture>, cmds: Commands, limits: &'static Limits, active: ActiveApp) -> Result<(), String> {
     let conn = Connection::connect_to_env().map_err(|e| e.to_string())?;
     match probe(&conn) {
         Some("ext-data-control-v1") => ext::run(conn, captures, cmds, limits, active),
