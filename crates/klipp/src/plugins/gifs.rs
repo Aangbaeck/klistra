@@ -23,8 +23,12 @@ pub struct Gifs {
     loading: Option<Receiver<(String, bool, Result<Page, String>)>>,
     error: Option<String>,
     started: bool,
-    /// The file, its link and the words that found it.
-    downloading: Option<Receiver<Result<(std::path::PathBuf, String, String), String>>>,
+    /// The file, its link and the words that found it; and whether to paste
+    /// it (Ctrl+Enter only copies).
+    downloading: Option<(Receiver<Result<(std::path::PathBuf, String, String), String>>, bool)>,
+    /// Frame in which the tab was last drawn: a download finishing after the
+    /// user went to another tab is not pasted.
+    last_frame: u64,
 }
 
 impl Gifs {
@@ -63,7 +67,7 @@ impl Gifs {
                         w.wake();
                     }
                 });
-                self.downloading = Some(rx);
+                self.downloading = Some((rx, !cx.nav.copy_only));
             }
         }
     }
@@ -89,6 +93,11 @@ impl Plugin for Gifs {
     fn show(&mut self, ui: &mut Ui, cx: &mut Cx) {
         let waker = ui.ctx.waker.clone();
         let now = ui.ctx.time;
+        if self.last_frame + 1 < ui.ctx.frame {
+            // Back from another tab: a download from before is dropped.
+            self.downloading = None;
+        }
+        self.last_frame = ui.ctx.frame;
         if cx.query_changed {
             self.typed_at = now;
         }
@@ -118,15 +127,16 @@ impl Plugin for Gifs {
                 Err(e) => self.error = Some(e),
             }
         }
-        if let Some(rx) = &self.downloading
+        if let Some((rx, paste)) = &self.downloading
             && let Ok(r) = rx.try_recv()
         {
+            let paste = *paste;
             self.downloading = None;
             match r {
                 Ok((path, url, label)) => cx.actions.push(Action::Paste {
                     content: Content::File { path: path.to_string_lossy().into_owned(), mime: "image/gif".into(), text: Some(url), label: Some(label) },
                     clip: None,
-                    paste: true,
+                    paste,
                     cursor_back: 0,
                 }),
                 Err(e) => cx.actions.push(Action::Toast(trf("Download failed: {error}", &[("error", &e.to_string())]))),
@@ -248,6 +258,11 @@ impl Plugin for Gifs {
             self.sel = i;
             self.paste(cx, i, waker);
         }
+    }
+
+    fn reset(&mut self, _ctx: &mut Context) {
+        // A download still running from the last use is not pasted later.
+        self.downloading = None;
     }
 
     fn settings(&mut self, ui: &mut Ui, cfg: &mut Config) -> bool {
