@@ -544,7 +544,7 @@ impl Default for EmojiPlugin {
     fn default() -> Self {
         Self {
             enabled: true,
-            languages: vec!["sv".into(), "en".into()],
+            languages: vec!["en".into()],
             skin_tone: SkinTone::None,
             cell_size: 44.0,
             recents: true,
@@ -577,7 +577,7 @@ pub struct GifsPlugin {
     /// Content rating: `g`, `pg`, `pg-13` or `r`.
     pub rating: String,
     pub paste_as: GifPaste,
-    /// Locale sent to the provider, such as `sv_SE`.
+    /// Locale sent to the provider, such as `en_US` or `sv_SE`.
     pub locale: String,
     /// Results per page.
     pub limit: u32,
@@ -595,7 +595,7 @@ impl Default for GifsPlugin {
             customer_id: String::new(),
             rating: "pg-13".into(),
             paste_as: GifPaste::File,
-            locale: "sv_SE".into(),
+            locale: "en_US".into(),
             limit: 24,
             autoplay: true,
         }

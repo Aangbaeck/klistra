@@ -84,19 +84,44 @@ fn bind_sway() -> bool {
 }
 
 /// The end of the first run: terminals and password managers found on this
-/// computer replace the built in guesses.
+/// computer join the lists, and emoji search and GIFs follow the desktop's
+/// language.
 fn finish(cfg: &mut Config) {
     if !cfg.onboarded {
-        let terms = crate::apps::terminals();
-        if !terms.is_empty() {
-            cfg.paste.terminal_apps = terms;
-        }
-        let pws = crate::apps::password_managers();
-        if !pws.is_empty() {
-            cfg.privacy.secret_apps = pws;
+        merge(&mut cfg.paste.terminal_apps, crate::apps::terminals());
+        merge(&mut cfg.privacy.secret_apps, crate::apps::password_managers());
+        if let Some(locale) = crate::i18n::desktop_locale() {
+            seed_languages(cfg, &locale, &crate::emoji::available_languages());
         }
     }
     cfg.onboarded = true;
+}
+
+/// Adds the apps in `found` that `list` does not have yet.
+fn merge(list: &mut Vec<String>, found: Vec<String>) {
+    for app in found {
+        if !list.iter().any(|k| k.eq_ignore_ascii_case(&app)) {
+            list.push(app);
+        }
+    }
+}
+
+/// Emoji search in the desktop's language and English, and GIFs for its
+/// region, when they are still at the defaults. `locale` is like
+/// `sv_SE.UTF-8`; `emoji` are the languages with emoji keywords.
+fn seed_languages(cfg: &mut Config, locale: &str, emoji: &[String]) {
+    let d = Config::default();
+    let lang = locale.get(..2).unwrap_or("en");
+    let e = &mut cfg.plugins.emoji;
+    if lang != "en" && e.languages == d.plugins.emoji.languages && emoji.iter().any(|l| l == lang) {
+        e.languages = vec![lang.to_string(), "en".to_string()];
+    }
+    // sv_SE.UTF-8@euro -> sv_SE
+    let region = locale.split(['.', '@']).next().unwrap_or("");
+    let g = &mut cfg.plugins.gifs;
+    if g.locale == d.plugins.gifs.locale && region.len() == 5 && region.as_bytes()[2] == b'_' {
+        g.locale = region.to_string();
+    }
 }
 
 const TRAY_KEY: (&str, &str) = ("org.gnome.shell.keybindings", "toggle-message-tray");
@@ -312,5 +337,38 @@ impl Onboarding {
             });
         });
         done
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn swedish_desktop_seeds_swedish() {
+        let mut cfg = Config::default();
+        seed_languages(&mut cfg, "sv_SE.UTF-8", &["en".into(), "sv".into()]);
+        assert_eq!(cfg.plugins.emoji.languages, ["sv", "en"]);
+        assert_eq!(cfg.plugins.gifs.locale, "sv_SE");
+    }
+
+    #[test]
+    fn english_desktop_keeps_defaults() {
+        let mut cfg = Config::default();
+        seed_languages(&mut cfg, "en_US.UTF-8", &["en".into(), "sv".into()]);
+        assert_eq!(cfg.plugins.emoji.languages, ["en"]);
+        assert_eq!(cfg.plugins.gifs.locale, "en_US");
+        // No emoji keywords for the language: English only, region still set.
+        let mut cfg = Config::default();
+        seed_languages(&mut cfg, "de_DE.UTF-8", &["en".into()]);
+        assert_eq!(cfg.plugins.emoji.languages, ["en"]);
+        assert_eq!(cfg.plugins.gifs.locale, "de_DE");
+    }
+
+    #[test]
+    fn found_apps_join_the_list() {
+        let mut list = vec!["kitty".to_string(), "MyTerm".to_string()];
+        merge(&mut list, vec!["myterm".into(), "konsole".into()]);
+        assert_eq!(list, ["kitty", "MyTerm", "konsole"]);
     }
 }
