@@ -214,6 +214,8 @@ pub struct TextEngine {
     sprite_shelf: Shelf,
     pub uploads: Vec<AtlasUpload>,
     pub sans: String,
+    /// The interface font found at start, for `set_sans("")`. (klipp fork)
+    default_sans: String,
     pub mono: String,
     /// Color emoji family, used by `TextStyle::emoji`. (klipp fork)
     pub emoji: String,
@@ -272,6 +274,7 @@ impl TextEngine {
             shelf: Shelf::new(ATLAS_SIZE),
             sprite_shelf: Shelf::new(SPRITE_ATLAS_SIZE),
             uploads: Vec::new(),
+            default_sans: sans.clone(),
             sans,
             mono,
             emoji,
@@ -280,6 +283,32 @@ impl TextEngine {
             ppp: 1.0,
             colr_fonts: HashMap::new(),
         }
+    }
+
+    /// Font families installed on the system, sorted, without duplicates.
+    /// (klipp fork)
+    pub fn families(&self) -> Vec<String> {
+        let mut v: Vec<String> = self.fonts.db().faces().filter_map(|f| f.families.first().map(|x| x.0.clone())).collect();
+        v.sort_by_key(|a| a.to_lowercase());
+        v.dedup();
+        v
+    }
+
+    /// Uses this family for ordinary text; empty or not installed: the
+    /// platform's interface font. (klipp fork)
+    pub fn set_sans(&mut self, family: &str) {
+        let installed = !family.is_empty() && self.fonts.db().faces().any(|f| f.families.iter().any(|x| x.0 == family));
+        let want = if installed { family.to_string() } else { self.default_sans.clone() };
+        if want != self.sans {
+            self.sans = want;
+            self.layouts.clear();
+            self.full = true;
+        }
+    }
+
+    /// The platform's interface font, as found at start. (klipp fork)
+    pub fn default_sans(&self) -> &str {
+        &self.default_sans
     }
 
     /// Register a font file. The family becomes available by name.

@@ -59,6 +59,9 @@ struct Fields {
     app_search: String,
     /// Settings before the last reset, and when it happened, for Undo.
     undo: Option<(Config, f64)>,
+    /// Typed in the font search, and the installed families (read once).
+    font_query: String,
+    families: Vec<String>,
     /// OCR language data being installed.
     langs: crate::ocr_langs::Installer,
     /// When klippd was told to restart, to read its status again.
@@ -186,11 +189,43 @@ impl SettingsApp {
         }
     }
 
+    /// Title and description of the page (and a plugin's on/off switch).
+    fn page_head(&mut self, ui: &mut Ui, c: &mut bool) {
+        let (title, detail, plugin): (&str, &str, Option<&'static str>) = match self.page {
+            Page::General => (tr("General"), tr("How klipp opens and behaves. Each plugin has its own page in the sidebar."), None),
+            Page::Appearance => (tr("Appearance"), tr("Look of the popup."), None),
+            Page::Privacy => (tr("Privacy"), tr("Passwords and keys are secrets. A secret is never written to disk: klipp keeps it in memory for a while so you can paste it again, then forgets it."), None),
+            Page::Pasting => (tr("Shortcut & pasting"), tr("How the popup opens and how klipp pastes into the app you came from."), None),
+            Page::About => (tr("About"), tr("klipp, a clipboard history for Linux."), None),
+            Page::Plugin(id) => match self.plugins.iter().find(|p| p.id() == id) {
+                Some(p) => (p.title(), p.description(), Some(id)),
+                None => return,
+            },
+        };
+        ui.horizontal(|ui| {
+            ui.heading(title);
+            if let Some(id) = plugin.filter(|id| *id != "history") {
+                ui.horizontal_right(|ui| {
+                    let mut on = self.cfg.plugins.enabled(id);
+                    if ui.add(Toggle::new(&mut on)).changed() {
+                        self.cfg.plugins.set_enabled(id, on);
+                        *c = true;
+                    }
+                });
+            }
+        });
+        ui.secondary(detail);
+        ui.space(6.0);
+    }
+
     fn content(&mut self, ui: &mut Ui) -> bool {
         let mut c = false;
         style::take_rows();
         CARDS.with(|cs| cs.borrow_mut().clear());
         let page = self.page;
+        // The page's title and description stay at the top; only the cards
+        // below them scroll.
+        self.page_head(ui, &mut c);
         ScrollArea::new().id("settings-page").gutter(18.0).bar_track(64.0, 10.0).fade(10.0, 18.0).show(ui, |ui| {
             ui.spacing = 10.0;
             match page {
@@ -256,7 +291,6 @@ impl SettingsApp {
     }
 
     fn general(&mut self, ui: &mut Ui, c: &mut bool) {
-        header(ui, tr("General"), tr("How klipp opens and behaves. Each plugin has its own page in the sidebar."));
         let u = &mut self.cfg.ui;
         card(ui, tr("Language"), |ui| {
             if language_row(ui, &mut u.language) {
@@ -329,7 +363,6 @@ impl SettingsApp {
     }
 
     fn appearance(&mut self, ui: &mut Ui, c: &mut bool) {
-        header(ui, tr("Appearance"), tr("Look of the popup."));
         let u = &mut self.cfg.ui;
         let dark = ui.ctx.theme.dark;
         card(ui, tr("Theme"), |ui| {
@@ -372,6 +405,10 @@ impl SettingsApp {
             style::row(ui, tr("Glass tint of controls"), |ui| *c |= ui.add(Slider::new(&mut u.frost, 0.0..=1.0).width(180.0)).changed());
             ui.caption(tr("On KDE Plasma the desktop behind the window is blurred. Desktops without blur keep the window at least 92% opaque."));
         });
+        let (fq, fams) = (&mut self.fields.font_query, &mut self.fields.families);
+        card(ui, tr("Text"), |ui| {
+            *c |= font_picker(ui, &mut u.font, fq, fams);
+        });
         card(ui, tr("Size"), |ui| {
             style::row(ui, tr("Text size"), |ui| *c |= ui.add(Slider::new(&mut u.font_size, 11.0..=20.0).step(1.0).width(180.0)).changed());
             style::row(ui, tr("Width"), |ui| *c |= style::number(ui, "u.width", &mut u.width, 320.0..=3000.0, " pt"));
@@ -381,7 +418,6 @@ impl SettingsApp {
     }
 
     fn privacy(&mut self, ui: &mut Ui, c: &mut bool) {
-        header(ui, tr("Privacy"), tr("Passwords and keys are secrets. A secret is never written to disk: klipp keeps it in memory for a while so you can paste it again, then forgets it."));
         let ocr_on = self.cfg.ocr.enabled;
         let p = &mut self.cfg.privacy;
         let o = &mut self.cfg.ocr;
@@ -480,7 +516,6 @@ impl SettingsApp {
     }
 
     fn pasting(&mut self, ui: &mut Ui, c: &mut bool) {
-        header(ui, tr("Shortcut & pasting"), tr("How the popup opens and how klipp pastes into the app you came from."));
         let status_hotkey = self.status.hotkey.clone();
         let paste_ready = self.status.paste_ready;
         let h = &mut self.cfg.hotkey;
@@ -526,9 +561,6 @@ impl SettingsApp {
     }
 
     fn about(&mut self, ui: &mut Ui) {
-        ui.heading(tr("About"));
-        ui.secondary(tr("klipp, a clipboard history for Linux."));
-        ui.space(6.0);
         let s = &self.status;
         card(ui, tr("Status"), |ui| {
             let rows = [
@@ -558,21 +590,6 @@ impl SettingsApp {
 
     fn plugin(&mut self, ui: &mut Ui, id: &'static str, c: &mut bool) {
         let Some(idx) = self.plugins.iter().position(|p| p.id() == id) else { return };
-        let (title, desc) = (self.plugins[idx].title(), self.plugins[idx].description());
-        ui.horizontal(|ui| {
-            ui.heading(title);
-            ui.horizontal_right(|ui| {
-                if id != "history" {
-                    let mut on = self.cfg.plugins.enabled(id);
-                    if ui.add(Toggle::new(&mut on)).changed() {
-                        self.cfg.plugins.set_enabled(id, on);
-                        *c = true;
-                    }
-                }
-            });
-        });
-        ui.secondary(desc);
-        ui.space(6.0);
         let enabled = self.cfg.plugins.enabled(id);
         ui.add_enabled(enabled, |ui| {
             let (plugins, cfg) = (&mut self.plugins, &mut self.cfg);
@@ -778,13 +795,6 @@ fn spawn(args: &[&str]) {
     let _ = std::process::Command::new(exe).args(args).spawn();
 }
 
-/// Page title and what the page is about.
-fn header(ui: &mut Ui, title: &str, detail: &str) {
-    ui.heading(title);
-    ui.secondary(detail);
-    ui.space(6.0);
-}
-
 /// Shows a value for a tooltip as its control shows it: on/off, numbers
 /// without trailing zeros, choices by their labels.
 fn describe(title: &str, debug: String) -> String {
@@ -872,6 +882,7 @@ fields! {
     "Window opacity" => ui.window_opacity;
     "Glass tint of controls" => ui.frost;
     "Text size" => ui.font_size;
+    "Font" => ui.font;
     "Width" => ui.width;
     "Height" => ui.height;
     "Show the app a clip came from" => ui.show_source_app;
@@ -1275,5 +1286,70 @@ pub fn language_row(ui: &mut Ui, setting: &mut String) -> bool {
             changed = true;
         }
     });
+    changed
+}
+
+/// Font families offered first, when installed.
+const POPULAR_FONTS: &[&str] = &[
+    "Inter", "Noto Sans", "Cantarell", "Ubuntu", "Roboto", "Open Sans", "Fira Sans", "Source Sans 3", "IBM Plex Sans", "Lato", "DejaVu Sans", "Liberation Sans", "Atkinson Hyperlegible", "JetBrains Mono", "Noto Serif",
+];
+
+/// The font for klipp's text: the desktop's, a common one, or any installed
+/// family found by name. It applies at once, so a click is its own preview.
+fn font_picker(ui: &mut Ui, font: &mut String, query: &mut String, families: &mut Vec<String>) -> bool {
+    if families.is_empty() {
+        *families = ui.ctx.text.families();
+    }
+    let mut changed = false;
+    let default = ui.ctx.text.default_sans().to_string();
+    let current = if font.is_empty() { trf("System font ({font})", &[("font", &default)]) } else { font.clone() };
+    style::row(ui, tr("Font"), |ui| {
+        ui.secondary(&current);
+    });
+    let q = query.trim().to_lowercase();
+    let list: Vec<String> = if q.is_empty() {
+        POPULAR_FONTS.iter().filter(|f| families.iter().any(|x| x == *f)).map(|f| f.to_string()).collect()
+    } else {
+        families.iter().filter(|f| f.to_lowercase().contains(&q)).take(12).cloned().collect()
+    };
+    ui.horizontal(|ui| {
+        ui.add(TextEdit::new(query).hint(tr("Find an installed font…")).icon(Icon::Search).width(240.0));
+        if !font.is_empty() && ui.add(Button::new(tr("System font")).small().icon(Icon::Reset)).clicked() {
+            font.clear();
+            changed = true;
+        }
+    });
+    // Chips in rows that wrap.
+    let w = ui.available_width();
+    let st = TextStyle::new(ui.ctx.theme.body).weight(Weight::Semibold);
+    let mut rows: Vec<Vec<String>> = vec![Vec::new()];
+    let mut x = 0.0;
+    for f in &list {
+        let fw = ui.layout_text(f, &st).size.x + if *f == *font { 62.0 } else { 36.0 };
+        if x + fw > w && !rows.last().unwrap().is_empty() {
+            rows.push(Vec::new());
+            x = 0.0;
+        }
+        x += fw + 6.0;
+        rows.last_mut().unwrap().push(f.clone());
+    }
+    let accent = ui.ctx.theme.accent;
+    for r in rows {
+        ui.horizontal(|ui| {
+            ui.spacing = 6.0;
+            for f in r {
+                let on = *font == f;
+                let mut b = Button::new(&f).small();
+                b = if on { b.tinted(accent).icon(Icon::Check) } else { b.kind(ButtonKind::Glass) };
+                if ui.add(b).clicked() && !on {
+                    *font = f.clone();
+                    changed = true;
+                }
+            }
+        });
+    }
+    if !q.is_empty() && list.is_empty() {
+        ui.caption(tr("No installed font has that name."));
+    }
     changed
 }

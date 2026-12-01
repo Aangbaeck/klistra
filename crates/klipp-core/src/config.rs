@@ -334,6 +334,8 @@ pub struct Ui {
     pub corner_radius: f32,
     /// How opaque the window's own background is, 0.3 to 1.
     pub window_opacity: f32,
+    /// Font family for klipp's text; empty: the desktop's interface font.
+    pub font: String,
     /// Language of klipp's own text: "auto" (the desktop's), "en" or "sv".
     pub language: String,
 }
@@ -362,6 +364,7 @@ impl Default for Ui {
             window_glass: true,
             corner_radius: 18.0,
             window_opacity: 0.72,
+            font: String::new(),
             language: "auto".into(),
         }
     }

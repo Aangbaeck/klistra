@@ -58,6 +58,13 @@ pub fn system_dark() -> bool {
 }
 
 pub fn apply(ctx: &mut Context, cfg: &Config, dark: bool) {
+    // The chosen font, switched only when the setting changes.
+    let font_id = Id::new("klipp-applied-font");
+    let applied: Option<String> = ctx.try_get::<Option<String>>(font_id).flatten();
+    if applied.as_deref() != Some(cfg.ui.font.as_str()) {
+        ctx.text.set_sans(&cfg.ui.font);
+        ctx.set(font_id, Some(cfg.ui.font.clone()));
+    }
     let t = &mut ctx.theme;
     t.dark = dark;
     t.accent = accent(&cfg.ui.accent);
@@ -372,6 +379,7 @@ const META: &[(&str, Icon, Color, &str)] = &[
     ("Window opacity", Icon::Eye, Color::INDIGO, "How much of the desktop shows through the window, 0.3 (much) to 1 (none). Default: 0.72."),
     ("Glass tint of controls", Icon::Drop, Color::PURPLE, "0 is clear glass, 1 fully tinted, for the search field, tabs and buttons. Default: 0.35."),
     ("Text size", Icon::Pencil, Color::ORANGE, "Body text size in points. Default: 14."),
+    ("Font", Icon::Pencil, Color::PURPLE, "The font of klipp's text. Click a font to use it; it applies at once. Default: the desktop's interface font."),
     ("Width", Icon::ChevronRight, Color::BLUE, "Width of the popup window in points. You can also drag the popup's edges; it remembers the size. Default: 460."),
     ("Height", Icon::ChevronDown, Color::BLUE, "Height of the popup window in points. You can also drag the popup's edges; it remembers the size. Default: 600."),
     ("Show the app a clip came from", Icon::Window, GRAY, "Show the source app (such as firefox) under each clip. Default: on."),

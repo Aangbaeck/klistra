@@ -1341,17 +1341,25 @@ pub fn capture(dir: &std::path::Path, dark: bool) -> Result<(), String> {
         }, &[key(Key::Down)])?;
     }
     // The settings window, a few pages.
-    for (name, page) in [("settings-general", settings::Page::General), ("settings-appearance", settings::Page::Appearance), ("settings-clipboard", settings::Page::Plugin("history")), ("settings-emoji", settings::Page::Plugin("emoji")), ("settings-privacy", settings::Page::Privacy)] {
+    for (name, page) in [("settings-general", settings::Page::General), ("settings-appearance", settings::Page::Appearance), ("settings-clipboard", settings::Page::Plugin("history")), ("settings-emoji", settings::Page::Plugin("emoji")), ("settings-privacy", settings::Page::Privacy), ("settings-font", settings::Page::Appearance)] {
         if !wanted(name) {
             continue;
         }
-        let mut app = settings::SettingsApp::new(cfg.clone(), status.clone(), page).offline();
+        let mut c = cfg.clone();
+        if name == "settings-font" {
+            c.ui.font = "DejaVu Serif".into();
+        }
+        let mut app = settings::SettingsApp::new(c, status.clone(), page).offline();
         let (sw, sh) = (920u32, 660u32);
         let mut hl = Headless::new((sw as f32 * ppp) as u32, (sh as f32 * ppp) as u32, ppp)?;
         app.setup(&mut hl.ctx);
         hl.settle(&mut app, 1.0);
         // Scroll a little, so the scroll bar shows in the picture.
-        let scroll = if name == "settings-appearance" || name == "settings-privacy" { 0.0 } else { -160.0 };
+        let scroll = match name {
+            "settings-appearance" | "settings-privacy" => 0.0,
+            "settings-font" => -700.0,
+            _ => -160.0,
+        };
         hl.step(&mut app, 1.0 / 60.0, &[Event::PointerMoved(vec2(600.0, 400.0)), Event::Scroll(vec2(0.0, scroll))]);
         for _ in 0..20 {
             hl.step(&mut app, 1.0 / 60.0, &[]);

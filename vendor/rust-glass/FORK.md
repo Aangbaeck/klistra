@@ -37,3 +37,4 @@ Changes, all marked `(klipp fork)` in the source:
 - `TextStyle::italic`.
 - `menu_width(ctx, rows)`: width a menu needs for its longest label and shortcut (overlay.rs).
 - `Context::hovered_id()`: the widget under the pointer, so a row can stay hovered while the pointer is on a button inside it (context.rs).
+- `TextEngine::families()`, `set_sans(family)`, `default_sans()`: list installed fonts and switch the interface font at runtime (text.rs).
