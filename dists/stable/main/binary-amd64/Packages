@@ -1,0 +1,21 @@
+Package: klistra
+Architecture: amd64
+Version: 0.1.0
+Priority: optional
+Section: utils
+Maintainer: Björn Ångbäck <3142272+Aangbaeck@users.noreply.github.com>
+Installed-Size: 30067
+Depends: libc6 (>= 2.34), libc6 (>= 2.35), libvulkan1, libwayland-client0, libxkbcommon-x11-0, libxkbcommon0
+Recommends: tesseract-ocr, mesa-vulkan-drivers
+Filename: pool/main/k/klistra/klistra_0.1.0_amd64.deb
+Size: 9093724
+MD5sum: 45fe2e6ed7948f33f2ade5084dde4a46
+SHA1: afae7290c9c75cd814c33cc7fc484ea1d98e6c95
+SHA256: c7a9c77de8927ec3fb37ad4ab0370fac7c917d8e45bca40241904683b6ee6189
+SHA512: 5739703ed83eb8cb4d3b72882d7fe168a9a392ecae4983ddc67d07280e2b3011d7c94f4af90189e5fb479c54ee76e2d88cb6156fc0e2133119e39c3c801214b6
+Homepage: https://github.com/Aangbaeck/klistra
+Description: Clipboard history: search everything you copied, paste it in any format
+ Press Meta+V in any app, find what you copied, press Enter: it is pasted where
+ you were. Searches the whole history including text in screenshots, pastes in
+ other formats, keeps passwords and keys out, and has emoji, GIFs and symbols.
+

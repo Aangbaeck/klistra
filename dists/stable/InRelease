@@ -1,0 +1,33 @@
+-----BEGIN PGP SIGNED MESSAGE-----
+Hash: SHA512
+
+Architectures: amd64
+Codename: stable
+Components: main
+Date: Tue, 01 Dec 2026 15:01:20 +0000
+Label: klistra
+Origin: klistra
+Suite: stable
+MD5Sum:
+ 43d47b3f54ff5147a01a85445bd56a02              138 Release
+ b715a458e307076ae48440235f7972af             1075 main/binary-amd64/Packages
+ 796e400ad9eeed3b20d3bac20b60ec5f              729 main/binary-amd64/Packages.gz
+SHA1:
+ 98dd2e41cf33eb8b00a4e7509a3bb8b173db8507              138 Release
+ 6d4bfe6fd75695cdecd37e3df3f1fd4a7a29aa88             1075 main/binary-amd64/Packages
+ d2d3114bbe808ac6361c8eba5f53db1da8a5f1cb              729 main/binary-amd64/Packages.gz
+SHA256:
+ e61ecbd7e96f383a2ea138d342ecff230bc640a592379a57fe7ca0e9da06d70d              138 Release
+ fdc90c700fe7ef09e5bbd5d80e96da47ee70193cb2bb581d17ae7674d819293f             1075 main/binary-amd64/Packages
+ 300fadbe2f5aac82400cfc9e2165a442f5e81e9285b9695d3f1835b7217880a0              729 main/binary-amd64/Packages.gz
+SHA512:
+ 41874b40641cc16bbe9c9d803ecb4b7fe035fb24ec173a6a38d2c0f319d2c2d98a2cc83457af25e9dd8f8844e2b369d2bab534b03b4fb89e9363d9e755ba42ea              138 Release
+ bc02d0f287250ee48de4a6350f9ec546693f45a85b2b3c1fdcd1e514cbcc9cf6c0acde7c3f78c0354b7f925569f0255dd807056784164468516cadec53e30e52             1075 main/binary-amd64/Packages
+ 2d90ee8e72fa796d608e3dee03df23dc492ec6fe05e3611f916c0bc98e76fb302a11c3645d4ee907153488a75ba29192425fdcc4e6f2a0d69fef37b23c1f8ba3              729 main/binary-amd64/Packages.gz
+-----BEGIN PGP SIGNATURE-----
+
+iHUEARYKAB0WIQTziqBEegIw1oxv61JcpgeTLi20+AUCaw7hQAAKCRBcpgeTLi20
++It5AP9vD6v+N6tz6b/eMGWieZximH9L0H9CixSMBDm5QHWSAQEAqzS4wNnOq8fD
+ZTxhrI6+GfcszEkxaUAQp9rieL8dYwo=
+=DhSc
+-----END PGP SIGNATURE-----
