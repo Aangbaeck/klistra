@@ -1226,7 +1226,7 @@ pub fn capture(dir: &std::path::Path, dark: bool) -> Result<(), String> {
         Clip { id: 1 << 60, data: ClipData::Text { text: "ghp_aBcDeFgHiJkLmNoPqRsTuVwXyZ0123456789".into() }, hash: 11, created: now - 20_000, last_used: now - 20_000, uses: 0, pinned: false, pin_order: 0, source: Some("firefox".into()), truncated: false, ocr: None, label: None, secret: Some("GitHub token".into()), expires: Some(now + 9 * 60_000) },
         text(6, "fn main() {\n    println!(\"Hello, världen\");\n}", "code", 600, false),
         text(5, "hello world", "konsole", 4000, false),
-        text(4, "Björn Ångbäck\nStorgatan 1\n123 45 Stockholm", "thunderbird", 9000, true),
+        text(4, "Anna Lindqvist\nSveavägen 12\n113 50 Stockholm", "thunderbird", 9000, true),
         text(3, "SELECT id, name FROM users WHERE active = true ORDER BY created_at DESC;", "dbeaver", 20000, false),
         text(2, "Utklippshanteraren sparar text och bilder lokalt.", "kate", 90000, false),
     ];
@@ -1338,6 +1338,36 @@ pub fn capture(dir: &std::path::Path, dark: bool) -> Result<(), String> {
     let jump = vec2(180.0, 137.0);
     shot("emoji-jump-search", &|a| a.tab = "emoji", &[vec![Event::PointerMoved(jump)], vec![Event::PointerDown], vec![Event::PointerUp], vec![], vec![], vec![Event::Text("bear".into())]])?;
     shot("gifs", &|a| a.tab = "gifs", &[])?;
+    // For the README: made-up clips of a working day, with where and when
+    // they were copied.
+    let find = |id: u64| clips.iter().find(|c| c.id == id).cloned().expect("sample clip");
+    let mut readme = vec![
+        text(109, "Can we move the design review to Thursday at 14:00?", "slack", 8, false),
+        find(1 << 60),
+        text(108, "https://www.rust-lang.org/learn", "firefox", 180, false),
+        find(7),
+        text(107, "git rebase -i origin/main", "konsole", 720, false),
+        find(10),
+        text(106, "{ \"order\": 4711, \"status\": \"shipped\", \"items\": 3 }", "code", 2400, false),
+        text(105, "Anna Lindqvist\nSveavägen 12\n113 50 Stockholm", "thunderbird", 7200, true),
+        text(104, "Thanks, I'll send the invoice tomorrow.", "thunderbird", 86_400, false),
+    ];
+    readme[3].created = now - 300_000;
+    readme[5].created = now - 1_200_000;
+    // The default look; only the clips are different.
+    let readme_setup = |a: &mut KlistraApp| a.clips = readme.clone();
+    shot("readme-hero", &readme_setup, &[])?;
+    let mut fmt = vec![key(Key::Down); 6];
+    fmt.extend([vec![Event::Modifiers(shift)], key(Key::Enter), vec![Event::Modifiers(Modifiers::default())], vec![], vec![]]);
+    // Down to "JSON, indented", so the preview shows it laid out.
+    fmt.extend(std::iter::repeat_n(key(Key::Down), 10));
+    shot("readme-paste-as", &readme_setup, &fmt)?;
+    shot("readme-search", &readme_setup, &[vec![Event::Text("invoice".into())]])?;
+    shot("readme-picked", &readme_setup, &[vec![Event::Modifiers(shift)], key(Key::Down), key(Key::Down), key(Key::Down), vec![Event::Modifiers(Modifiers::default())]])?;
+    shot("readme-emoji", &|a: &mut KlistraApp| {
+        readme_setup(a);
+        a.tab = "emoji";
+    }, &[])?;
     shot("symbols", &|a| {
         a.cfg.plugins.symbols.enabled = true;
         a.tab = "symbols";

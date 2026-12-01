@@ -1,129 +1,65 @@
 # klistra
 
-A lean clipboard history for Linux in the spirit of Windows 11's Win+V, written in Rust with a
-[rust-glass](https://github.com/MasterKPG/rust-glass) (Liquid Glass style) popup. The history is the
-fixed core; favorites, templates, emoji and GIFs are plugins you turn on and off.
+Clipboard history for Linux. Meta+V, find it, Enter: pasted where you were.
 
-## How it is built
+![klistra](docs/images/hero.png)
 
-Two processes keep what always runs small:
+- Opens in 30 ms. The background service uses 8 MB and no CPU.
+- Searches 100 000 clips in 2 ms, including the text in screenshots.
+- Enter pastes into the app you came from.
+- Passwords and API keys are never written to disk.
+- KDE Plasma, GNOME, Sway, Hyprland, X11.
+- Nothing leaves your computer.
 
-| Process | Runs | Does |
-| --- | --- | --- |
-| `klistrad` | always | Watches the clipboard, filters secrets, stores the history, listens for the shortcut, pastes. No window, no GPU. Idles at about 8 MB RSS and 0 % CPU. |
-| `klistra` | on demand | The popup. Started by the shortcut, pastes, then exits so the GPU memory is released. Also the command line for the daemon. |
+## Paste as
 
-```
-crates/klistra-core   history store, secret filter, formats, rules, templates, config, IPC protocol
-crates/klistrad       Wayland (ext/wlr data control) and X11 watchers, uinput paste, portal shortcut, KWin script
-crates/klistra        the popup: one plugin per tab, format picker, settings, onboarding
-vendor/rust-glass   fork of rust-glass 0.2.0, see vendor/rust-glass/FORK.md
-assets/emoji        emoji list and CLDR keywords in 22 languages (tools/gen_emoji.py)
-packaging           install script, systemd user unit, desktop file, udev rule
-```
+![Paste as](docs/images/paste-as.png)
 
-## Performance modes
+Shift+Enter: UPPERCASE, snake_case, camelCase, indented JSON, one line, or your own regex rules.
+With a preview.
 
-| Mode | Opens in | How |
-| --- | --- | --- |
-| Fast | about 30 ms | The popup stays loaded in the background (GPU device, fonts, thumbnails); only its window is closed between uses. The daemon preloads it at login. Costs memory while hidden, mostly the GPU driver (about 150 MB on NVIDIA). |
-| Balanced (default) | about 230 ms | Started on each use and gone afterwards. Quick animations. |
-| Pretty | about 230 ms | Like Balanced, with the full liquid animations and a short opening animation. |
+## Text in images
 
-Animation speed is a separate slider. Most of a cold start is creating the Vulkan device (about 160 ms);
-KWin's own window-open animation comes on top in every mode and is set under System Settings →
-Animations.
+![Search finds a screenshot](docs/images/search.png)
 
-## The window
+Copied screenshots are read with OCR (120+ languages). Search finds them; paste the image or its
+text.
 
-Rounded corners and a translucent body; on KDE Plasma the desktop behind it is blurred (KWin blur
-behind, limited to the rounded shape). Drag it by the handle at the top or by the bottom line. Glass,
-corner radius and opacity are settings.
+## Several at once
 
-Seven themes, each in a light and a dark version (Settings → Appearance): Aurora, Fjord, Ember, Moss,
-Dusk, Lagoon and Graphite. A theme paints the scene behind the glass, tints the rows and brings its
-own accent, which can still be changed.
+![Four clips picked](docs/images/pick-several.png)
 
-## Storage and search
+Ctrl+click or Shift+↑/↓, then Enter pastes them in order.
 
-Every clip is written to an SQLite database with an FTS5 (trigram) index; images are PNG files next
-to it. Only the newest clips (10 by default, a setting) are kept whole in the daemon's memory, and the
-popup gets previews. Measured on a desktop: a search takes about 2 ms at 100 000 clips, listing the
-newest 500 takes 0.6 ms. Run the benchmark with
-`cargo test --release -p klistra-core --features store -- --ignored bench`.
+## Emoji, GIFs, symbols
 
-Text in images (OCR) is a setting: Tesseract reads copied images in the background, and the text
-becomes searchable and can be pasted (right click an image row). Install more languages with
-`sudo apt install tesseract-ocr-swe` and so on.
+![Emoji tab](docs/images/emoji.png)
 
-## Tray and settings
+Emoji search in 22 languages, GIFs from Klipy or GIPHY, symbols, kaomoji. Each tab can be turned off.
 
-klistrad shows a tray icon (Open, Settings, Setup guide, Quit). On Plasma a KWin rule keeps the popup out
-of the taskbar and task switcher. Settings open in their own window (`klistra settings`, the gear in the
-popup or Ctrl+,): General, Appearance, Privacy, Shortcut & pasting and About, plus one page per plugin.
+## Secrets
+
+Password managers, token patterns (GitHub, AWS, OpenAI, JWT, private keys…) and screenshots of
+them: kept in memory only, masked, gone after 10 minutes.
+
+## Themes
+
+![Themes](docs/images/themes.png)
+
+Seven themes, light and dark, your accent, font and row density.
 
 ## Install
 
 ```sh
-./packaging/install.sh                    # release build, installs to ~/.local, starts the user service
-sudo ./packaging/install.sh --permissions # once: lets klistrad type the paste key via /dev/uinput
+./packaging/install.sh
+sudo ./packaging/install.sh --permissions   # once, so it can paste for you
 ```
 
-On first start the popup shows a short setup guide: plugins, shortcut, permissions.
-
-### Shortcut
-
-On Wayland klistrad registers `SUPER+V` through the XDG GlobalShortcuts portal; the desktop asks you to
-confirm it once. KDE's Klipper also uses Meta+V, so remove its binding first (the guide links to
-the right settings page). On X11 the key is grabbed directly, with `CTRL+ALT+V` as fallback.
-Binding the command `klistra toggle` to any key always works.
-
-## Use
+Press Meta+V. A one-minute guide shows the rest.
 
 | Key | Does |
 | --- | --- |
-| Enter | paste the selected item into the app you came from |
-| Shift+Enter | choose a format (UPPERCASE, snake_case, JSON, your own regex rules, …) |
-| Ctrl+Enter | copy only |
-| Tab / Shift+Tab | next / previous tab |
-| Ctrl+P | add to or remove from favorites |
-| Shift+Del | delete |
-| Ctrl+E | edit a text clip |
-| `/` in search | search templates only |
-| Ctrl+, | settings |
-| Esc | clear the search, then close |
+| Enter | paste |
+| Shift+Enter | paste as |
 
-Command line: `klistra toggle | settings | setup | pause | resume | status | list [N] | clear | reload | quit`.
-
-## Secrets stay out
-
-A clip is a secret when:
-
-1. a password manager marks it (`x-kde-passwordManagerHint`, `org.nspasteboard.ConcealedType`,
-   `ExcludeClipboardContentFromMonitorProcessing`),
-2. it was copied in one of the secret apps (password managers are found and added on the first run),
-3. its text matches a pattern for keys and tokens (AWS, GitHub, Slack, OpenAI/Anthropic, JWT, private
-   keys, URLs with passwords, …) or is a single random-looking token, or
-4. it is an image whose text, read by OCR, does.
-
-Every secret is handled the same way: it is never written to the database, it stays in memory for the
-time set under Privacy (10 minutes by default, 0 for not at all) with a lock in the history, and then
-it is gone. Images that are secrets are not kept. The pause button stops all saving.
-
-## Settings
-
-Everything in `~/.config/klistra/config.toml` can be changed in the popup's settings page. Each plugin
-has its own section: emoji search languages and their order, skin tone and grid size; GIF provider
-(Klipy, GIPHY or any Tenor-compatible URL), key, rating and paste mode; template list and prefix; and so on.
-
-## Development
-
-```sh
-cargo test --workspace
-cargo run -p klistrad                      # daemon in the foreground
-cargo run -p klistra                       # popup
-cargo run -p klistra -- --capture shots    # render every page to PNG without a window or daemon
-```
-
-Status: Linux only so far (Wayland and X11). The code keeps platform parts in klistrad so macOS and
-Windows backends can be added later.
+Developers: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)
