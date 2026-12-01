@@ -39,6 +39,11 @@ pub struct Daemon {
     pub inner: Mutex<Inner>,
     clip: OnceLock<clipboard::Handle>,
     keyboard: Mutex<Option<paste::Keyboard>>,
+    /// Whether `keyboard` was set up; read without waiting for a paste.
+    paste_ready: std::sync::atomic::AtomicBool,
+    /// Counts paste requests; a paste thread sends its key only while its
+    /// request is the newest, so two quick pastes paste once.
+    paste_gen: std::sync::atomic::AtomicU64,
     /// Window class of the active window, from KWin or X11.
     active: Mutex<Option<String>>,
     ui: Mutex<Option<(u32, Instant)>>,
@@ -67,6 +72,8 @@ impl Daemon {
             inner: Mutex::new(Inner { cfg, store, filter, paused: false }),
             clip: OnceLock::new(),
             keyboard: Mutex::new(None),
+            paste_ready: std::sync::atomic::AtomicBool::new(false),
+            paste_gen: std::sync::atomic::AtomicU64::new(0),
             active: Mutex::new(None),
             ui: Mutex::new(None),
             hotkey: Mutex::new(String::new()),
@@ -225,7 +232,7 @@ impl Daemon {
             backend: self.backend.lock().unwrap().clone(),
             items: g.store.len(),
             hotkey: self.hotkey.lock().unwrap().clone(),
-            paste_ready: self.keyboard.lock().unwrap().is_some(),
+            paste_ready: self.paste_ready.load(std::sync::atomic::Ordering::Relaxed),
             version: env!("CARGO_PKG_VERSION").into(),
             problems: self.problems.lock().unwrap().clone(),
             blur: self.bus.get().is_some_and(dbus::kwin_blur),
@@ -238,7 +245,7 @@ impl Daemon {
         if mime != "image/gif" {
             return;
         }
-        let Ok(bytes) = std::fs::read(path) else { return };
+        let Ok(bytes) = self.read_file(path) else { return };
         // The logical screen size from the GIF header.
         let (w, h) = if bytes.len() >= 10 && bytes.starts_with(b"GIF") {
             (u16::from_le_bytes([bytes[6], bytes[7]]) as u32, u16::from_le_bytes([bytes[8], bytes[9]]) as u32)
@@ -258,10 +265,36 @@ impl Daemon {
         }
     }
 
+    /// Reads a file named in a request: only a regular file, and no larger
+    /// than the image size limit.
+    fn read_file(&self, path: &str) -> Result<Vec<u8>, String> {
+        use std::io::Read;
+        let max = self.inner.lock().unwrap().cfg.history.max_image_bytes;
+        let f = std::fs::File::open(path).map_err(|e| format!("{path}: {e}"))?;
+        let meta = f.metadata().map_err(|e| format!("{path}: {e}"))?;
+        if !meta.is_file() {
+            return Err(format!("{path}: not a file"));
+        }
+        if meta.len() > max as u64 {
+            return Err(format!("{path}: larger than the image size limit ({} MB)", max / (1024 * 1024)));
+        }
+        let mut bytes = Vec::with_capacity(meta.len() as usize);
+        f.take(max as u64 + 1).read_to_end(&mut bytes).map_err(|e| format!("{path}: {e}"))?;
+        if bytes.len() > max {
+            return Err(format!("{path}: larger than the image size limit"));
+        }
+        Ok(bytes)
+    }
+
     fn offers_for(&self, content: &Content) -> Result<Vec<Offer>, String> {
         Ok(match content {
             Content::Text { text } => clipboard::text_offers(text),
-            Content::Clip { id } if self.secret(*id).is_some() => clipboard::text_offers(self.secret(*id).unwrap().text().unwrap_or("")),
+            Content::Clip { id } if let Some(secret) = self.secret(*id) => {
+                let mut v = clipboard::text_offers(secret.text().unwrap_or(""));
+                // Asks other clipboard managers not to keep it.
+                v.push(Offer { mime: "x-kde-passwordManagerHint".into(), data: Arc::new(b"secret".to_vec()) });
+                v
+            }
             Content::Clip { id } => {
                 let g = self.inner.lock().unwrap();
                 let clip = g.store.get(*id).ok_or("no such clip")?;
@@ -289,7 +322,7 @@ impl Daemon {
                 }
             }
             Content::File { path, mime, text, .. } => {
-                let bytes = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
+                let bytes = self.read_file(path)?;
                 let mut v = vec![
                     Offer { mime: mime.clone(), data: Arc::new(bytes) },
                     Offer { mime: "text/uri-list".into(), data: Arc::new(format!("file://{path}\r\n").into_bytes()) },
@@ -310,6 +343,7 @@ impl Daemon {
             (c.paste.set_primary, c.paste.auto_paste, c.paste.key, c.paste.delay_ms, c.history.move_to_top_on_paste)
         };
         let handle = self.clip.get().ok_or("no clipboard backend")?;
+        let generation = self.paste_gen.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
         handle.set(offers, primary);
         if let Some(id) = clip {
             self.inner.lock().unwrap().store.mark_used(id, move_top);
@@ -337,6 +371,11 @@ impl Daemon {
             let terminal = active.is_some_and(|a| me.inner.lock().unwrap().cfg.is_terminal(&a));
             let key = if terminal && key == PasteKey::CtrlV { PasteKey::CtrlShiftV } else { key };
             let mut kb = me.keyboard.lock().unwrap();
+            // A newer request has set the clipboard since: it pastes, not this one.
+            if me.paste_gen.load(std::sync::atomic::Ordering::SeqCst) != generation {
+                log::info!("paste skipped: a newer paste request came in");
+                return;
+            }
             if let Some(kb) = kb.as_mut() {
                 if let Err(e) = kb.paste(key) {
                     log::error!("paste key: {e}");
@@ -686,7 +725,10 @@ fn main() {
 
     let d = Arc::new(Daemon::new());
     match paste::Keyboard::new() {
-        Ok(k) => *d.keyboard.lock().unwrap() = Some(k),
+        Ok(k) => {
+            *d.keyboard.lock().unwrap() = Some(k);
+            d.paste_ready.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
         Err(e) => d.problem(format!("uinput: {e}. Pasting needs write access to /dev/uinput; klipp will only copy.")),
     }
 
