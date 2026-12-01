@@ -399,6 +399,9 @@ impl KlistraApp {
             return;
         }
         self.closing = true;
+        if self.page == Page::Onboarding {
+            self.onboarding.hidden();
+        }
         self.save_now();
         // Stay loaded only while the mode is still Fast; a change in the
         // settings takes effect here.
@@ -854,6 +857,9 @@ impl App for KlistraApp {
             ctx.host.push(HostCmd::Title("klistra (pinned)".into()));
         }
         self.reset(ctx);
+        if self.page == Page::Onboarding {
+            self.onboarding.shown();
+        }
         // A changed size in the settings applies to the reopened window.
         let size = (self.cfg.ui.width.clamp(320.0, 3000.0), self.cfg.ui.height.clamp(360.0, 2400.0));
         ctx.host.push(HostCmd::Resize(size.0, size.1));
@@ -1042,9 +1048,9 @@ impl App for KlistraApp {
             }
             Page::Onboarding => {
                 let content = Rect { min: vec2(pad + 4.0, header.max.y + 8.0), max: vec2(s.max.x - pad - 4.0, footer.min.y - 10.0) };
-                let (cfg, plugins, status, ob) = (&mut self.cfg, &self.plugins, &self.status, &mut self.onboarding);
+                let (cfg, plugins, status, clips, ob) = (&mut self.cfg, &self.plugins, &self.status, &self.clips, &mut self.onboarding);
                 let mut changed = false;
-                let done = region(ctx, "onboarding", content, |ui| ob.show(ui, cfg, plugins, status, &mut changed));
+                let done = region(ctx, "onboarding", content, |ui| ob.show(ui, cfg, plugins, status, clips, &mut changed));
                 if changed {
                     self.dirty = true;
                 }
@@ -1057,6 +1063,7 @@ impl App for KlistraApp {
                             start_daemon(true);
                         }
                     }
+                    Some(Done::Refresh) => self.refresh(),
                     Some(Done::Reload) => {
                         self.save_now();
                         let _ = ipc::send(&Request::Reload);
@@ -1373,13 +1380,25 @@ pub fn capture(dir: &std::path::Path, dark: bool) -> Result<(), String> {
         println!("{}", out.display());
     }
     shot("onboarding", &|a| a.page = Page::Onboarding, &[])?;
+    shot("onboarding-shortcut", &|a| {
+        a.page = Page::Onboarding;
+        a.onboarding.step = 1;
+    }, &[])?;
+    shot("onboarding-practice", &|a| {
+        a.page = Page::Onboarding;
+        a.onboarding.step = 2;
+    }, &[key(Key::Down), key(Key::Down), key(Key::Enter)])?;
+    shot("onboarding-tabs", &|a| {
+        a.page = Page::Onboarding;
+        a.onboarding.step = 3;
+    }, &[])?;
     // The permissions step with Tesseract in English only, on a desktop with
     // Swedish formats: it offers the Swedish language data.
     // SAFETY: capture runs single threaded, before any other thread reads the environment.
     unsafe { std::env::set_var("LC_TIME", "sv_SE.UTF-8") };
     shot("onboarding-ocr", &|a| {
         a.page = Page::Onboarding;
-        a.onboarding.step = 2;
+        a.onboarding.step = 4;
         a.cfg.onboarded = false;
         a.status.ocr_languages = vec!["eng".into()];
     }, &[])?;

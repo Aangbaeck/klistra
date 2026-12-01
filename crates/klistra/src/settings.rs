@@ -34,7 +34,7 @@ const GENERAL: &[(Page, Icon, &str)] = &[
     (Page::About, Icon::Info, "About"),
 ];
 
-fn plugin_icon(id: &str) -> Icon {
+pub fn plugin_icon(id: &str) -> Icon {
     match id {
         "history" => Icon::Copy,
         "favorites" => Icon::Star,
