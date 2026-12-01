@@ -4,6 +4,9 @@ use klipp_core::config::Config;
 use klipp_core::{Clip, ClipData};
 use rust_glass::prelude::*;
 
+use klipp_core::ipc::Content;
+
+use super::{Action, Cx};
 use crate::style;
 use crate::i18n::{tr, trf};
 use crate::thumbs::{Images, Source};
@@ -25,7 +28,10 @@ pub fn height(cfg: &Config) -> f32 {
     (lines * line + if meta { 18.0 } else { 0.0 } + 18.0).max(44.0)
 }
 
-pub fn clip_row(ui: &mut Ui, cfg: &Config, images: &mut Images, data_dir: &std::path::Path, clip: &Clip, mark: Option<usize>, selected: bool) -> RowEvents {
+/// `favorite`: a row in the favorites tab, where the star removes the clip
+/// from the favorites and there is no delete button.
+#[allow(clippy::too_many_arguments)]
+pub fn clip_row(ui: &mut Ui, cfg: &Config, images: &mut Images, data_dir: &std::path::Path, clip: &Clip, mark: Option<usize>, selected: bool, favorite: bool) -> RowEvents {
     let h = height(cfg);
     let w = ui.available_width();
     let r = ui.alloc(vec2(w, h));
@@ -87,7 +93,7 @@ pub fn clip_row(ui: &mut Ui, cfg: &Config, images: &mut Images, data_dir: &std::
     let mut ev = RowEvents { resp, clicked: resp.clicked, secondary: resp.secondary_clicked, hovered, pin: false, delete: false };
     let show_icons = hovered || selected;
     let secret = clip.secret.is_some();
-    let right = if show_icons { 70.0 } else if clip.pinned || secret { 42.0 } else { 14.0 };
+    let right = if show_icons && !favorite { 70.0 } else if clip.pinned || secret || show_icons { 42.0 } else { 14.0 };
     if secret {
         // Kept for a while only: a lock instead of the star, delete on hover.
         ui.painter().icon(icon_rect(0).center(), 15.0, Icon::Lock, Color::ORANGE);
@@ -114,7 +120,10 @@ pub fn clip_row(ui: &mut Ui, cfg: &Config, images: &mut Images, data_dir: &std::
             ui.painter().fill(pin_r, Corner::Radius(7.0), f);
         }
         ui.painter().icon(pin_r.center(), 15.0, Icon::Star, c);
-        if show_icons {
+        if pin.hovered {
+            tooltip(ui.ctx, pin.id, pin_r, if clip.pinned { tr("Remove from favorites") } else { tr("Add to favorites") });
+        }
+        if show_icons && !favorite {
             let del_r = icon_rect(1);
             let del = ui.interact(id.with("del"), del_r, Sense::Click);
             if del.clicked {
@@ -288,4 +297,120 @@ fn preview(ctx: &mut Context, image: Option<ImageId>, width: u32, height: u32, b
     let cap = Rect::from_center_size(vec2(r.center().x, r.max.y + 6.0 + caption_h * 0.5), vec2(l.size.x + 20.0, caption_h - 4.0));
     p.fill(cap, Corner::Capsule, if dark { Color::hex(0x1A1D26).alpha(0.92) } else { Color::white(0.95) });
     p.text_centered(cap, &l, if dark { Color::white(0.85) } else { Color::black(0.75) }, 1.0);
+}
+
+/// The right-click menu of a clip row, shared by the history and favorites.
+#[derive(Default)]
+pub struct ClipMenu {
+    /// The clip whose menu is shown (or fading out).
+    clip: Option<u64>,
+    /// The menu's popup, while it may be open.
+    popup: Option<Id>,
+}
+
+impl ClipMenu {
+    /// True while the menu is open.
+    pub fn is_open(&self, ctx: &Context) -> bool {
+        self.popup.is_some_and(|id| ctx.popup_open(id))
+    }
+
+    /// Closes the menu; it flows back on the next frames.
+    pub fn close(&mut self, ctx: &mut Context) {
+        if let Some(id) = self.popup {
+            ctx.set_popup(id, false);
+        }
+    }
+
+    /// Closes the menu at once and forgets it, for a popup shown again.
+    pub fn reset(&mut self, ctx: &mut Context) {
+        self.close(ctx);
+        self.clip = None;
+        self.popup = None;
+    }
+
+    /// Call for each row drawn. True if the menu belongs to this row.
+    pub fn track(&mut self, clip: u64, ev: &RowEvents) -> bool {
+        if ev.secondary {
+            self.clip = Some(clip);
+        }
+        self.clip == Some(clip)
+    }
+
+    /// Draws the menu of `clip` on its row `resp`. `delete` is what Delete
+    /// removes. In the favorites (`favorites`), Del takes the clip out of the
+    /// favorites instead.
+    pub fn show(&mut self, ui: &mut Ui, cx: &mut Cx, resp: &Response, clip: Option<&Clip>, delete: Vec<u64>, favorites: bool) {
+        self.popup = Some(resp.id.with("ctx"));
+        let mut close = false;
+        let pin_key = if favorites { "Del" } else { "Ctrl+P" };
+        let del_key = if favorites { "" } else { "Del" };
+        // As wide as its longest row.
+        let width = match clip {
+            Some(c) => {
+                let mut rows = vec![(tr("Paste"), "Enter"), (tr("Paste as…"), "Shift+Enter"), (tr("Copy only"), "Ctrl+Enter"), (tr("Edit"), "Ctrl+E"), (tr("Delete"), del_key)];
+                if c.secret.is_none() {
+                    rows.push((if c.pinned { tr("Remove from favorites") } else { tr("Add to favorites") }, pin_key));
+                }
+                if c.is_image() {
+                    rows.push((if c.ocr.as_deref().is_some_and(|o| !o.is_empty()) { tr("Copy text from image") } else { tr("Read text in image (OCR)") }, ""));
+                }
+                menu_width(ui.ctx, &rows)
+            }
+            None => 220.0,
+        };
+        context_menu(ui.ctx, resp, width, |ui| {
+            let Some(clip) = clip else { return };
+            if ui.add(MenuItem::new(tr("Paste")).icon(Icon::Check).shortcut("Enter")).clicked() {
+                cx.actions.push(Action::Paste { content: Content::Clip { id: clip.id }, clip: Some(clip.id), paste: true, cursor_back: 0 });
+                close = true;
+            }
+            let has_text = clip.text().is_some() || clip.ocr.as_deref().is_some_and(|o| !o.is_empty());
+            if has_text && ui.add(MenuItem::new(tr("Paste as…")).icon(Icon::ChevronRight).shortcut("Shift+Enter")).clicked() {
+                if let Some(t) = super::full_text(clip, cx.offline) {
+                    cx.actions.push(Action::Formats { text: t, clip: Some(clip.id), secret: clip.secret.is_some() });
+                }
+                close = true;
+            }
+            if clip.is_image() {
+                match clip.ocr.as_deref() {
+                    Some(o) if !o.is_empty() => {
+                        if ui.add(MenuItem::new(tr("Copy text from image")).icon(Icon::Copy)).clicked() {
+                            cx.actions.push(Action::Paste { content: Content::Text { text: o.to_string() }, clip: None, paste: false, cursor_back: 0 });
+                            close = true;
+                        }
+                    }
+                    _ => {
+                        if ui.add(MenuItem::new(tr("Read text in image (OCR)")).icon(Icon::Search)).clicked() {
+                            cx.actions.push(Action::Ocr(clip.id));
+                            close = true;
+                        }
+                    }
+                }
+            }
+            if ui.add(MenuItem::new(tr("Copy only")).icon(Icon::Copy).shortcut("Ctrl+Enter")).clicked() {
+                cx.actions.push(Action::Paste { content: Content::Clip { id: clip.id }, clip: Some(clip.id), paste: false, cursor_back: 0 });
+                close = true;
+            }
+            let pin_label = if clip.pinned { tr("Remove from favorites") } else { tr("Add to favorites") };
+            if clip.secret.is_none() && ui.add(MenuItem::new(pin_label).icon(Icon::Star).shortcut(pin_key)).clicked() {
+                cx.actions.push(Action::Pin(clip.id, !clip.pinned));
+                close = true;
+            }
+            if clip.text().is_some() && clip.secret.is_none() && ui.add(MenuItem::new(tr("Edit")).icon(Icon::Pencil).shortcut("Ctrl+E")).clicked() {
+                if let Some(t) = super::full_text(clip, cx.offline) {
+                    cx.actions.push(Action::Edit(clip.id, t));
+                }
+                close = true;
+            }
+            ui.separator();
+            if ui.add(MenuItem::new(tr("Delete")).icon(Icon::Trash).shortcut(del_key).destructive()).clicked() {
+                cx.actions.push(Action::Delete(delete, !ui.ctx.input.modifiers.shift));
+                close = true;
+            }
+        });
+        if close {
+            ui.ctx.set_popup(resp.id.with("ctx"), false);
+            self.clip = None;
+        }
+    }
 }

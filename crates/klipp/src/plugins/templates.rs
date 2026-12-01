@@ -3,6 +3,7 @@
 use klipp_core::config::Config;
 use klipp_core::templates::{self, Template};
 use rust_glass::prelude::*;
+use rust_glass::widgets::scroll::set_scroll_offset;
 
 use super::{Action, Cx, Plugin, keep_visible, move_selection};
 use crate::style;
@@ -31,6 +32,7 @@ impl Plugin for Templates {
     fn show(&mut self, ui: &mut Ui, cx: &mut Cx) {
         if cx.query_changed {
             self.sel = 0;
+            set_scroll_offset(ui, "templates", Vec2::ZERO);
         }
         let prefix = cx.cfg.plugins.templates.prefix.clone();
         let q = cx.query.trim_start();

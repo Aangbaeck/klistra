@@ -3,8 +3,9 @@
 //! Decoding (and downloading) runs on worker threads, which wake the window
 //! when a picture is ready. Only images that are drawn get requested, and
 //! they are scaled down before upload, so a long history of screenshots does
-//! not fill the GPU memory. Uploads stay until the popup closes, which is
-//! soon: the popup exits after each use.
+//! not fill the GPU memory. Uploads stay as long as the process: the window
+//! has no way to free an uploaded image, and a resident popup shows the same
+//! history again, so dropping one would only upload it a second time.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -133,6 +134,12 @@ impl Images {
         }
     }
 
+    /// Forgets images that could not be loaded, so they are tried again: a
+    /// resident popup lives for many uses, and a download that failed once
+    /// (offline, a timeout) may work now. Call when the popup is shown.
+    pub fn forget_failed(&mut self) {
+        self.cache.retain(|_, e| !matches!(e, Entry::Failed));
+    }
 }
 
 /// Downloads a URL into the cache directory, or returns the cached file.

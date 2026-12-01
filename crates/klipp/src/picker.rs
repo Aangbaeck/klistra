@@ -312,7 +312,8 @@ impl Picker {
         crate::plugins::move_selection(&mut self.sel, n, &nav, 8, 1);
         // A list fading out after Esc picks nothing, by key or by click.
         let was_open = self.open;
-        let mut pick = (nav.enter || nav.formats).then_some(self.sel).filter(|_| n > 0 && was_open);
+        // Ctrl+Enter copies the pick without pasting (the app reads it from nav).
+        let mut pick = (nav.enter || nav.formats || nav.copy_only).then_some(self.sel).filter(|_| n > 0 && was_open);
         let width = ctx.screen.width() - 24.0;
         let mut open = self.open;
         let preview_text = style::clamp_text(&self.text, 1, 60);

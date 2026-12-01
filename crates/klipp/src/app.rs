@@ -75,9 +75,25 @@ pub struct KlippApp {
     /// A size the popup asked for itself (widening for the format list and
     /// back), and when: sizes on the way there are not the user's.
     asked_size: Option<((f32, f32), f64)>,
+    /// Goes up each time the clips are loaded again (see `Cx::generation`).
+    generation: u64,
+    /// The list loaded again on a worker thread while the popup is open.
+    reloading: Option<Receiver<Option<Fetched>>>,
+    /// When the list was last loaded again while open.
+    reloaded_at: f64,
+    /// Ctrl+Enter in the editor: save.
+    edit_save_key: bool,
+    /// A modal or the format list was open last frame.
+    modal_was_open: bool,
 }
 
-fn fetch() -> Option<(Vec<Clip>, Status, PathBuf, String)> {
+type Fetched = (Vec<Clip>, Status, PathBuf, String);
+
+/// How often the open popup loads the list again, in seconds: new clips show
+/// up in a pinned window and secrets that expired go away.
+const RELOAD_EVERY: f64 = 3.0;
+
+fn fetch() -> Option<Fetched> {
     match ipc::send(&Request::List) {
         Ok(Reply::List { clips, status, data_dir, latest_text }) => Some((clips, status, data_dir.into(), latest_text.unwrap_or_default())),
         _ => None,
@@ -277,6 +293,11 @@ impl KlippApp {
             opened_at: None,
             widened: false,
             asked_size: None,
+            generation: 0,
+            reloading: None,
+            reloaded_at: 0.0,
+            edit_save_key: false,
+            modal_was_open: false,
         }
     }
 
@@ -288,8 +309,20 @@ impl KlippApp {
         if self.offline {
             return;
         }
-        if let Some((clips, status, dir, latest)) = fetch() {
-            self.clips = clips;
+        // A reload on its way is older than this one.
+        self.reloading = None;
+        let f = fetch();
+        self.apply_fetched(f, true);
+    }
+
+    /// Takes a loaded list. `changed`: the clips changed (a delete, an
+    /// edit), so cached searches run again even if the list looks the same.
+    fn apply_fetched(&mut self, f: Option<Fetched>, changed: bool) {
+        if let Some((clips, status, dir, latest)) = f {
+            if changed || clips != self.clips {
+                self.clips = clips;
+                self.generation += 1;
+            }
             self.latest = latest;
             style::set_blur(status.blur);
             self.status = status;
@@ -297,6 +330,56 @@ impl KlippApp {
             self.daemon_ok = true;
         } else {
             self.daemon_ok = false;
+        }
+    }
+
+    /// Loads the list again every few seconds while the popup is open, and
+    /// when a secret expires, on a worker thread so typing does not wait.
+    fn reload(&mut self, ctx: &mut Context) {
+        if self.offline || self.closing || self.page != Page::Main {
+            return;
+        }
+        if let Some(rx) = &self.reloading {
+            match rx.try_recv() {
+                Ok(f) => {
+                    self.reloading = None;
+                    self.apply_fetched(f, false);
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => self.reloading = None,
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+            }
+        }
+        let now = ctx.time;
+        let mut due = self.reloaded_at + RELOAD_EVERY;
+        let now_ms = klipp_core::now_ms();
+        if let Some(exp) = self.clips.iter().filter_map(|c| c.expires).filter(|e| *e > now_ms).min() {
+            let at = now + (exp - now_ms) as f64 / 1000.0 + 0.05;
+            due = due.min(at.max(self.reloaded_at + 0.5));
+        }
+        if now >= due && self.reloading.is_none() {
+            self.reloaded_at = now;
+            let (tx, rx) = channel();
+            let waker = ctx.waker.clone();
+            std::thread::spawn(move || {
+                if tx.send(fetch()).is_ok()
+                    && let Some(w) = waker
+                {
+                    w.wake();
+                }
+            });
+            self.reloading = Some(rx);
+            due = now + RELOAD_EVERY;
+        }
+        ctx.request_repaint_at(due);
+    }
+
+    /// Opens the window again after a paste failed, so its message shows.
+    fn show_again(&mut self, ctx: &mut Context) {
+        if self.offline {
+            return;
+        }
+        if let Some(w) = ctx.waker.clone() {
+            w.show();
         }
     }
 
@@ -368,7 +451,7 @@ impl KlippApp {
     }
 
     /// Back to a fresh popup, for each show of a resident one.
-    fn reset(&mut self) {
+    fn reset(&mut self, ctx: &mut Context) {
         self.cfg = Config::load();
         set_lang(&self.cfg.ui.language);
         self.dark = style::is_dark(&self.cfg);
@@ -388,7 +471,16 @@ impl KlippApp {
         self.closing = false;
         self.first = true;
         self.opened_at = None;
+        self.edit_save_key = false;
+        self.modal_was_open = false;
+        self.reloaded_at = ctx.time;
         self.clear_marks();
+        for p in &mut self.plugins {
+            p.reset(ctx);
+        }
+        if let Some(images) = &mut self.images {
+            images.forget_failed();
+        }
     }
 
     /// Drops clips picked with Shift in every tab.
@@ -405,6 +497,9 @@ impl KlippApp {
         if style::recording(ctx) {
             return nav;
         }
+        let picker_open = self.picker.as_ref().is_some_and(|p| p.open);
+        let tab = self.tab;
+        let menu_open = self.page == Page::Main && self.plugins.iter().find(|p| p.id() == tab).is_some_and(|p| p.menu_open(ctx));
         let inp = &mut ctx.input;
         if inp.take_key(Key::Escape) {
             if self.picker.as_ref().is_some_and(|p| p.open) {
@@ -417,6 +512,11 @@ impl KlippApp {
                 self.confirm_open = false;
             } else if self.page != Page::Main {
                 self.page = Page::Main;
+            } else if menu_open {
+                // Esc closes a row's menu, not the popup.
+                if let Some(p) = self.plugins.iter_mut().find(|p| p.id() == tab) {
+                    p.close_menu(ctx);
+                }
             } else if let Some(p) = self.plugins.iter_mut().find(|p| p.id() == self.tab)
                 && p.clear_selection()
             {
@@ -428,6 +528,10 @@ impl KlippApp {
             return nav;
         }
         if self.edit_open {
+            // Ctrl+Enter saves; plain Enter is a new line.
+            if m.command && inp.take_key(Key::Enter) {
+                self.edit_save_key = true;
+            }
             return nav;
         }
         if self.confirm_open {
@@ -448,8 +552,16 @@ impl KlippApp {
         if self.page != Page::Main {
             return nav;
         }
+        if menu_open {
+            // The keys wait for the menu; typing does not go to the search.
+            inp.text.clear();
+            return nav;
+        }
         // Tab and Shift+Tab, or Shift+Right and Shift+Left, flip between tabs.
-        let step = if inp.take_key(Key::Tab) {
+        // Not while the format list is open over the tab.
+        let step = if picker_open {
+            None
+        } else if inp.take_key(Key::Tab) {
             Some(if m.shift { -1 } else { 1 })
         } else if m.shift && inp.take_key(Key::Right) {
             Some(1)
@@ -460,7 +572,7 @@ impl KlippApp {
         };
         // Alt+1, Alt+2, … go straight to a tab.
         let mut jump = None;
-        if m.alt {
+        if m.alt && !picker_open {
             for d in 1..=9u8 {
                 let ch = (b'0' + d) as char;
                 if inp.take_key(Key::Char(ch)) {
@@ -592,6 +704,10 @@ impl KlippApp {
                         self.confirm_delete = Some(ids);
                         self.confirm_open = true;
                     }
+                    Action::Edit(id, text) => {
+                        self.edit = Some((id, text));
+                        self.edit_open = true;
+                    }
                     _ => {}
                 }
             }
@@ -631,8 +747,15 @@ impl KlippApp {
                             self.close(ctx);
                         }
                     }
-                    Ok(Reply::Error { message }) => ctx.toast(Some(Icon::Warning), message),
-                    _ => ctx.toast(Some(Icon::Warning), tr("klippd is not running")),
+                    // The window went away before the paste: back with the message.
+                    Ok(Reply::Error { message }) => {
+                        self.show_again(ctx);
+                        ctx.toast(Some(Icon::Warning), message);
+                    }
+                    _ => {
+                        self.show_again(ctx);
+                        ctx.toast(Some(Icon::Warning), tr("klippd is not running"));
+                    }
                     }
                 }
                 Action::Formats { text, clip, secret } => self.picker = Some(Picker::new(text, clip, &self.cfg).secret(secret)),
@@ -721,7 +844,7 @@ impl App for KlippApp {
         if self.pinned {
             ctx.host.push(HostCmd::Title("klipp (pinned)".into()));
         }
-        self.reset();
+        self.reset(ctx);
         // A changed size in the settings applies to the reopened window.
         let size = (self.cfg.ui.width.clamp(320.0, 3000.0), self.cfg.ui.height.clamp(360.0, 2400.0));
         ctx.host.push(HostCmd::Resize(size.0, size.1));
@@ -810,6 +933,15 @@ impl App for KlippApp {
         }
         style::title_handle(ctx, s.center().x);
 
+        // A modal or the format list takes the keyboard from the search field
+        // when it opens; the editor focuses its text below.
+        let modal_open = self.picker.as_ref().is_some_and(|p| p.open) || self.edit_open || self.confirm_open;
+        if modal_open && !self.modal_was_open {
+            ctx.set_focus(None);
+        }
+        self.modal_was_open = modal_open;
+        self.reload(ctx);
+
         let hint = self.plugins.iter().find(|p| p.id() == self.tab).map_or(tr("Search"), |p| p.hint());
         self.header(ctx, header, hint);
 
@@ -866,7 +998,7 @@ impl App for KlippApp {
                 let query = self.query.as_str();
                 if let Some(p) = self.plugins.iter_mut().find(|p| p.id() == tab) {
                     region(ctx, ("content", tab), content, |ui| {
-                        let mut cx = Cx { cfg, dirty, query, query_changed, clips, latest: &self.latest, offline: self.offline, data_dir, nav: if picker_open { Nav::default() } else { nav }, images, actions };
+                        let mut cx = Cx { cfg, dirty, query, query_changed, clips, generation: self.generation, latest: &self.latest, offline: self.offline, data_dir, nav: if picker_open { Nav::default() } else { nav }, images, actions };
                         p.show(ui, &mut cx);
                     });
                 }
@@ -927,16 +1059,20 @@ impl App for KlippApp {
         // Editing a text clip.
         if self.edit.is_some() {
             let mut open = self.edit_open;
-            let mut save = false;
+            let mut save = std::mem::take(&mut self.edit_save_key);
             let mut cancel = false;
+            let editing = self.edit_open;
             let width = (s.width() - 32.0).min(460.0);
             let (_, text) = self.edit.as_mut().unwrap();
             modal(ctx, Id::new("edit"), &mut open, width, |ui| {
                 ui.subheading(tr("Edit clip"));
                 let w = ui.available_width();
-                ui.add(TextEdit::new(text).rows(8).width(w));
+                let resp = ui.add(TextEdit::new(text).rows(8).width(w));
+                if editing {
+                    ui.ctx.set_focus(Some(resp.id));
+                }
                 ui.horizontal_right(|ui| {
-                    if ui.prominent_button(tr("Save")).clicked() {
+                    if ui.prominent_button(tr("Save")).tip(ui, tr("Save (Ctrl+Enter)")).clicked() {
                         save = true;
                     }
                     if ui.button(tr("Cancel")).clicked() {
@@ -1118,6 +1254,18 @@ pub fn capture(dir: &std::path::Path, dark: bool) -> Result<(), String> {
     let mut del = vec![key(Key::Down), key(Key::Delete)];
     del.extend((0..40).map(|_| Vec::new()));
     shot("delete-prompt", &none, &del)?;
+    // Ctrl+E on a row, then typing: the text goes into the editor, not the search.
+    let ctrl = Modifiers { ctrl: true, command: true, ..Default::default() };
+    let mut edit = vec![key(Key::Down), vec![Event::Modifiers(ctrl)], key(Key::Char('e')), vec![Event::Modifiers(Modifiers::default())]];
+    edit.extend((0..10).map(|_| Vec::new()));
+    edit.push(vec![Event::Text(" (typed)".into())]);
+    edit.extend((0..30).map(|_| Vec::new()));
+    shot("edit-typing", &none, &edit)?;
+    // Right click, then Esc: the menu closes and the list stays.
+    let mut menu_esc = menu.clone();
+    menu_esc.push(key(Key::Escape));
+    menu_esc.extend((0..40).map(|_| Vec::new()));
+    shot("row-menu-esc", &none, &menu_esc)?;
     shot("search", &none, &[vec![Event::Text("wor".into())]])?;
     shot("search-gif", &none, &[vec![Event::Text("cat".into())]])?;
     // The Paste as list of that GIF: the GIF, or its first frame as a still.
