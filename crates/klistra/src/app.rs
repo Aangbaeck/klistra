@@ -1273,7 +1273,7 @@ pub fn capture(dir: &std::path::Path, dark: bool) -> Result<(), String> {
     let key = |k: Key| vec![Event::Key(k)];
     let shift = Modifiers { shift: true, ..Default::default() };
     shot("history", &none, &[key(Key::Down)])?;
-    shot("history-top-down", &|a| a.cfg.ui.newest_at_bottom = false, &[key(Key::Down)])?;
+    shot("history-bottom-up", &|a| a.cfg.ui.newest_at_bottom = true, &[key(Key::Down)])?;
     shot("density-compact", &|a| a.cfg.ui.density = klistra_core::config::Density::Compact, &[key(Key::Down)])?;
     shot("density-spacious", &|a| a.cfg.ui.density = klistra_core::config::Density::Spacious, &[key(Key::Down)])?;
     // Right click on a row: its menu, as wide as its longest row.

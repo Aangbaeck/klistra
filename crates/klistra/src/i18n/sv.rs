@@ -192,7 +192,7 @@ const SETTINGS: &[(&str, &str)] = &[
     ("History cleared", "Historiken rensad"),
     ("Automatic ({language})", "Automatiskt ({language})"),
     ("Newest clip at the bottom", "Nyaste urklippet längst ner"),
-    ("The clipboard list runs from the bottom up, with the search field at the bottom, so the newest clip is right by it. Off: newest at the top, search at the top. Default: on.", "Urklippslistan går nerifrån och upp, med sökfältet längst ner, så att det nyaste urklippet ligger precis intill. Av: nyaste överst och sökfältet överst. Standard: på."),
+    ("The clipboard list runs from the bottom up, with the search field at the bottom, so the newest clip is right by it. Off: newest at the top, search at the top. Default: off.", "Urklippslistan går nerifrån och upp, med sökfältet längst ner, så att det nyaste urklippet ligger precis intill. Av: nyaste överst och sökfältet överst. Standard: av."),
 ];
 
 /// The setup guide shown on first start.

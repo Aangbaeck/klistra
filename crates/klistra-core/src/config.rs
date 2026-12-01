@@ -442,7 +442,7 @@ impl Default for Ui {
             corner_radius: 18.0,
             window_opacity: 1.0,
             density: Density::Normal,
-            newest_at_bottom: true,
+            newest_at_bottom: false,
             font: "Noto Sans".into(),
             language: "auto".into(),
             settings_width: 960.0,

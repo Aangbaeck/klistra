@@ -371,7 +371,7 @@ const META: &[(&str, Icon, Color, &str)] = &[
     ("Animation speed", Icon::Play, Color::PURPLE, "How fast the popup's animations run. 1 is normal, 2 twice as fast. Default: 1."),
     ("Open at the mouse pointer", Icon::ChevronsUpDown, Color::BLUE, "Place the popup at the mouse pointer (X11, and on KDE through klistra's KWin script). Default: on."),
     ("Close instantly", Icon::Flash, Color::ORANGE, "Skip the desktop's closing animation for klistra's windows, so they are gone at once. Off: KDE animates the close as for other windows. Default: on."),
-    ("Newest clip at the bottom", Icon::ChevronsUpDown, Color::TEAL, "The clipboard list runs from the bottom up, with the search field at the bottom, so the newest clip is right by it. Off: newest at the top, search at the top. Default: on."),
+    ("Newest clip at the bottom", Icon::ChevronsUpDown, Color::TEAL, "The clipboard list runs from the bottom up, with the search field at the bottom, so the newest clip is right by it. Off: newest at the top, search at the top. Default: off."),
     ("Close when focus moves away", Icon::Close, GRAY, "Close the popup when you click another window. Default: on."),
     ("Icon in the system tray", Icon::Bell, Color::TEAL, "Show klistra in the system tray, with Open, Settings, Setup guide and Quit. Takes effect when klistrad restarts. Default: on."),
     ("Light or dark", Icon::Moon, Color::INDIGO, "Every theme has a light and a dark version. Follow the desktop's setting, or choose one. Default: Dark."),
