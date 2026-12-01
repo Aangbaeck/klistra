@@ -1,0 +1,4 @@
+# Lets the logged in user write to /dev/uinput, so klistrad can send the paste
+# key through a virtual keyboard. "uaccess" grants access to the user at the
+# seat and removes it when they log out.
+KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"

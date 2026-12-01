@@ -1,4 +1,4 @@
-# klipp
+# klistra
 
 A lean clipboard history for Linux in the spirit of Windows 11's Win+V, written in Rust with a
 [rust-glass](https://github.com/MasterKPG/rust-glass) (Liquid Glass style) popup. The history is the
@@ -10,13 +10,13 @@ Two processes keep what always runs small:
 
 | Process | Runs | Does |
 | --- | --- | --- |
-| `klippd` | always | Watches the clipboard, filters secrets, stores the history, listens for the shortcut, pastes. No window, no GPU. Idles at about 8 MB RSS and 0 % CPU. |
-| `klipp` | on demand | The popup. Started by the shortcut, pastes, then exits so the GPU memory is released. Also the command line for the daemon. |
+| `klistrad` | always | Watches the clipboard, filters secrets, stores the history, listens for the shortcut, pastes. No window, no GPU. Idles at about 8 MB RSS and 0 % CPU. |
+| `klistra` | on demand | The popup. Started by the shortcut, pastes, then exits so the GPU memory is released. Also the command line for the daemon. |
 
 ```
-crates/klipp-core   history store, secret filter, formats, rules, templates, config, IPC protocol
-crates/klippd       Wayland (ext/wlr data control) and X11 watchers, uinput paste, portal shortcut, KWin script
-crates/klipp        the popup: one plugin per tab, format picker, settings, onboarding
+crates/klistra-core   history store, secret filter, formats, rules, templates, config, IPC protocol
+crates/klistrad       Wayland (ext/wlr data control) and X11 watchers, uinput paste, portal shortcut, KWin script
+crates/klistra        the popup: one plugin per tab, format picker, settings, onboarding
 vendor/rust-glass   fork of rust-glass 0.2.0, see vendor/rust-glass/FORK.md
 assets/emoji        emoji list and CLDR keywords in 22 languages (tools/gen_emoji.py)
 packaging           install script, systemd user unit, desktop file, udev rule
@@ -50,7 +50,7 @@ Every clip is written to an SQLite database with an FTS5 (trigram) index; images
 to it. Only the newest clips (10 by default, a setting) are kept whole in the daemon's memory, and the
 popup gets previews. Measured on a desktop: a search takes about 2 ms at 100 000 clips, listing the
 newest 500 takes 0.6 ms. Run the benchmark with
-`cargo test --release -p klipp-core --features store -- --ignored bench`.
+`cargo test --release -p klistra-core --features store -- --ignored bench`.
 
 Text in images (OCR) is a setting: Tesseract reads copied images in the background, and the text
 becomes searchable and can be pasted (right click an image row). Install more languages with
@@ -58,25 +58,25 @@ becomes searchable and can be pasted (right click an image row). Install more la
 
 ## Tray and settings
 
-klippd shows a tray icon (Open, Settings, Setup guide, Quit). On Plasma a KWin rule keeps the popup out
-of the taskbar and task switcher. Settings open in their own window (`klipp settings`, the gear in the
+klistrad shows a tray icon (Open, Settings, Setup guide, Quit). On Plasma a KWin rule keeps the popup out
+of the taskbar and task switcher. Settings open in their own window (`klistra settings`, the gear in the
 popup or Ctrl+,): General, Appearance, Privacy, Shortcut & pasting and About, plus one page per plugin.
 
 ## Install
 
 ```sh
 ./packaging/install.sh                    # release build, installs to ~/.local, starts the user service
-sudo ./packaging/install.sh --permissions # once: lets klippd type the paste key via /dev/uinput
+sudo ./packaging/install.sh --permissions # once: lets klistrad type the paste key via /dev/uinput
 ```
 
 On first start the popup shows a short setup guide: plugins, shortcut, permissions.
 
 ### Shortcut
 
-On Wayland klippd registers `SUPER+V` through the XDG GlobalShortcuts portal; the desktop asks you to
+On Wayland klistrad registers `SUPER+V` through the XDG GlobalShortcuts portal; the desktop asks you to
 confirm it once. KDE's Klipper also uses Meta+V, so remove its binding first (the guide links to
 the right settings page). On X11 the key is grabbed directly, with `CTRL+ALT+V` as fallback.
-Binding the command `klipp toggle` to any key always works.
+Binding the command `klistra toggle` to any key always works.
 
 ## Use
 
@@ -93,7 +93,7 @@ Binding the command `klipp toggle` to any key always works.
 | Ctrl+, | settings |
 | Esc | clear the search, then close |
 
-Command line: `klipp toggle | settings | setup | pause | resume | status | list [N] | clear | reload | quit`.
+Command line: `klistra toggle | settings | setup | pause | resume | status | list [N] | clear | reload | quit`.
 
 ## Secrets stay out
 
@@ -112,7 +112,7 @@ it is gone. Images that are secrets are not kept. The pause button stops all sav
 
 ## Settings
 
-Everything in `~/.config/klipp/config.toml` can be changed in the popup's settings page. Each plugin
+Everything in `~/.config/klistra/config.toml` can be changed in the popup's settings page. Each plugin
 has its own section: emoji search languages and their order, skin tone and grid size; GIF provider
 (Klipy, GIPHY or any Tenor-compatible URL), key, rating and paste mode; template list and prefix; and so on.
 
@@ -120,10 +120,10 @@ has its own section: emoji search languages and their order, skin tone and grid 
 
 ```sh
 cargo test --workspace
-cargo run -p klippd                      # daemon in the foreground
-cargo run -p klipp                       # popup
-cargo run -p klipp -- --capture shots    # render every page to PNG without a window or daemon
+cargo run -p klistrad                      # daemon in the foreground
+cargo run -p klistra                       # popup
+cargo run -p klistra -- --capture shots    # render every page to PNG without a window or daemon
 ```
 
-Status: Linux only so far (Wayland and X11). The code keeps platform parts in klippd so macOS and
+Status: Linux only so far (Wayland and X11). The code keeps platform parts in klistrad so macOS and
 Windows backends can be added later.

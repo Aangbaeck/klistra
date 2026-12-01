@@ -1,8 +1,8 @@
-# klipp fork of rust-glass 0.2.0
+# klistra fork of rust-glass 0.2.0
 
 Upstream: https://github.com/MasterKPG/rust-glass (contributions are not open, so this is a vendored fork).
 
-Changes, all marked `(klipp fork)` in the source:
+Changes, all marked `(klistra fork)` in the source:
 
 - `Options` gained `decorations`, `always_on_top`, `resizable`, `app_id` and `position`, passed to winit.
 - `app::Waker` and `Context::waker`: wake an idle window from another thread through the winit
@@ -25,7 +25,7 @@ Changes, all marked `(klipp fork)` in the source:
 - `Context::request_repaint_at(time)`: one frame at a later time without drawing until then; the text field caret uses it, so a focused field no longer redraws every frame (was about 8% CPU while idle). Frame requests can be traced with `RUST_LOG=rust_glass::repaint=trace`.
 - `Context::window_corner`: modals and sheets dim only the rounded window shape of a transparent window.
 - Teardown order: `Host::close_window` drops the KWin blur, surface and window before `el.exit()`; `hide` drops the blur first; `Blur` fields drop proxies before their queue and connection, and `Drop` destroys the region. Fixes a SIGSEGV in `wl_proxy_destroy` when a window closes.
-- COLRv1 color glyphs (`src/colr.rs`): drawn with skrifa's color painter and tiny-skia (transforms, glyph and box clips, solid, linear, radial and sweep fills, layers with blend modes) into the color atlas, before swash, which draws COLRv1 glyphs empty. Fedora ships Noto Color Emoji only as COLRv1. Check by eye: `KLIPP_COLR_FONT=… KLIPP_COLR_OUT=sheet.png cargo test -p rust-glass --release colr_sheet -- --ignored`.
+- COLRv1 color glyphs (`src/colr.rs`): drawn with skrifa's color painter and tiny-skia (transforms, glyph and box clips, solid, linear, radial and sweep fills, layers with blend modes) into the color atlas, before swash, which draws COLRv1 glyphs empty. Fedora ships Noto Color Emoji only as COLRv1. Check by eye: `KLISTRA_COLR_FONT=… KLISTRA_COLR_OUT=sheet.png cargo test -p rust-glass --release colr_sheet -- --ignored`.
 - `Modifiers::logo`: the Super key, for recording shortcuts.
 - `Waker::show` on an open window brings it forward (one settings window).
 - `HostCmd::Title`: change the window title, now and for the next open.
@@ -38,5 +38,5 @@ Changes, all marked `(klipp fork)` in the source:
 - `menu_width(ctx, rows)`: width a menu needs for its longest label and shortcut (overlay.rs).
 - `Context::hovered_id()`: the widget under the pointer, so a row can stay hovered while the pointer is on a button inside it (context.rs).
 - `TextEngine::families()`, `set_sans(family)`, `default_sans()`: list installed fonts and switch the interface font at runtime (text.rs).
-- `Theme::card_pad`: inner padding of cards and glass panels, for klipp's density setting (theme.rs, ui.rs).
+- `Theme::card_pad`: inner padding of cards and glass panels, for klistra's density setting (theme.rs, ui.rs).
 - Text sharpness: glyph coverage is lifted (more for light text) in shape.wgsl, and glyphs are placed on whole pixels across as well as down (paint.rs).

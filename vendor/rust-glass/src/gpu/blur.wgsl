@@ -32,7 +32,7 @@ fn fs(in: VOut) -> @location(0) vec4f {
 @fragment
 fn present(in: VOut) -> @location(0) vec4f {
     let p = in.pos.xy;
-    // klipp fork: keep the scene's premultiplied alpha for transparent windows.
+    // klistra fork: keep the scene's premultiplied alpha for transparent windows.
     let s = textureLoad(src, vec2i(p), 0);
     let n = fract(52.9829189 * fract(dot(p, vec2f(0.06711056, 0.00583715)))) - 0.5;
     let a = clamp(s.a, 0.0, 1.0);

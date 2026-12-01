@@ -1,5 +1,5 @@
 //! Blur behind the window on KDE Plasma (Wayland), limited to a rounded
-//! rectangle so transparent corners stay clear. (klipp fork)
+//! rectangle so transparent corners stay clear. (klistra fork)
 //!
 //! winit can only blur the whole surface. This talks to the same Wayland
 //! connection as winit, through the system library, and gives KWin a region
@@ -14,7 +14,7 @@ use winit::raw_window_handle::{HasDisplayHandle, HasWindowHandle, RawDisplayHand
 use winit::window::Window;
 
 pub struct Blur {
-    // Dropped in this order: objects, then their queue, then the connection. (klipp fork)
+    // Dropped in this order: objects, then their queue, then the connection. (klistra fork)
     _blur: OrgKdeKwinBlur,
     _region: WlRegion,
     comp: WlCompositor,

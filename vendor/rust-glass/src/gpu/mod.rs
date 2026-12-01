@@ -15,7 +15,7 @@ use bytemuck::{Pod, Zeroable};
 use crate::paint::{Cmd, DrawData, GShapeInst, GlassInst, ImageId, MaskInst, ShapeInst};
 use crate::text::{ATLAS_SIZE, AtlasUpload, SPRITE_ATLAS_SIZE};
 
-// klipp fork: float scene keeps a real alpha channel for transparent windows.
+// klistra fork: float scene keeps a real alpha channel for transparent windows.
 const SCENE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 const MIPS: u32 = 6;
 const PAD: u32 = 32;
@@ -431,7 +431,7 @@ impl Renderer {
                     targets: &[Some(wgpu::ColorTargetState {
                         format,
                         blend,
-                        write_mask: wgpu::ColorWrites::ALL, // klipp fork: alpha too, for transparent windows
+                        write_mask: wgpu::ColorWrites::ALL, // klistra fork: alpha too, for transparent windows
                     })],
                 }),
                 multiview_mask: None,

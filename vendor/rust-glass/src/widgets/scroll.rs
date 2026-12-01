@@ -25,9 +25,9 @@ pub struct ScrollArea {
     inset_top: f32,
     inset_bottom: f32,
     id: &'static str,
-    /// Lane on the right for the vertical bar, kept free of content. (klipp fork)
+    /// Lane on the right for the vertical bar, kept free of content. (klistra fork)
     gutter: f32,
-    /// Where the bar's track starts and ends, from the view's top and bottom. (klipp fork)
+    /// Where the bar's track starts and ends, from the view's top and bottom. (klistra fork)
     bar_top: f32,
     bar_bottom: f32,
 }
@@ -114,14 +114,14 @@ impl ScrollArea {
     }
     /// Space kept free for floating bars. Content scrolls below them.
     /// Keeps a lane of `px` on the right for the vertical bar, so it never
-    /// covers the content. (klipp fork)
+    /// covers the content. (klistra fork)
     pub fn gutter(mut self, px: f32) -> Self {
         self.gutter = px;
         self
     }
 
     /// Starts the vertical bar's track `top` below the view's top and ends it
-    /// `bottom` above its bottom, clear of headers. (klipp fork)
+    /// `bottom` above its bottom, clear of headers. (klistra fork)
     pub fn bar_track(mut self, top: f32, bottom: f32) -> Self {
         self.bar_top = top;
         self.bar_bottom = bottom;
@@ -297,7 +297,7 @@ impl ScrollArea {
         }
         let c = Color::black(0.38).lerp(Color::white(0.45), ui.surface.dark());
         // In a lane of its own the bar stays in view, quieter while idle, so
-        // there is always a sense of where in the list one is. (klipp fork)
+        // there is always a sense of where in the list one is. (klistra fork)
         let lane = self.gutter > 0.0;
         let alpha = if lane { 0.45 + 0.55 * s.bar.x } else { s.bar.x };
         for (a, bar_id, hot, start, len) in bars {
@@ -312,7 +312,7 @@ impl ScrollArea {
             }
             let r = if a == 1 {
                 // Centered in the gutter when there is one, else just inside
-                // the view's edge. (klipp fork)
+                // the view's edge. (klistra fork)
                 let cx = if self.gutter > 0.0 { view.max.x - self.gutter * 0.5 } else { view.max.x - 7.0 - bw * 0.5 };
                 Rect { min: vec2(cx - bw * 0.5, start), max: vec2(cx + bw * 0.5, start + len) }
             } else {

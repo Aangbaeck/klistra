@@ -401,7 +401,7 @@ impl Widget for TextEdit<'_> {
         let origin = inner.min - off;
         let caret_on = r.focused && (composing.is_some() || ((now - e.blink) % 1.06) < 0.56);
         if r.focused {
-            // Draw again at the next blink, not every frame. (klipp fork)
+            // Draw again at the next blink, not every frame. (klistra fork)
             if composing.is_some() {
                 ui.ctx.request_repaint();
             } else {

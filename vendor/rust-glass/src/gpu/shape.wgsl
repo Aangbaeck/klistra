@@ -68,7 +68,7 @@ fn fs(in: VOut) -> @location(0) vec4f {
 
     if (s.kind == GLYPH) {
         cov = textureSampleLevel(glyphs, samp, in.t, 0.0).r;
-        // klipp fork: coverage is blended in gamma space, which leaves light
+        // klistra fork: coverage is blended in gamma space, which leaves light
         // text on dark glass thin and grey at the edges and dark text a little
         // soft. Lift the coverage, more for light text, as Skia and FreeType's
         // stem darkening do, so stems read solid.

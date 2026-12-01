@@ -63,13 +63,13 @@ pub enum Cursor {
     Grab,
     ResizeH,
     NotAllowed,
-    /// Moving a window. (klipp fork)
+    /// Moving a window. (klistra fork)
     Move,
-    /// Resizing a window from an edge or corner. (klipp fork)
+    /// Resizing a window from an edge or corner. (klistra fork)
     Resize(ResizeEdge),
 }
 
-/// Edge or corner of a window to resize from. (klipp fork)
+/// Edge or corner of a window to resize from. (klistra fork)
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum ResizeEdge {
     N,
@@ -163,16 +163,16 @@ pub enum HostCmd {
     Copy(String),
     OpenUrl(String),
     Close,
-    /// Move the window with the pointer, from a press on the app's own title area. (klipp fork)
+    /// Move the window with the pointer, from a press on the app's own title area. (klistra fork)
     DragWindow,
-    /// Resize the window to this logical size; also used for the next show. (klipp fork)
+    /// Resize the window to this logical size; also used for the next show. (klistra fork)
     Resize(f32, f32),
-    /// Resize the window with the pointer from an edge or corner. (klipp fork)
+    /// Resize the window with the pointer from an edge or corner. (klistra fork)
     DragResize(ResizeEdge),
     /// Close the window but keep the process, GPU device, renderer, fonts and
-    /// uploaded images. `Waker::show` opens it again quickly. (klipp fork)
+    /// uploaded images. `Waker::show` opens it again quickly. (klistra fork)
     Hide,
-    /// Change the window title, now and for later opens. (klipp fork)
+    /// Change the window title, now and for later opens. (klistra fork)
     Title(String),
 }
 
@@ -200,12 +200,12 @@ pub struct Context {
     /// Caret of the focused text field, where an input method shows its
     /// candidates. Set by the field every frame it has focus.
     pub ime: Option<Rect>,
-    /// Wakes the window from another thread. Set by `run`, `None` in tests. (klipp fork)
+    /// Wakes the window from another thread. Set by `run`, `None` in tests. (klistra fork)
     pub waker: Option<crate::app::Waker>,
-    /// Tab and Shift+Tab move keyboard focus. Off: the keys reach the app. (klipp fork)
+    /// Tab and Shift+Tab move keyboard focus. Off: the keys reach the app. (klistra fork)
     pub tab_moves_focus: bool,
     /// Corner radius of a transparent, rounded window. Dialogs dim only the
-    /// rounded shape, so the corners outside it stay clear. (klipp fork)
+    /// rounded shape, so the corners outside it stay clear. (klistra fork)
     pub window_corner: f32,
     next_image: u32,
     states: HashMap<(Id, TypeId), (Box<dyn Any>, u64)>,
@@ -219,7 +219,7 @@ pub struct Context {
     pub(crate) active: Option<Id>,
     pub(crate) focus: Option<Id>,
     /// Earliest time (as `Context::time`) another frame is wanted, for things
-    /// that change on a timer such as a blinking caret. (klipp fork)
+    /// that change on a timer such as a blinking caret. (klistra fork)
     pub(crate) repaint_at: Option<f64>,
     focus_by_key: bool,
     focus_list: Vec<Id>,
@@ -448,7 +448,7 @@ impl Context {
 
     /// Keep animating: draw another frame as soon as possible.
     /// Asks for a frame at `time` (seconds, as `Context::time`) without
-    /// drawing every frame until then. (klipp fork)
+    /// drawing every frame until then. (klistra fork)
     pub fn request_repaint_at(&mut self, time: f64) {
         self.repaint_at = Some(self.repaint_at.map_or(time, |t| t.min(time)));
     }
@@ -459,7 +459,7 @@ impl Context {
     }
 
     /// Asks for another frame; logs the caller at trace level, to find what
-    /// keeps an idle window drawing. (klipp fork)
+    /// keeps an idle window drawing. (klistra fork)
     #[track_caller]
     fn mark_repaint(&mut self) {
         if !self.repaint && log::log_enabled!(target: "rust_glass::repaint", log::Level::Trace) {
@@ -596,12 +596,12 @@ impl Context {
 
     // ----- input -----
 
-    /// (klipp fork) How many hit areas this frame has so far.
+    /// (klistra fork) How many hit areas this frame has so far.
     pub(crate) fn hit_count(&self) -> usize {
         self.hits.len()
     }
 
-    /// (klipp fork) Moves the newest hit area under those added since `at`,
+    /// (klistra fork) Moves the newest hit area under those added since `at`,
     /// so a container registered after its children does not cover them.
     pub(crate) fn sink_last_hit(&mut self, at: usize) {
         if at < self.hits.len()
@@ -611,7 +611,7 @@ impl Context {
         }
     }
 
-    /// (klipp fork) True when the pressed widget is one of the hit areas
+    /// (klistra fork) True when the pressed widget is one of the hit areas
     /// added from `from` to `to` this frame.
     pub(crate) fn active_among(&self, from: usize, to: usize) -> bool {
         self.active.is_some_and(|a| self.hits.get(from..to).is_some_and(|hs| hs.iter().any(|h| h.id == a)))
@@ -946,11 +946,11 @@ impl Context {
     }
 
     /// Starts moving the window with the pointer. Call in the frame the button
-    /// went down. (klipp fork)
+    /// went down. (klistra fork)
     /// The pointer is over the window and over nothing at all, not even a
     /// card, panel or toast: a press there can move the window.
-    /// Based on the previous frame's widgets. (klipp fork)
-    /// The widget under the pointer (from the last frame's hits). (klipp fork)
+    /// Based on the previous frame's widgets. (klistra fork)
+    /// The widget under the pointer (from the last frame's hits). (klistra fork)
     pub fn hovered_id(&self) -> Option<Id> {
         self.hovered
     }

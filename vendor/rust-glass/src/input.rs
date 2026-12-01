@@ -30,7 +30,7 @@ pub struct Modifiers {
     pub alt: bool,
     /// Command on macOS, control elsewhere.
     pub command: bool,
-    /// The Super (Windows, Meta) key. (klipp fork)
+    /// The Super (Windows, Meta) key. (klistra fork)
     pub logo: bool,
 }
 

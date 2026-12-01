@@ -380,7 +380,7 @@ impl Painter<'_> {
             let p = about + (pos + g.pos - about) * scale;
             let mut at = p * ppp;
             if !moving {
-                // klipp fork: whole pixels across too, so stems land on the
+                // klistra fork: whole pixels across too, so stems land on the
                 // pixel grid instead of being spread over two columns.
                 at = vec2(at.x.round(), at.y.round());
             }

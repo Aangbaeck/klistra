@@ -207,7 +207,7 @@ impl Widget for MenuItem<'_> {
 }
 
 /// Width of a menu whose rows have these labels and shortcuts, all with
-/// icons: as wide as the longest row needs. (klipp fork)
+/// icons: as wide as the longest row needs. (klistra fork)
 pub fn menu_width(ctx: &mut Context, rows: &[(&str, &str)]) -> f32 {
     let st = TextStyle::new(ctx.theme.body).weight(Weight::Medium);
     let sc = TextStyle::new(ctx.theme.caption);
@@ -492,7 +492,7 @@ pub fn modal(ctx: &mut Context, id: Id, open: &mut bool, width: f32, f: impl FnO
     let a = ctx.prepare_glass(id, &mut g, false);
     let ctx_corner = ctx.window_corner;
     let mut p = ctx.painter(layer, screen.expand(64.0));
-    // Dim the window's own shape; outside rounded corners stays clear. (klipp fork)
+    // Dim the window's own shape; outside rounded corners stays clear. (klistra fork)
     let (dim_r, dim_c) = if ctx_corner > 0.0 { (screen, ctx_corner) } else { (screen.expand(64.0), 0.0) };
     p.fill(dim_r, dim_c, Color::black(0.28 * k));
     p.glass(&g);
@@ -567,7 +567,7 @@ pub fn sheet(ctx: &mut Context, id: Id, open: &mut bool, width: f32, height: f32
     let a = ctx.prepare_glass(id, &mut g, false);
     let ctx_corner = ctx.window_corner;
     let mut p = ctx.painter(layer, screen.expand(64.0));
-    // Dim the window's own shape; outside rounded corners stays clear. (klipp fork)
+    // Dim the window's own shape; outside rounded corners stays clear. (klistra fork)
     let (dim_r, dim_c) = if ctx_corner > 0.0 { (screen, ctx_corner) } else { (screen.expand(64.0), 0.0) };
     p.fill(dim_r, dim_c, Color::black(0.22 * k));
     p.glass(&g);
@@ -632,7 +632,7 @@ pub(crate) fn show_toasts(ctx: &mut Context) {
         let r = Rect::from_center_size(vec2(ctx.screen.center().x, cy), size.max(Vec2::splat(8.0)));
         shapes.push(GlassShape::new(r, Corner::Capsule));
         faces.push((r, l, t.icon, t.t.x, iw));
-        // A toast is something: presses on it stay with it. (klipp fork)
+        // A toast is something: presses on it stay with it. (klistra fork)
         ctx.interact(Id::new(("toast-solid", shapes.len())), r, Rect::EVERYTHING, layer, Sense::Hover);
         if show {
             y += 54.0;

@@ -432,7 +432,7 @@ impl<'a> Ui<'a> {
         self.painter().fill(r, 20.0, fill);
         // A card is something: registered before its children, which still
         // win where they overlap, so a press on it does not reach what is
-        // behind (such as dragging the window). (klipp fork)
+        // behind (such as dragging the window). (klistra fork)
         self.interact(id.with("solid"), r, Sense::Hover);
         let pad = self.ctx.theme.card_pad;
         let max = Rect { min: start + pad, max: vec2(start.x + w - pad.x, self.max.max.y) };

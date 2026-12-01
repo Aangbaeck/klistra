@@ -17,7 +17,7 @@ pub struct Theme {
     pub reduce_transparency: bool,
     pub reduce_motion: bool,
     pub high_contrast: bool,
-    /// Speed of every animation: 1 is normal, 2 twice as fast. (klipp fork)
+    /// Speed of every animation: 1 is normal, 2 twice as fast. (klistra fork)
     pub motion_speed: f32,
 
     pub regular: Material,
@@ -29,7 +29,7 @@ pub struct Theme {
 
     pub control_height: f32,
     pub spacing: f32,
-    /// Inner padding of cards and glass panels: (sides, top and bottom). (klipp fork)
+    /// Inner padding of cards and glass panels: (sides, top and bottom). (klistra fork)
     pub card_pad: Vec2,
     pub body: f32,
     pub caption: f32,

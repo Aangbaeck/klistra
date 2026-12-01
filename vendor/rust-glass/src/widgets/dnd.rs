@@ -60,10 +60,10 @@ impl Ui<'_> {
         self.opacity = old;
         let before = self.ctx.hit_count();
         let mut r = self.interact(id, rect, Sense::Drag);
-        // (klipp fork) A press on a button or switch in the content that
+        // (klistra fork) A press on a button or switch in the content that
         // moves on drags too.
         let child_held = self.ctx.input.down && rect.contains(self.ctx.input.press_origin) && self.ctx.active_among(first_hit, before);
-        // (klipp fork) Buttons and switches inside the content stay on top.
+        // (klistra fork) Buttons and switches inside the content stay on top.
         if self.ctx.hit_count() > before {
             self.ctx.sink_last_hit(first_hit);
         }
@@ -143,7 +143,7 @@ impl Ui<'_> {
         let list = self.make_id(id);
         let mut rects = Vec::with_capacity(items.len());
         for (i, it) in items.iter().enumerate() {
-            // (klipp fork) Each row takes the full width, so the whole row picks it up.
+            // (klistra fork) Each row takes the full width, so the whole row picks it up.
             let r = self.drag_source((list, it), Reorder { list, from: i }, |ui| {
                 ui.reserve(vec2(ui.available_width(), 0.0));
                 f(ui, it)

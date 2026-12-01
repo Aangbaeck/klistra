@@ -615,7 +615,7 @@ fn input_method_composes_before_it_commits() {
     assert_eq!(changed, 1);
 }
 
-// (klipp fork) A button inside a draggable row still clicks.
+// (klistra fork) A button inside a draggable row still clicks.
 #[test]
 fn button_in_a_reorder_row_clicks() {
     let mut rig = Rig::new();

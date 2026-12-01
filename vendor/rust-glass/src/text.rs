@@ -48,9 +48,9 @@ pub struct TextStyle {
     pub size: f32,
     pub weight: Weight,
     pub mono: bool,
-    /// Use the color emoji font first. (klipp fork)
+    /// Use the color emoji font first. (klistra fork)
     pub emoji: bool,
-    /// Italic face of the family. (klipp fork)
+    /// Italic face of the family. (klistra fork)
     pub italic: bool,
     pub wrap: Option<f32>,
     pub align: TextAlign,
@@ -65,13 +65,13 @@ impl TextStyle {
         self
     }
     /// Shape with the color emoji font first, so emoji do not fall back to
-    /// monochrome glyphs of the interface font. (klipp fork)
+    /// monochrome glyphs of the interface font. (klistra fork)
     pub fn emoji(mut self) -> Self {
         self.emoji = true;
         self
     }
     /// Italic, for text that is about something rather than part of it.
-    /// (klipp fork)
+    /// (klistra fork)
     pub fn italic(mut self) -> Self {
         self.italic = true;
         self
@@ -214,15 +214,15 @@ pub struct TextEngine {
     sprite_shelf: Shelf,
     pub uploads: Vec<AtlasUpload>,
     pub sans: String,
-    /// The interface font found at start, for `set_sans("")`. (klipp fork)
+    /// The interface font found at start, for `set_sans("")`. (klistra fork)
     default_sans: String,
     pub mono: String,
-    /// Color emoji family, used by `TextStyle::emoji`. (klipp fork)
+    /// Color emoji family, used by `TextStyle::emoji`. (klistra fork)
     pub emoji: String,
     frame: u64,
     full: bool,
     ppp: f32,
-    /// Fonts with COLRv1 glyphs, which swash cannot draw. (klipp fork)
+    /// Fonts with COLRv1 glyphs, which swash cannot draw. (klistra fork)
     colr_fonts: HashMap<fontdb::ID, bool>,
 }
 
@@ -286,7 +286,7 @@ impl TextEngine {
     }
 
     /// Font families installed on the system, sorted, without duplicates.
-    /// (klipp fork)
+    /// (klistra fork)
     pub fn families(&self) -> Vec<String> {
         let mut v: Vec<String> = self.fonts.db().faces().filter_map(|f| f.families.first().map(|x| x.0.clone())).collect();
         v.sort_by_key(|a| a.to_lowercase());
@@ -295,7 +295,7 @@ impl TextEngine {
     }
 
     /// Uses this family for ordinary text; empty or not installed: the
-    /// platform's interface font. (klipp fork)
+    /// platform's interface font. (klistra fork)
     pub fn set_sans(&mut self, family: &str) {
         let installed = !family.is_empty() && self.fonts.db().faces().any(|f| f.families.iter().any(|x| x.0 == family));
         let want = if installed { family.to_string() } else { self.default_sans.clone() };
@@ -306,7 +306,7 @@ impl TextEngine {
         }
     }
 
-    /// The platform's interface font, as found at start. (klipp fork)
+    /// The platform's interface font, as found at start. (klistra fork)
     pub fn default_sans(&self) -> &str {
         &self.default_sans
     }
@@ -384,7 +384,7 @@ impl TextEngine {
         b.set_wrap(if st.wrap.is_some() { Wrap::WordOrGlyph } else { Wrap::None });
         b.set_size(st.wrap.map(|w| w * ppp), None);
         // Emoji in ordinary text use the color emoji font, so they do not fall
-        // back to monochrome glyphs of the interface font. (klipp fork)
+        // back to monochrome glyphs of the interface font. (klistra fork)
         if !st.emoji && text.chars().any(is_emoji) && self.emoji != family {
             let emoji_attrs = Attrs::new().family(Family::Name(&self.emoji)).weight(CtWeight(st.weight.value()));
             let spans = emoji_runs(text).into_iter().map(|(run, e)| (run, if e { emoji_attrs.clone() } else { attrs.clone() }));
@@ -462,7 +462,7 @@ impl TextEngine {
         if let Some(e) = self.atlas.get(&k) {
             return e.map(|e| (e, origin));
         }
-        // COLRv1 glyphs first: swash would draw them empty. (klipp fork)
+        // COLRv1 glyphs first: swash would draw them empty. (klistra fork)
         if let Some(img) = self.colr_image(&key) {
             let entry = self.insert(true, img.width, img.height, img.rgba, vec2(img.left as f32, -img.top as f32));
             self.atlas.insert(k, entry);
@@ -484,7 +484,7 @@ impl TextEngine {
         entry.map(|e| (e, origin))
     }
 
-    /// The glyph drawn from the font's COLRv1 table, if it has one. (klipp fork)
+    /// The glyph drawn from the font's COLRv1 table, if it has one. (klistra fork)
     fn colr_image(&mut self, key: &CacheKey) -> Option<crate::colr::ColorImage> {
         let index = self.fonts.db().face(key.font_id)?.index;
         let font = self.fonts.get_font(key.font_id, key.font_weight)?;
@@ -564,13 +564,13 @@ mod tests {
     }
 }
 
-/// Characters drawn from the emoji font. (klipp fork)
+/// Characters drawn from the emoji font. (klistra fork)
 fn is_emoji(c: char) -> bool {
     matches!(c as u32, 0x1F000..=0x1FAFF | 0x2600..=0x27BF | 0x2B00..=0x2BFF | 0x2300..=0x23FF | 0x3030 | 0x303D | 0x3297 | 0x3299)
 }
 
 /// Splits text into runs of emoji and other text. Joiners, variation
-/// selectors and keycap marks stay with the emoji before them. (klipp fork)
+/// selectors and keycap marks stay with the emoji before them. (klistra fork)
 fn emoji_runs(text: &str) -> Vec<(&str, bool)> {
     let mut out: Vec<(&str, bool)> = Vec::new();
     let mut start = 0;

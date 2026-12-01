@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/klipp-core", "crates/klippd", "crates/klipp"]
+members = ["crates/klistra-core", "crates/klistrad", "crates/klistra"]
 
 [workspace.package]
 version = "0.1.0"
@@ -9,7 +9,7 @@ rust-version = "1.90"
 license = "MIT OR Apache-2.0"
 
 [workspace.dependencies]
-klipp-core = { path = "crates/klipp-core" }
+klistra-core = { path = "crates/klistra-core" }
 rust-glass = { path = "vendor/rust-glass" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

@@ -35,7 +35,7 @@ pub trait App {
     fn update(&mut self, ctx: &mut Context, info: &FrameInfo);
     /// A file was dropped on the window.
     fn file_dropped(&mut self, _ctx: &mut Context, _path: &std::path::Path) {}
-    /// The window was opened again after `HostCmd::Hide`, before its first frame. (klipp fork)
+    /// The window was opened again after `HostCmd::Hide`, before its first frame. (klistra fork)
     fn shown(&mut self, _ctx: &mut Context) {}
 }
 
@@ -47,24 +47,24 @@ pub struct Options {
     pub vsync: bool,
     /// Prefer the integrated adapter on machines with two.
     pub low_power: bool,
-    /// Title bar and borders from the window manager. (klipp fork)
+    /// Title bar and borders from the window manager. (klistra fork)
     pub decorations: bool,
-    /// Keep the window above others. (klipp fork)
+    /// Keep the window above others. (klistra fork)
     pub always_on_top: bool,
-    /// The user can resize the window. (klipp fork)
+    /// The user can resize the window. (klistra fork)
     pub resizable: bool,
-    /// Application id on Wayland and WM_CLASS on X11, used by window rules. (klipp fork)
+    /// Application id on Wayland and WM_CLASS on X11, used by window rules. (klistra fork)
     pub app_id: Option<String>,
-    /// Transparent window: pixels outside what the app draws show the desktop. (klipp fork)
+    /// Transparent window: pixels outside what the app draws show the desktop. (klistra fork)
     pub transparent: bool,
     /// On KDE Plasma (Wayland), blur the desktop behind the window inside a
-    /// rounded rectangle with this corner radius in points. (klipp fork)
+    /// rounded rectangle with this corner radius in points. (klistra fork)
     pub blur_behind: Option<f32>,
     /// Start without a window: set up the GPU, renderer and fonts, call
-    /// `App::setup`, and wait for `Waker::show`. (klipp fork)
+    /// `App::setup`, and wait for `Waker::show`. (klistra fork)
     pub start_hidden: bool,
     /// Top left corner in logical points on the virtual desktop. `None` centers
-    /// the window on its monitor. Wayland compositors ignore it. (klipp fork)
+    /// the window on its monitor. Wayland compositors ignore it. (klistra fork)
     pub position: Option<(f32, f32)>,
 }
 
@@ -113,7 +113,7 @@ pub fn run_ui(
     }
 }
 
-/// Events sent to the event loop from outside. (klipp fork)
+/// Events sent to the event loop from outside. (klistra fork)
 #[derive(Debug)]
 pub enum UserEvent {
     Access(accesskit_winit::Event),
@@ -127,7 +127,7 @@ impl From<accesskit_winit::Event> for UserEvent {
     }
 }
 
-/// Wakes an idle window from any thread and makes it draw a frame. (klipp fork)
+/// Wakes an idle window from any thread and makes it draw a frame. (klistra fork)
 #[derive(Clone)]
 pub struct Waker(EventLoopProxy<UserEvent>);
 
@@ -177,10 +177,10 @@ struct Host<A: App> {
     redraw: bool,
     was_animating: bool,
     error: Option<String>,
-    /// GPU device and renderer kept while the window is hidden. (klipp fork)
+    /// GPU device and renderer kept while the window is hidden. (klistra fork)
     parked: Option<(Gpu, Renderer, wgpu::TextureFormat)>,
     set_up: bool,
-    /// Wake-up time of a frame asked for with `request_repaint_at`. (klipp fork)
+    /// Wake-up time of a frame asked for with `request_repaint_at`. (klistra fork)
     timed_frame: Option<Instant>,
 }
 
@@ -357,10 +357,10 @@ impl<A: App> Host<A> {
     }
 
     /// Closes the window and keeps the GPU device and renderer for the next
-    /// `show`. (klipp fork)
+    /// `show`. (klistra fork)
     fn hide(&mut self) {
         if let Some(l) = self.live.take() {
-            // The blur refers to the window's wl_surface, so it goes first. (klipp fork)
+            // The blur refers to the window's wl_surface, so it goes first. (klistra fork)
             #[cfg(target_os = "linux")]
             let Live { window, gpu, surface, config, renderer, _blur, .. } = l;
             #[cfg(not(target_os = "linux"))]
@@ -376,7 +376,7 @@ impl<A: App> Host<A> {
     }
 
     /// Destroys the window, blur first, while the event loop and its Wayland
-    /// connection still exist. (klipp fork)
+    /// connection still exist. (klistra fork)
     fn close_window(&mut self) {
         if let Some(l) = self.live.take() {
             #[cfg(target_os = "linux")]
@@ -535,7 +535,7 @@ impl<A: App> ApplicationHandler<UserEvent> for Host<A> {
                 if self.live.is_none() && self.set_up {
                     self.open(el);
                 } else if let Some(l) = &self.live {
-                    // Already open: bring it forward. (klipp fork)
+                    // Already open: bring it forward. (klistra fork)
                     l.window.set_minimized(false);
                     l.window.focus_window();
                 }
@@ -670,7 +670,7 @@ impl<A: App> ApplicationHandler<UserEvent> for Host<A> {
             WindowEvent::Focused(f) => self.events.push(Event::Focus(f)),
             WindowEvent::DroppedFile(p) => self.app.file_dropped(&mut self.ctx, &p),
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
-                // The blur behind follows the window's size. (klipp fork)
+                // The blur behind follows the window's size. (klistra fork)
                 #[cfg(target_os = "linux")]
                 if let Some(l) = &mut self.live {
                     let size = l.window.inner_size().to_logical::<f32>(l.window.scale_factor());
@@ -740,7 +740,7 @@ impl<A: App> ApplicationHandler<UserEvent> for Host<A> {
     fn new_events(&mut self, _: &ActiveEventLoop, cause: winit::event::StartCause) {
         // The time asked for with `request_repaint_at` came; other timed
         // wake-ups (polling backdrop measurements) draw only if they need to.
-        // (klipp fork)
+        // (klistra fork)
         if let winit::event::StartCause::ResumeTimeReached { requested_resume, .. } = cause
             && self.timed_frame == Some(requested_resume)
         {
@@ -750,7 +750,7 @@ impl<A: App> ApplicationHandler<UserEvent> for Host<A> {
     }
 
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
-        // Commands issued by frames that no window event triggered. (klipp fork)
+        // Commands issued by frames that no window event triggered. (klistra fork)
         for c in std::mem::take(&mut self.ctx.host) {
             match c {
                 HostCmd::Copy(s) => {

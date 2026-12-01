@@ -27,7 +27,7 @@ pub mod access;
 pub mod anim;
 pub mod app;
 pub mod color;
-/// COLRv1 color glyphs. (klipp fork)
+/// COLRv1 color glyphs. (klistra fork)
 mod colr;
 pub mod context;
 pub mod geom;

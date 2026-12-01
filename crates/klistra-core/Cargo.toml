@@ -1,0 +1,21 @@
+[package]
+name = "klistra-core"
+description = "Shared model, storage, filters and formats for klistra"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+regex.workspace = true
+log.workspace = true
+chrono.workspace = true
+base64.workspace = true
+rusqlite = { version = "0.43", features = ["bundled", "functions"], optional = true }
+
+[features]
+# The on-disk history (SQLite). Only the daemon needs it.
+store = ["dep:rusqlite"]

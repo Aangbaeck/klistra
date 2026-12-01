@@ -1,4 +1,4 @@
-//! COLRv1 color glyphs, drawn on the CPU with tiny-skia. (klipp fork)
+//! COLRv1 color glyphs, drawn on the CPU with tiny-skia. (klistra fork)
 //!
 //! swash draws bitmap (CBDT, sbix) and COLRv0 emoji, but not COLRv1, the
 //! vector format with gradients that Fedora ships Noto Color Emoji in. skrifa
@@ -374,14 +374,14 @@ impl ColorPainter for Painter<'_> {
 mod tests {
     use skrifa::MetadataProvider;
 
-    /// Renders a row of emoji from the font in $KLIPP_COLR_FONT to the PNG in
-    /// $KLIPP_COLR_OUT, for comparing by eye with the bitmap font:
+    /// Renders a row of emoji from the font in $KLISTRA_COLR_FONT to the PNG in
+    /// $KLISTRA_COLR_OUT, for comparing by eye with the bitmap font:
     /// `cargo test -p rust-glass --release colr_sheet -- --ignored`
     #[test]
     #[ignore]
     fn colr_sheet() {
-        let font_path = std::env::var("KLIPP_COLR_FONT").expect("KLIPP_COLR_FONT");
-        let out = std::env::var("KLIPP_COLR_OUT").expect("KLIPP_COLR_OUT");
+        let font_path = std::env::var("KLISTRA_COLR_FONT").expect("KLISTRA_COLR_FONT");
+        let out = std::env::var("KLISTRA_COLR_OUT").expect("KLISTRA_COLR_OUT");
         let data = std::fs::read(font_path).unwrap();
         assert!(super::has_colr_v1(&data, 0));
         let font = skrifa::FontRef::new(&data).unwrap();
