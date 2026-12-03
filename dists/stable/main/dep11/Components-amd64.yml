@@ -1,0 +1,105 @@
+---
+File: DEP-11
+Version: '0.14'
+Origin: klistra-stable-main
+---
+Type: desktop-application
+ID: se.klistra.Klistra
+Package: klistra
+Name:
+  C: "klistra"
+Summary:
+  C: "Clipboard history: search everything you copied, paste it in any format"
+Developer:
+  id: "io.github.aangbaeck"
+  name:
+    C: "Björn Ångbäck"
+Description:
+  C: "<p>Press Meta+V in any app, find what you copied, press Enter: it is pasted where you were.</p>\n<ul>\n      <li>Opens in 30 ms. The background service uses 8 MB and no CPU.</li>\n      <li>Searches 100 000 clips in 2 ms, including the text in screenshots.</li>\n      <li>Shift+Enter pastes as UPPERCASE, snake_case, camelCase, indented JSON or one line.</li>\n      <li>Passwords and API keys are never written to disk.</li>\n      <li>Emoji, GIFs, symbols and kaomoji.</li>\n      <li>KDE Plasma, GNOME, Sway, Hyprland, X11. Nothing leaves your computer.</li>\n    </ul>"
+ProjectLicense: "MIT OR Apache-2.0"
+Categories:
+- "Utility"
+Keywords:
+  C:
+  - "clipboard"
+  - "clipboard manager"
+  - "clipboard history"
+  - "paste"
+  - "emoji"
+  - "OCR"
+  - "Klipper"
+  - "urklipp"
+Launchable:
+  desktop-id:
+  - "se.klistra.Klistra.desktop"
+Url:
+  homepage: "https://github.com/Aangbaeck/klistra"
+  bugtracker: "https://github.com/Aangbaeck/klistra/issues"
+  vcs-browser: "https://github.com/Aangbaeck/klistra"
+Icon:
+  cached:
+  - name: "klistra_se.klistra.Klistra.png"
+    width: 48
+    height: 48
+  - name: "klistra_se.klistra.Klistra.png"
+    width: 64
+    height: 64
+  - name: "klistra_se.klistra.Klistra.png"
+    width: 64
+    height: 64
+    scale: 2
+  - name: "klistra_se.klistra.Klistra.png"
+    width: 128
+    height: 128
+  remote:
+  - url: "https://raw.githubusercontent.com/Aangbaeck/klistra/main/packaging/icons/se.klistra.Klistra.svg"
+    width: 256
+    height: 256
+Screenshots:
+- default: true
+  caption:
+    C: "The history, with the format picker"
+  source-image:
+    url: "https://raw.githubusercontent.com/Aangbaeck/klistra/main/docs/images/hero.png"
+    width: 1600
+    height: 923
+- caption:
+    C: "Paste as another format"
+  source-image:
+    url: "https://raw.githubusercontent.com/Aangbaeck/klistra/main/docs/images/paste-as.png"
+    width: 1000
+    height: 887
+- caption:
+    C: "Search finds the text in a screenshot"
+  source-image:
+    url: "https://raw.githubusercontent.com/Aangbaeck/klistra/main/docs/images/search.png"
+    width: 1000
+    height: 887
+- caption:
+    C: "Emoji in 22 languages"
+  source-image:
+    url: "https://raw.githubusercontent.com/Aangbaeck/klistra/main/docs/images/emoji.png"
+    width: 1000
+    height: 887
+- caption:
+    C: "Seven themes, light and dark"
+  source-image:
+    url: "https://raw.githubusercontent.com/Aangbaeck/klistra/main/docs/images/themes.png"
+    width: 1400
+    height: 737
+Provides:
+  binaries:
+  - "klistra"
+  - "klistrad"
+ContentRating:
+  oars-1.1: {}
+Releases:
+- version: "0.1.2"
+  type: stable
+  date: "2026-12-03"
+- version: "0.1.1"
+  type: stable
+  date: "2026-12-03"
+- version: "0.1.0"
+  type: stable
+  date: "2026-12-01"

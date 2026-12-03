@@ -40,3 +40,24 @@ Description: Clipboard history: search everything you copied, paste it in any fo
  you were. Searches the whole history including text in screenshots, pastes in
  other formats, keeps passwords and keys out, and has emoji, GIFs and symbols.
 
+Package: klistra
+Architecture: amd64
+Version: 0.1.2
+Priority: optional
+Section: utils
+Maintainer: Björn Ångbäck <3142272+Aangbaeck@users.noreply.github.com>
+Installed-Size: 30072
+Depends: libc6 (>= 2.34), libc6 (>= 2.35), libvulkan1, libwayland-client0, libxkbcommon-x11-0, libxkbcommon0
+Recommends: tesseract-ocr, mesa-vulkan-drivers
+Filename: pool/main/k/klistra/klistra_0.1.2_amd64.deb
+Size: 9093992
+MD5sum: 9dfbf17771178ee14ce4187ed194010a
+SHA1: 872f14310acaa952837015bce83bc25436672119
+SHA256: 8cd212bd62791d37bada0fbc47edb74ad7ee02be3feacd83ceed110cddabdbdd
+SHA512: 2ec06d8c6be84895c7c2dba03f3254fd7a95b99e58fdeff812231adc702d66410775ac214456889851ce8f263a269dfcc1fb124fdff30e8cfa1fd9249e826f18
+Homepage: https://github.com/Aangbaeck/klistra
+Description: Clipboard history: search everything you copied, paste it in any format
+ Press Meta+V in any app, find what you copied, press Enter: it is pasted where
+ you were. Searches the whole history including text in screenshots, pastes in
+ other formats, keeps passwords and keys out, and has emoji, GIFs and symbols.
+
