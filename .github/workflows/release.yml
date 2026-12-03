@@ -47,6 +47,9 @@ jobs:
       - uses: actions/checkout@v5
         with:
           ref: gh-pages
+      - uses: actions/checkout@v5
+        with:
+          path: src
       - uses: actions/download-artifact@v5
         with:
           name: deb
@@ -59,11 +62,16 @@ jobs:
           gpg --export > klistra.gpg
       - name: Repository
         run: |
-          sudo apt-get install -y apt-utils
+          sudo apt-get install -y apt-utils librsvg2-bin
           mkdir -p pool/main/k/klistra dists/stable/main/binary-amd64
           mv incoming/*.deb pool/main/k/klistra/
           apt-ftparchive packages pool > dists/stable/main/binary-amd64/Packages
           gzip -9kf dists/stable/main/binary-amd64/Packages
+          # AppStream index: without it Discover and GNOME Software do not list klistra.
+          python3 src/tools/dep11.py src/packaging/se.klistra.Klistra.metainfo.xml \
+            src/packaging/icons/se.klistra.Klistra.svg \
+            dists/stable/main/binary-amd64/Packages dists/stable/main/dep11
+          rm -rf src
           apt-ftparchive \
             -o APT::FTPArchive::Release::Origin=klistra \
             -o APT::FTPArchive::Release::Label=klistra \

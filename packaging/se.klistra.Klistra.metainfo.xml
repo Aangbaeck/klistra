@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- AppStream data: what software centres (Discover, GNOME Software) show. -->
+<component type="desktop-application">
+  <id>se.klistra.Klistra</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT OR Apache-2.0</project_license>
+  <name>klistra</name>
+  <summary>Clipboard history: search everything you copied, paste it in any format</summary>
+  <developer id="io.github.aangbaeck">
+    <name>Björn Ångbäck</name>
+  </developer>
+  <description>
+    <p>Press Meta+V in any app, find what you copied, press Enter: it is pasted where you were.</p>
+    <ul>
+      <li>Opens in 30 ms. The background service uses 8 MB and no CPU.</li>
+      <li>Searches 100 000 clips in 2 ms, including the text in screenshots.</li>
+      <li>Shift+Enter pastes as UPPERCASE, snake_case, camelCase, indented JSON or one line.</li>
+      <li>Passwords and API keys are never written to disk.</li>
+      <li>Emoji, GIFs, symbols and kaomoji.</li>
+      <li>KDE Plasma, GNOME, Sway, Hyprland, X11. Nothing leaves your computer.</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">se.klistra.Klistra.desktop</launchable>
+  <icon type="remote" width="256" height="256">https://raw.githubusercontent.com/Aangbaeck/klistra/main/packaging/icons/se.klistra.Klistra.svg</icon>
+  <categories>
+    <category>Utility</category>
+  </categories>
+  <keywords>
+    <keyword>clipboard</keyword>
+    <keyword>clipboard manager</keyword>
+    <keyword>clipboard history</keyword>
+    <keyword>paste</keyword>
+    <keyword>emoji</keyword>
+    <keyword>OCR</keyword>
+    <keyword>Klipper</keyword>
+    <keyword>urklipp</keyword>
+  </keywords>
+  <url type="homepage">https://github.com/Aangbaeck/klistra</url>
+  <url type="bugtracker">https://github.com/Aangbaeck/klistra/issues</url>
+  <url type="vcs-browser">https://github.com/Aangbaeck/klistra</url>
+  <screenshots>
+    <screenshot type="default">
+      <caption>The history, with the format picker</caption>
+      <image>https://raw.githubusercontent.com/Aangbaeck/klistra/main/docs/images/hero.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Paste as another format</caption>
+      <image>https://raw.githubusercontent.com/Aangbaeck/klistra/main/docs/images/paste-as.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Search finds the text in a screenshot</caption>
+      <image>https://raw.githubusercontent.com/Aangbaeck/klistra/main/docs/images/search.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Emoji in 22 languages</caption>
+      <image>https://raw.githubusercontent.com/Aangbaeck/klistra/main/docs/images/emoji.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Seven themes, light and dark</caption>
+      <image>https://raw.githubusercontent.com/Aangbaeck/klistra/main/docs/images/themes.png</image>
+    </screenshot>
+  </screenshots>
+  <provides>
+    <binary>klistra</binary>
+    <binary>klistrad</binary>
+  </provides>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.1.2" date="2026-12-03">
+      <description>
+        <p>Shows up in Discover and GNOME Software.</p>
+      </description>
+    </release>
+    <release version="0.1.1" date="2026-12-03">
+      <description>
+        <p>New icon. More room around the buttons next to the search field.</p>
+      </description>
+    </release>
+    <release version="0.1.0" date="2026-12-01">
+      <description>
+        <p>First release.</p>
+      </description>
+    </release>
+  </releases>
+</component>
