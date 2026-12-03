@@ -1639,7 +1639,7 @@ dependencies = [
 
 [[package]]
 name = "klistra"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "chrono",
  "env_logger",
@@ -1653,7 +1653,7 @@ dependencies = [
 
 [[package]]
 name = "klistra-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -1667,7 +1667,7 @@ dependencies = [
 
 [[package]]
 name = "klistrad"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "env_logger",
  "evdev",
